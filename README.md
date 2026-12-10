@@ -6,9 +6,9 @@
 
 ## 下载和使用
 
-**[下载 v0.9.1 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.9.1/LumaDock-0.9.1-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.9.1/LumaDock-0.9.1-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.10.2 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.10.2/LumaDock-0.10.2-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.10.2/LumaDock-0.10.2-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
 
-v0.9.1 修复了亮度滚轮跳变、蓝牙列表停留后无法配对、无线操作阻塞音量和升级后自启路径失效的问题。升级前请先从系统托盘退出旧版。
+v0.10.2 新增自动更新提醒、移动热点、日期时间居中和音量提示音。旧版用户请先从托盘退出，再解压并启动新版。此后可在「设置 → 位置与行为」检查更新。
 
 1. 完整解压 ZIP，保留文件夹内的所有文件。
 2. 双击 `LumaDock.exe` 启动，无需单独安装 Node.js 或 Electron。
@@ -19,7 +19,7 @@ v0.9.1 修复了亮度滚轮跳变、蓝牙列表停留后无法配对、无线�
 ## 主要功能
 
 - **Dock** 可停靠在底部或侧边，支持固定应用、拖动排序、悬停放大、窗口预览、自动隐藏和开机自启。
-- **快捷控制** 可切换音频输出、分别调节多台显示器的亮度、连接 Wi-Fi 和蓝牙设备、切换电源模式。在亮度或音量图标上滚动鼠标即可调节，右键打开对应的系统设置。
+- **快捷控制** 可开关移动热点、保持屏幕常亮、截图、打开计算器或显示桌面，也可切换音频输出、分别调节多台显示器的亮度、连接 Wi-Fi 和蓝牙设备、切换电源模式。在亮度或音量图标上滚动鼠标即可调节，右键打开对应的系统设置。
 
 <p align="center">
   <img src="docs/images/controls.png" width="32%" alt="控制中心的网络、亮度和音量快捷操作">
@@ -27,7 +27,7 @@ v0.9.1 修复了亮度滚轮跳变、蓝牙列表停留后无法配对、无线�
   <img src="docs/images/brightness.png" width="32%" alt="分别调节三台显示器的亮度">
 </p>
 
-- **顶部菜单栏** 会为最大化和贴靠窗口预留空间。你可以调整透明度、图标样式、大小、间距和顺序，也可以自定义日期和时间格式。
+- **顶部菜单栏** 会为最大化和贴靠窗口预留空间。你可以调整透明度、图标样式、大小、间距和顺序，也可以自定义日期和时间格式，或让日期时间居中显示。
 
 <p align="center">
   <img src="docs/images/icons.png" width="49%" alt="设备图标和 Dock 应用图标各有五套预设">
