@@ -48,6 +48,8 @@ const files = [
   'main.cjs',
   'startup.cjs',
   'updates.cjs',
+  'installer.cjs',
+  'native/Updater.exe',
   'preload.cjs',
   'host.cjs',
   'workspace.cjs',

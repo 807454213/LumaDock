@@ -255,6 +255,10 @@ function App() {
     listen(setData)
     call('ready')
   }, [])
+  const dockReady = kind === 'dock' && !!data
+  useEffect(() => {
+    if (dockReady) call('dock-started')
+  }, [dockReady])
   if (!data) return null
   const View =
     kind === 'finder'

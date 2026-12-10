@@ -23,10 +23,12 @@ async function latest(request = fetch) {
   }
   const latestVersion = tag.slice(1)
   const name = 'LumaDock-' + latestVersion + '-win-x64.zip'
-  const ready = release.assets?.some(a => a.name === name && a.state === 'uploaded' && a.size > 0)
+  const ready = release.assets?.find(a => a.name === name && a.state === 'uploaded' && a.size > 0)
   // Never launch arbitrary URLs supplied by a release body or asset.
   return {
     version: latestVersion,
+    digest: ready?.digest,
+    size: ready?.size,
     page: releases + '/tag/' + tag,
     download: ready ? releases + '/download/' + tag + '/' + name : null,
   }
@@ -72,4 +74,4 @@ function create({ check = latest, enabled, notify, changed, lastNotified, curren
   }
 }
 
-module.exports = { create, latest, releases }
+module.exports = { create, latest, releases, compare }

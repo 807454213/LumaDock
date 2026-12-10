@@ -491,8 +491,59 @@ const updates = updateSource.create({
   },
 })
 
+let installing = null
+async function installUpdate(next) {
+  if (installing || closing || smoke || !app.isPackaged || path.basename(process.execPath).toLowerCase() !== 'lumadock.exe') return
+  const installer = require('./installer.cjs')
+  installing = new AbortController()
+  function progress(label, percent) {
+    updates.state.progress = { label, percent }
+    if (!closing) {
+      settings?.setProgressBar(percent / 100)
+      send()
+    }
+  }
+  try {
+    preferences()
+    progress('正在连接 GitHub', 0)
+    const signal = AbortSignal.any([installing.signal, AbortSignal.timeout(20 * 60000)])
+    const work = await installer.prepare(next, path.dirname(process.execPath), progress, signal)
+    progress('正在重启', 100)
+    await installer.handoff(work, signal)
+    app.quit()
+  } catch (error) {
+    log(error)
+    if (!closing && !installing.signal.aborted) {
+      const reason = error.code === 'EPERM' || error.code === 'EACCES' ? '当前目录不可写，请把软件移至可写目录。'
+        : error.code === 'ENOSPC' ? '磁盘空间不足。'
+        : error.name === 'TimeoutError' ? '更新超时，请检查网络后重试。'
+        : /[\u4e00-\u9fa5]/.test(error.message) ? error.message : '请检查网络和磁盘空间后重试。'
+      dialog.showErrorBox('更新未完成', reason + '\n当前版本仍可正常使用。')
+    }
+  } finally {
+    installing = null
+    updates.state.progress = null
+    if (!closing) {
+      settings?.setProgressBar(-1)
+      send()
+    }
+  }
+}
+
+function confirmStartup() {
+  if (smoke || !app.isPackaged) return
+  const arg = process.argv.find(v => /^--luma-update=\.luma-update-[A-Za-z0-9]{6}$/.test(v))
+  if (!arg) return
+  const work = path.join(path.dirname(process.execPath), arg.split('=')[1])
+  if (fs.existsSync(path.join(work, 'commit'))) {
+    try { fs.writeFileSync(path.join(work, 'started'), String(process.pid), { flag: 'wx' }) }
+    catch (err) { log(err) }
+  }
+}
+
 let updateDialog = false
 async function reviewUpdate(checkNow = false) {
+  if (installing && !closing) return preferences()
   if (smoke || closing || updateDialog) return
   updateDialog = true
   try {
@@ -500,21 +551,22 @@ async function reviewUpdate(checkNow = false) {
     const result = checkNow ? await updates.run(true) : updates.state.available
     if (closing) return
     const next = result && updates.state.available
+    const canInstall = next?.download && /^sha256:[a-f0-9]{64}$/.test(next.digest) && app.isPackaged
     const buttons = next
-      ? [...(next.download ? ['下载免安装版'] : []), '查看更新内容', '稍后']
+      ? [...(canInstall ? ['下载并更新'] : []), '查看更新内容', '稍后']
       : ['打开发布页', '关闭']
     const { response } = await dialog.showMessageBox({
       title: 'Luma Dock · 软件更新',
       type: 'info',
       message: next ? '发现新版本 v' + next.version : result ? '暂无更新' : '暂时无法检查更新',
       detail: '当前版本 v' + current + '\n' + (next
-        ? '下载后请从托盘退出旧版，再解压并启动新版。原有设置会保留。'
+        ? canInstall ? '下载 ' + Math.ceil(next.size / 1048576) + ' MB，校验并解压后自动重启 Luma Dock。你的设置会保留。' : '暂未提供可自动校验的安装包，请前往发布页查看。'
         : result ? 'GitHub 最新正式版为 v' + result.version : '请检查网络连接，或稍后重试。'),
       buttons, defaultId: next ? buttons.length - 2 : 1, cancelId: buttons.length - 1,
     })
     if (response !== buttons.length - 1 && !closing) {
-      const page = next?.page ?? updateSource.releases
-      await shell.openExternal(response === 0 && next?.download ? next.download : page)
+      if (response === 0 && canInstall) return await installUpdate(next)
+      await shell.openExternal(next?.page ?? updateSource.releases)
     }
   } catch (err) {
     log(err)
@@ -883,10 +935,16 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
     case 'ready':
       send()
       break
+    case 'dock-started':
+      if (event.sender === dock?.webContents) confirmStartup()
+      break
     case 'settings-link':
       return event.sender === topbar.webContents && openSettingsLink(arg)
     case 'system':
       return system(arg)
+    case 'cancel-update':
+      if (event.sender === settings?.webContents && updates.state.progress?.label !== '正在重启') installing?.abort()
+      break
     case 'review-update':
       if (event.sender === settings?.webContents) return reviewUpdate(!updates.state.available)
       break
@@ -1061,6 +1119,7 @@ async function start() {
   tray.setToolTip('Luma Dock · 右键打开菜单')
   tray.on('balloon-click', () => reviewUpdate())
   updates.start()
+  if (!smoke && process.argv.includes('--luma-rollback')) tray.displayBalloon({ title: '更新未完成', content: '已恢复原版本。请稍后重试。' })
   tray.on('click', preferences)
   tray.on('right-click', () => popup(mainMenu()))
 
@@ -1097,6 +1156,7 @@ async function start() {
 
 app.on('before-quit', () => {
   closing = true
+  installing?.abort()
   updates.stop()
   reservation.stop()
   hardware.stop()
