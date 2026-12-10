@@ -1,9 +1,54 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const { channel } = require('../devices.cjs')
+const { channel, controller } = require('../devices.cjs')
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+test('a blocked radio operation does not delay or reset audio', async () => {
+  const workers = []
+  let finishRadio
+  const factory = () => {
+    const worker = {
+      stopped: false,
+      requests: [],
+      ask(cmd, timeout) {
+        this.requests.push({ cmd, timeout })
+        if (cmd === 'radios') return { wifi: true, bluetooth: true }
+        if (cmd === 'wifi 0') return new Promise(resolve => { finishRadio = resolve })
+        if (cmd === 'get') return { volume: 10, muted: false }
+        if (cmd === 'volume 42') return { volume: 42, muted: false }
+        assert.fail('Unexpected device command: ' + cmd)
+      },
+      stop() { this.stopped = true },
+    }
+    workers.push(worker)
+    return worker
+  }
+  const api = controller({ notify() {}, factory })
+  try {
+    api.read()
+    await wait(0)
+    assert.equal(api.set({ key: 'wifi', value: false }), true)
+    assert.equal(api.set({ key: 'volume', value: 42 }), true)
+    await wait(0)
+    assert.equal(api.state.volume, 42)
+    assert.equal(api.state.wifi, true)
+    const audio = workers.find(w => w.requests.some(r => r.cmd === 'get'))
+    const radio = workers.find(w => w.requests.some(r => r.cmd === 'radios'))
+    assert.notEqual(audio, radio)
+    assert.deepEqual(audio.requests.map(r => r.cmd), ['get', 'volume 42'])
+    assert.ok(radio.requests[0].timeout > 8000)
+    assert.ok(radio.requests[1].timeout > 38000)
+    finishRadio(null)
+    await wait(0)
+    assert.equal(api.state.wifi, null)
+    assert.equal(api.state.volume, 42)
+  } finally {
+    api.stop()
+  }
+  assert.ok(workers.every(w => w.stopped))
+})
 
 test('channel retires idle helpers and restarts immediately on next request', async () => {
   const script = `

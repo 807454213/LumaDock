@@ -1,28 +1,44 @@
 # Luma Dock
 
-给 Windows 用的桌面 Dock 栏 + 透明顶部菜单栏，支持免安装直接运行。
+适用于 Windows 10/11 x64 的桌面 Dock 和透明顶部菜单栏，解压即可运行。
 
-## 怎么下载和使用
+![鼠标移过 Dock 时，当前图标放大并显示应用名称](docs/images/dock-hover.gif)
 
-**[点这里下载最新版（v0.9.0 · Windows 64 位）](https://github.com/807454213/LumaDock/releases/download/v0.9.0/LumaDock-0.9.0-win-x64.zip)** · [查看全部版本](https://github.com/807454213/LumaDock/releases)
+## 下载和使用
 
-1. 把压缩包**整个解压**出来（不要在压缩包里直接点开）。
-2. 双击 `LumaDock.exe` 就能运行，不需要额外装其他环境。
-3. 点 Dock 最右边的齿轮可以改外观和设置；想退出时，右键桌面右下角托盘图标选「退出」就行。
+**[下载 v0.9.1 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.9.1/LumaDock-0.9.1-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.9.1/LumaDock-0.9.1-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
 
-> 仅支持 Windows 10 / 11（64 位）。程序没买代码签名，第一次打开如果弹出 Windows 提示，点「更多信息 → 仍要运行」即可。
+v0.9.1 修复了亮度滚轮跳变、蓝牙列表停留后无法配对、无线操作阻塞音量和升级后自启路径失效的问题。升级前请先从系统托盘退出旧版。
+
+1. 完整解压 ZIP，保留文件夹内的所有文件。
+2. 双击 `LumaDock.exe` 启动，无需单独安装 Node.js 或 Electron。
+3. 点击 Dock 齿轮进入设置。要退出程序，右键点击系统托盘里的 Luma Dock 图标，选择「退出 Luma Dock」。
+
+> 程序尚未签名。请从本仓库的 Releases 下载，运行前核对 ZIP 的 SHA-256 校验值。
 
 ## 主要功能
 
-- **底部 / 侧边 Dock**：固定常用软件、拖动排序、悬停放大和预览窗口、自动隐藏、开机自启。
-- **顶部菜单栏**：自定义透明度、图标样式/大小/间距/顺序，以及日期时间格式；最大化窗口会自动避让不挡标题栏。
-- **快捷控制**：点顶部栏图标可直接切换播放设备、调节内外屏亮度、连 Wi-Fi/蓝牙、切换电源模式；鼠标在亮度/音量图标上滚轮也能直接调，右键直达对应系统设置。
+- **Dock** 可停靠在底部或侧边，支持固定应用、拖动排序、悬停放大、窗口预览、自动隐藏和开机自启。
+- **快捷控制** 可切换音频输出、分别调节多台显示器的亮度、连接 Wi-Fi 和蓝牙设备、切换电源模式。在亮度或音量图标上滚动鼠标即可调节，右键打开对应的系统设置。
+
+<p align="center">
+  <img src="docs/images/controls.png" width="32%" alt="控制中心的网络、亮度和音量快捷操作">
+  <img src="docs/images/volume.png" width="32%" alt="查看正在播放的设备并切换音频输出">
+  <img src="docs/images/brightness.png" width="32%" alt="分别调节三台显示器的亮度">
+</p>
+
+- **顶部菜单栏** 会为最大化和贴靠窗口预留空间。你可以调整透明度、图标样式、大小、间距和顺序，也可以自定义日期和时间格式。
+
+<p align="center">
+  <img src="docs/images/icons.png" width="49%" alt="设备图标和 Dock 应用图标各有五套预设">
+  <img src="docs/images/layout.png" width="49%" alt="顶部栏的图标排列、百分比和日期时间格式设置">
+</p>
 
 更多细节见 [使用说明](docs/usage.md)。
 
-## 开发者自己编译
+## 从源码编译
 
-需要 Windows 10/11 x64、Node.js 24、.NET Framework 4.8：
+准备 Windows 10/11 x64、Node.js 24 和 .NET Framework 4.8，在 PowerShell 中运行以下命令。
 
 ~~~powershell
 git clone https://github.com/807454213/LumaDock.git
@@ -33,9 +49,10 @@ npm run build
 npm start
 ~~~
 
-常用命令：`npm test`（测试）、`npm run pack`（本地打包）、`npm run pack:public`（生成不含个人配置的公开 ZIP）。
+使用 `npm test` 运行测试，`npm run pack` 在本地打包，`npm run pack:public` 生成不含个人配置的公开 ZIP。
 
 ## 隐私与开源协议
 
-- 你的配置保存在 `%APPDATA%\Luma Dock\dock.json`，不上传任何数据。
-- 自有代码采用 [MIT 协议](LICENSE) 开源；界面玻璃组件来自 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass)，图标来源见 [licenses/](licenses/)。
+配置保存在本机的 `%APPDATA%\Luma Dock\dock.json`。
+
+自有代码采用 [MIT 协议](LICENSE)，允许使用、修改和分发。玻璃组件来自 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass)，图标来源和各自的许可证见 [licenses/](licenses/)。

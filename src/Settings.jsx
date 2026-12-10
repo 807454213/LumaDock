@@ -71,7 +71,7 @@ function Preview({ prefs, dockOpacity, devices }) {
   )
 }
 
-export default function Settings({ prefs, call, devices, displays = [] }) {
+export default function Settings({ prefs, call, devices, loginRevision, displays = [] }) {
   const [page, setPage] = useState(()=>location.hash==='#settings-bar'?'bar':location.hash==='#settings-icons'?'icons':'appearance')
   const { barOpacity = 28, dockOpacity = 48 } = prefs
   const update = key => value => call('pref', { [key]: value })
@@ -122,7 +122,7 @@ export default function Settings({ prefs, call, devices, displays = [] }) {
           <div className="option-group">
             {toggles.map(([key, label]) => (
               <div className="toggle-row" key={key}>
-                <Switch labelSide="left" label={label} name={key} checked={prefs[key]} size="sm"
+                <Switch key={key==='autoStart'?loginRevision:key} labelSide="left" label={label} name={key} checked={prefs[key]} size="sm"
                   color="#2676ed" theme="light" onChange={update(key)} />
               </div>
             ))}

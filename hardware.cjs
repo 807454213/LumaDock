@@ -7,6 +7,8 @@ const programs = {
   battery: 'PowerMode',
 }
 const IDLE_MS = 45000
+const DISPLAY_IDLE_MS = 6500
+const BACKGROUND_READ_MS = 16000
 const BRIGHTNESS_ERRORS = {
   'not-found': '显示器已断开，请刷新列表。',
   'not-writable': '显示器未开放亮度控制。',
@@ -15,13 +17,14 @@ const BRIGHTNESS_ERRORS = {
   'display-query-failed': '无法读取显示器信息。',
 }
 
-function create({ notify, readonly = false, factory = channel }) {
+function create({ notify, readonly = false, factory = channel, watchBrightness = () => true }) {
   const state = {}
   const helpers = {}
   const pending = {}
   const working = new Set()
   let closed = false
   let timer = null
+  let backgroundRead = null
   let tick = 0
   let visible = null
 
@@ -53,7 +56,7 @@ function create({ notify, readonly = false, factory = channel }) {
       const helper = (helpers[mode] ??= factory(
         path.join(__dirname, 'native', programs[mode] + '.exe'),
         [],
-        { idleMs: IDLE_MS },
+        { idleMs: mode === 'brightness' ? DISPLAY_IDLE_MS : IDLE_MS },
       ))
       while (pending[mode].size && !closed) {
         const [key, req] = pending[mode].entries().next().value
@@ -70,7 +73,8 @@ function create({ notify, readonly = false, factory = channel }) {
           result.error =
             BRIGHTNESS_ERRORS[result.error] || '未能确认目标亮度，已重新读取显示器。'
         }
-        if (mode !== 'battery' && req.action !== 'list' && !result.error) {
+        // Relative changes are verified in Displays.exe against its fresh reading.
+        if (mode !== 'battery' && req.action !== 'list' && req.action !== 'adjust' && !result.error) {
           const target = result.items.find(item => item.id === req.id)
           if (mode === 'volume' && !target?.active) {
             result.error = '默认输出没有切换，请确认设备仍然在线。'
@@ -90,8 +94,18 @@ function create({ notify, readonly = false, factory = channel }) {
     }
   }
 
-  function run({ mode, action = 'list', id, value } = {}) {
+  function run({ mode, action = 'list', id, value, delta } = {}) {
     if (closed || !Object.hasOwn(programs, mode)) return false
+    const queue = (pending[mode] ??= new Map())
+    if (mode === 'brightness' && action === 'adjust') {
+      if (readonly || !Number.isInteger(delta) || !delta || Math.abs(delta) > 100) return false
+      // Keep the first write responsive and coalesce ticks arriving during DDC/WMI I/O.
+      const sum = (queue.get('adjust')?.delta || 0) + delta
+      if (sum) queue.set('adjust', { action, delta: Math.max(-100, Math.min(100, sum)) })
+      else queue.delete('adjust')
+      drain(mode)
+      return true
+    }
     const req = { action }
     if (action !== 'list') {
       if (readonly || typeof id !== 'string') return false
@@ -115,13 +129,13 @@ function create({ notify, readonly = false, factory = channel }) {
         if (!target) return false
         if (mode === 'brightness' && action === 'set' && target.writable && Number.isFinite(value)) {
           req.value = Math.max(0, Math.min(100, Math.round(value)))
+          if (target.primary) queue.delete('adjust')
         } else if (mode !== 'volume' || action !== 'select') {
           return false
         }
       }
       req.id = id
     }
-    const queue = (pending[mode] ??= new Map())
     if (action === 'list' && working.has(mode)) return true
     queue.set(action === 'list' ? 'list' : mode === 'battery' ? action : id, req)
     drain(mode)
@@ -147,11 +161,19 @@ function create({ notify, readonly = false, factory = channel }) {
     state,
     open,
     start() {
-      // Read display brightness once on startup; further reads happen on panel open or display change.
+      if (closed || backgroundRead) return
       run({ mode: 'brightness' })
+      // The helper can exit between reads. Open panels already poll more frequently.
+      backgroundRead = setInterval(() => {
+        if (visible !== 'brightness' && visible !== 'controls' && watchBrightness()) {
+          run({ mode: 'brightness' })
+        }
+      }, BACKGROUND_READ_MS)
+      backgroundRead.unref?.()
     },
     stop() {
       closed = true
+      clearInterval(backgroundRead)
       stopPolling()
       for (const helper of Object.values(helpers)) helper.stop()
     },

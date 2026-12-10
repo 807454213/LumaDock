@@ -65,7 +65,7 @@ function channel(exe, args = [], { idleMs = 0 } = {}) {
     }
     const proc = child
     return new Promise(resolve => {
-      const fallbackMs = line === 'get' || line === 'radios' ? 7000 : 20000
+      const fallbackMs = line === 'get' ? 7000 : line === 'radios' ? 10000 : 20000
       const timeout = setTimeout(() => close(proc), timeoutMs ?? fallbackMs)
       queue.push(value => {
         clearTimeout(timeout)
@@ -82,7 +82,7 @@ function channel(exe, args = [], { idleMs = 0 } = {}) {
 }
 
 const folder = path.join(__dirname, 'native')
-const controls = channel(path.join(folder, 'Controls.exe'))
+const controlsExe = path.join(folder, 'Controls.exe')
 const initial = {
   volume: null,
   muted: null,
@@ -92,7 +92,10 @@ const initial = {
   awake: false,
 }
 
-function controller({ powerSaveBlocker, notify, readonly = false }) {
+function controller({ powerSaveBlocker, notify, readonly = false, factory = channel }) {
+  // Controls.exe handles one command at a time. A radio permission prompt must
+  // never block the audio queue or let an audio timeout cancel a radio change.
+  const helpers = { av: factory(controlsExe), radio: factory(controlsExe) }
   const state = { ...initial }
   const busy = new Set()
   const pending = new Map()
@@ -116,11 +119,14 @@ function controller({ powerSaveBlocker, notify, readonly = false }) {
     pending.set(slot, new Map())
     try {
       do {
-        let data = await controls.ask(cmd)
+        const controls = helpers[slot]
+        // WinRT can take 8 s to enumerate, 15 s for permission and 15 s per target.
+        const timeout = slot === 'radio' ? (cmd === 'radios' ? 10000 : 60000) : undefined
+        let data = await controls.ask(cmd, timeout)
         if (slot === 'radio' && cmd !== 'radios' && data && !data.error) {
           await new Promise(resolve => setTimeout(resolve, 650))
           if (stopped) return
-          data = await controls.ask('radios')
+          data = await controls.ask('radios', 10000)
         }
         if (stopped) return
         const keys = slot === 'av' ? ['volume', 'muted'] : ['wifi', 'bluetooth']
@@ -185,7 +191,7 @@ function controller({ powerSaveBlocker, notify, readonly = false }) {
     stop() {
       stopped = true
       clearInterval(timer)
-      controls.stop()
+      for (const helper of Object.values(helpers)) helper.stop()
       if (blocker) powerSaveBlocker.stop(blocker)
     },
   }

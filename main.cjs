@@ -133,6 +133,7 @@ const devices = require('./devices.cjs').controller({
 })
 
 const hardware = require('./hardware.cjs').create({
+  watchBrightness: () => prefs.top && !prefs.barLayout.hidden.includes('brightness') && !topTucked,
   readonly: smoke,
   notify(mode, action) {
     if (!loaded || closing) return
@@ -230,15 +231,21 @@ function log(err) {
   } catch {}
 }
 
-function syncAutoStart() {
+const startup = require('./startup.cjs').create(app, process.execPath)
+let loginRevision = 0
+function syncAutoStart(requested) {
   if (smoke || !app.isPackaged) return
   try {
-    app.setLoginItemSettings({
-      openAtLogin: !!prefs.autoStart,
-      path: process.execPath,
-    })
+    if (requested !== undefined) startup.set(requested)
+    prefs.autoStart = startup.enabled()
+    if (requested !== undefined && prefs.autoStart !== requested) {
+      throw Error('Windows did not confirm the startup setting')
+    }
   } catch (err) {
     log(err)
+    try { prefs.autoStart = startup.enabled() } catch { prefs.autoStart = false }
+    loginRevision++
+    if (requested !== undefined) dialog.showErrorBox('Luma Dock', '未能确认开机自启更改，请检查 Windows 的启动应用设置。')
   }
 }
 
@@ -325,6 +332,7 @@ function send() {
     if (win.isDestroyed()) continue
     win.webContents.send('state', {
       prefs,
+      loginRevision,
       items: win === dock ? items : [],
       active,
       hidden,
@@ -363,6 +371,11 @@ function create(kind, section) {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  })
+  if (normal) win.on('focus', () => {
+    const previous = prefs.autoStart
+    syncAutoStart()
+    if (previous !== prefs.autoStart) { save(); send() }
   })
   if (!normal) win.setAlwaysOnTop(true, 'floating')
   winset.add(win)
@@ -484,7 +497,7 @@ function change(obj) {
       prefs[k] = v
     }
   }
-  if (Object.hasOwn(obj, 'autoStart')) syncAutoStart()
+  if (typeof obj.autoStart === 'boolean') syncAutoStart(obj.autoStart)
 
   const lightKeys = key =>
     Object.hasOwn(barStyle, key) ||
@@ -730,8 +743,11 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       return hardware.run(arg)
     case 'device':
       if (event.sender === topbar.webContents || event.sender === quick?.webContents) {
-        if (smoke) tested.push(arg.key)
+        if (smoke) tested.push(arg.key === 'brightness' && arg.delta !== undefined ? 'brightness:adjust:' + arg.delta : arg.key)
         if (arg.key === 'brightness') {
+          if (arg.delta !== undefined) {
+            return hardware.run({ mode: 'brightness', action: 'adjust', delta: arg.delta })
+          }
           return hardware.run({
             mode: 'brightness',
             action: 'set',
@@ -894,14 +910,18 @@ async function start() {
       for (const key in barStyle) {
         if (!validStyle(key, prefs[key])) prefs[key] = barStyle[key]
       }
-      if (!smoke && app.isPackaged && saved.prefs?.autoStart === undefined) {
-        prefs.autoStart = !!app.getLoginItemSettings().openAtLogin
-      }
     } catch (err) {
       log(err)
     }
-  } else if (!smoke && app.isPackaged) {
-    prefs.autoStart = !!app.getLoginItemSettings().openAtLogin
+  }
+  if (!smoke && app.isPackaged) {
+    try {
+      const paths = await host.request('login-paths')
+      if (paths) startup.migrate(paths)
+    } catch (err) { log(err) }
+    const previous = prefs.autoStart
+    syncAutoStart()
+    if (previous !== prefs.autoStart) save()
   }
 
   await rebuild()

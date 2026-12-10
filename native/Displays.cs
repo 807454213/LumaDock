@@ -54,6 +54,7 @@ internal static class Displays
         public string action { get; set; }
         public string id { get; set; }
         public int? value { get; set; }
+        public int? delta { get; set; }
     }
 
     sealed class Panel {
@@ -242,12 +243,19 @@ internal static class Displays
                 p.writable = p.@internal ? p.value.HasValue && p.methodsPath != null : p.ReadExternal();
             }
             string error = null;
-            if (request != null && request.action == "set") {
-                var panel = items.FirstOrDefault(p => p.id == request.id);
+            if (request != null && (request.action == "set" || request.action == "adjust")) {
+                bool relative = request.action == "adjust";
+                var panel = relative ? items.FirstOrDefault(p => p.primary) : items.FirstOrDefault(p => p.id == request.id);
                 if (panel == null) error = "not-found";
-                else if (!request.value.HasValue || request.value < 0 || request.value > 100) error = "invalid-value";
+                else if (relative && (!request.delta.HasValue || request.delta == 0 || request.delta < -100 || request.delta > 100))
+                    error = "invalid-value";
+                else if (!relative && (!request.value.HasValue || request.value < 0 || request.value > 100))
+                    error = "invalid-value";
+                else if (!panel.writable || !panel.value.HasValue) error = "not-writable";
                 else {
-                    try { error = panel.Set(request.value.Value); }
+                    // Derive the target from this enumeration, not a cached UI value.
+                    int target = relative ? Math.Max(0, Math.Min(100, panel.value.Value + request.delta.Value)) : request.value.Value;
+                    try { error = panel.Set(target); }
                     catch (Exception) { error = "write-failed"; }
                 }
             } else if (request == null || request.action != "list") error = "invalid-command";

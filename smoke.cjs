@@ -216,6 +216,7 @@ module.exports=async({app,dock,topbar,preferences,getSettings,getQuick,change,ho
    await topbar.webContents.executeJavaScript("for(const k of ['volume','brightness'])document.querySelector('[data-action='+k+']').dispatchEvent(new WheelEvent('wheel',{deltaY:30,bubbles:true}))")
    await sleep(150)
    results.intercepted=tested
+   if(!tested.includes('brightness:adjust:-2'))throw Error('亮度滚轮未使用相对调节')
    if(results.volumeTest.title!=='声音输出'||results.brightnessTest.title!=='显示器亮度'||results.batteryTest.title!=='电池与电源'||results.controlsTest.title!=='控制中心'||!results.controlsDismissed||!results.controlsReopened)throw Error('顶部面板切换失败')
    if(results.displayRequests!==results.brightnessTest.sliders)throw Error('亮度请求未送达')
    await click('calendar');await sleep(550);await take(getQuick(),'calendar')

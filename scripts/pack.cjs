@@ -46,6 +46,7 @@ const files = [
   'bar-layout.json',
   'bar-style.json',
   'main.cjs',
+  'startup.cjs',
   'preload.cjs',
   'host.cjs',
   'workspace.cjs',

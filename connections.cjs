@@ -22,14 +22,25 @@ const messages = {
 
 const fail = error => ({ items: [], error })
 
-function create({ readonly = false, factory = channel } = {}) {
+function create({ readonly = false, factory = channel, now = () => performance.now() } = {}) {
   const backends = {}
   const seen = { wifi: new Map(), bluetooth: new Map() }
   const running = new Map()
   const stats = {}
   let stopped = false
+  let lastBleScan = -Infinity
 
   async function request(mode, action, id, password) {
+    // Unpaired BLE objects live only in the scanning process. Reacquire the
+    // selected device by ID if its helper could have retired since that scan.
+    if (mode === 'bluetooth' && action === 'pair' && id.startsWith('ble:') &&
+        now() - lastBleScan >= IDLE_MS) {
+      const scan = await request(mode, 'scan')
+      if (stopped || scan.error) return scan
+      if (!seen.bluetooth.get(id)?.canPair) {
+        return { items: scan.items, error: '设备已离开或已配对，请检查最新列表。' }
+      }
+    }
     const exe = path.join(__dirname, 'native', mode === 'wifi' ? 'Wifi.exe' : 'Bluetooth.exe')
     const worker = (backends[mode] ??= factory(exe, [], { idleMs: IDLE_MS }))
     const payload = { action }
@@ -37,6 +48,7 @@ function create({ readonly = false, factory = channel } = {}) {
     if (password) payload.password = password
     const timeout =
       action === 'pair' ? 105000 : action === 'scan' ? 22000 : action === 'list' ? 12000 : 32000
+    const started = now()
     const result = await worker.ask(JSON.stringify(payload), timeout)
     if (!result || !Array.isArray(result.items)) {
       return fail('设备助手暂时没有响应，请刷新重试。')
@@ -45,6 +57,7 @@ function create({ readonly = false, factory = channel } = {}) {
       item => typeof item?.id === 'string' && typeof item.name === 'string',
     )
     if (mode === 'bluetooth') {
+      if (action === 'scan' && !result.error) lastBleScan = started
       items.sort(
         (a, b) =>
           Number(b.paired) - Number(a.paired) ||

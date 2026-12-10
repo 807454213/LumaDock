@@ -12,7 +12,39 @@ const fake=exe=>({ask:async raw=>{
   {id:'input',name:'Keyboard',paired:true,connected:true,canDisconnect:false}
  ]}
 },stop(){}})
+async function testIdleBlePairing(){
+ let now=0, present=true, cached=false
+ const commands=[]
+ const nearby={id:'ble:123',name:'Nearby',paired:false,canPair:true}
+ const factory=(_exe,_args,{idleMs})=>{
+  assert.equal(idleMs,45000)
+  return {stop(){},async ask(raw){
+   const req=JSON.parse(raw)
+   commands.push(req.action)
+   if(req.action==='scan')cached=present
+   if(req.action==='pair'&&(!cached||req.id!==nearby.id))return {items:[],error:'not-found'}
+   return {items:cached?[nearby]:[]}
+  }}
+ }
+ const api=create({factory,now:()=>now})
+ const run=action=>api.run({mode:'bluetooth',action,id:nearby.id})
+ await run('scan')
+ now=1000
+ assert.equal((await run('pair')).error,null)
+ assert.deepEqual(commands,['scan','pair'])
+ now+=46000
+ cached=false
+ assert.equal((await run('pair')).error,null)
+ assert.deepEqual(commands,['scan','pair','scan','pair'])
+ now+=46000
+ cached=false
+ present=false
+ assert.ok((await run('pair')).error)
+ assert.deepEqual(commands,['scan','pair','scan','pair','scan'])
+ api.stop()
+}
 async function run(){
+ await testIdleBlePairing()
  const api=create({factory:fake})
  const wifi=req=>api.run({mode:'wifi',...req})
  const bt=req=>api.run({mode:'bluetooth',...req})

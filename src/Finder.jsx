@@ -57,7 +57,10 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
     call('quick', { mode, x: r.left + r.width / 2 })
   }
   const wheel = (key, e) => {
-    if (e.deltaY) set(key, e.deltaY < 0 ? 2 : -2, true)
+    if (!e.deltaY) return
+    const delta = e.deltaY < 0 ? 2 : -2
+    if (key === 'brightness') return call('device', { key, delta })
+    set(key, delta, true)
   }
   const muted = d.muted || d.volume === 0
   const selected = key => ({ 'aria-pressed': quickOpen && quickMode === key })

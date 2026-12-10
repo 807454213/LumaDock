@@ -290,6 +290,25 @@ internal static class WindowHost
         }
     }
 
+    // Limit registry reads to Luma Dock's current and legacy per-user startup entries.
+    static object LoginPaths()
+    {
+        var paths = new Dictionary<string,string>();
+        using (var run = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+        {
+            if (run != null) foreach (var name in new [] { "LumaDock.Desktop", "electron.app.Electron" })
+            {
+                var command = run.GetValue(name) as string;
+                if (String.IsNullOrWhiteSpace(command)) continue;
+                var path = command.Trim().Trim('"');
+                if (path.IndexOf('"') < 0 && System.IO.Path.IsPathRooted(path) &&
+                    String.Equals(System.IO.Path.GetFileName(path), "LumaDock.exe", StringComparison.OrdinalIgnoreCase))
+                    paths[name] = path;
+            }
+        }
+        return paths;
+    }
+
     static void ReadCommands(Control dispatcher)
     {
         try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) {}
@@ -298,6 +317,7 @@ internal static class WindowHost
         while ((line = Console.ReadLine()) != null) {
             try {
                 if (line == "list") Console.WriteLine(json.Serialize(ListWindows()));
+                else if (line == "login-paths") Console.WriteLine(json.Serialize(LoginPaths()));
                 else if (line == "front-frame") Console.WriteLine(json.Serialize(FrontFrame()));
                 else if (line == "foreground") Console.WriteLine(json.Serialize(GetForegroundWindow().ToInt64().ToString(CultureInfo.InvariantCulture)));
                 else if (line == "minimize-all") Console.WriteLine(MinimizeAll() ? "true" : "false");
