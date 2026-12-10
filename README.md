@@ -4,6 +4,16 @@ Windows x64 桌面启动栏和透明顶部栏。把常用应用固定在 Dock，
 
 基于 Electron、React 和 Liquid Glass UI 构建，使用 C# 辅助程序调用 Windows 系统接口。可独立运行，无需安装 MyDock。
 
+## 下载免安装版
+
+**[下载 Luma Dock v0.8.0 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.8.0/LumaDock-0.8.0-win-x64.zip)** · [版本说明与 SHA-256 校验文件](https://github.com/807454213/LumaDock/releases/tag/v0.8.0)
+
+1. 将整个 ZIP 解压到可写目录，保留所有文件和子目录。
+2. 双击 `LumaDock.exe` 启动。无需单独安装 Node.js 或 Electron。
+3. 点击 Dock 齿轮进入设置。退出时右键单击系统托盘中的 Luma Dock 图标，选择「退出 Luma Dock」。
+
+适用于 Windows 10/11 x64，需系统支持 .NET Framework 4.8。程序尚未签名，Windows 可能显示安全提示。请从本仓库 Releases 下载并核对 SHA-256。免安装版仍将设置保存在 `%APPDATA%\Luma Dock` 下。
+
 ## 日常使用
 
 | 位置 | 可以做什么 |
@@ -72,7 +82,7 @@ npx electron scripts/test-workarea.cjs
 
 ## 源码与第三方资源
 
-本仓库公开提供源码和构建说明。下列第三方许可仅适用于相应组件和资源。Luma Dock 自有代码尚未单独指定开源许可证。
+Luma Dock 自有代码采用 [MIT 许可证](LICENSE)，允许使用、修改、分发和商业使用。分发副本或实质性部分时请保留版权声明和许可文本。第三方组件和图标沿用各自的许可。
 
 - `main.cjs` 和 `preload.cjs` 管理窗口、设置和进程通信。
 - `src/` 包含 Dock、顶部栏、设备面板及设置界面。
