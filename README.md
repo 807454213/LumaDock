@@ -1,0 +1,78 @@
+# Luma Dock
+
+Windows x64 桌面启动栏和透明顶部栏。把常用应用固定在 Dock，通过窗口缩略图切换任务，在顶部栏直接调节音量、亮度、网络和电源模式。
+
+基于 Electron、React 和 Liquid Glass UI 构建，使用 C# 辅助程序调用 Windows 系统接口。可独立运行，无需安装 MyDock。
+
+## 日常使用
+
+| 位置 | 可以做什么 |
+| --- | --- |
+| Dock | 启动应用、切换或最小化窗口、悬停预览、拖动排序、自动隐藏 |
+| 顶部栏 | 自定义左右布局、图标大小和间距、百分比、日期格式、星期和秒 |
+| 设备面板 | 切换音频输出、分别调节显示器亮度、连接 Wi-Fi 和蓝牙设备 |
+| 电池菜单 | 选择工作模式、已有电源计划和自动节电阈值 |
+| 外观设置 | 分别调整顶部栏和 Dock 的透明度、配色、图标预设和停靠位置 |
+
+左键点击设备图标打开快捷面板，右键进入对应的 Windows 设置。滚动亮度或音量图标可直接调节数值。
+
+顶部栏会为最大化和贴靠窗口预留空间。手动拉大的前台窗口进入顶部栏区域时，顶部栏会暂时收起。鼠标停在上边缘约 0.4 秒可唤出。关闭顶部栏或退出程序后会释放空间。
+
+更多操作见 [使用指南](docs/usage.md)。
+
+## 从源码运行
+
+准备 Windows 10/11 x64、Node.js 24、npm、Windows PowerShell 和 .NET Framework 4.8。原生构建脚本调用 Windows 自带的 C# 编译器和系统 WinRT 元数据。首次构建需要联网下载依赖和 Electron 运行时。
+
+在 PowerShell 中执行以下命令。
+
+~~~powershell
+git clone https://github.com/807454213/LumaDock.git
+cd LumaDock
+npm ci
+npm run native
+npm run build
+npm start
+~~~
+
+首次启动会从本机可用的 Windows 工具生成快捷方式。点击 Dock 齿轮或托盘图标进入设置，选择「添加快捷方式」即可添加自己的应用。从托盘右键菜单退出。
+
+## 打包与测试
+
+完成上述依赖安装和编译后，运行以下命令。
+
+~~~powershell
+npm test
+npm run pack
+~~~
+
+当前版本的启动文件是 `release/LumaDock-0.8.0/LumaDock.exe`。分发时保留整个目录。修改前端后需要再运行 `npm run build`，修改 C# 后需要再运行 `npm run native`。打包前请退出同一输出目录中的运行实例。
+
+`npm test` 覆盖日期时间、硬件控制请求、网络和电源逻辑。以下桌面测试会短暂显示测试窗口或改变工作区，请在可交互的 Windows 桌面上单独运行。
+
+~~~powershell
+npm start -- --smoke-test
+npx electron scripts/test-workarea.cjs
+~~~
+
+界面测试使用临时配置，拦截设备写入，结果保存在 `checks/`。测试结果与本机显示器、设备支持和可用电源计划有关。工作区测试建议先退出正在运行的 Luma Dock。
+
+## 配置与隐私
+
+- 用户设置和固定入口保存在 `%APPDATA%\Luma Dock\dock.json`，异常日志保存在同目录的 `errors.log`。
+- 可选导入 MyDock 的本地快捷方式。运行 `powershell -File scripts/import.ps1 -Source "你的 MyDock 目录"`，该目录应包含 `ico.ini`。已有用户设置优先于导入文件。
+- `personal.json` 和 `personal-icons/` 仅供本机使用，Git 默认忽略。使用它们打包时，本机路径和图标会进入程序目录。对外分发建议从干净克隆构建。
+- 仓库仅包含源码和必要资源，未附带个人配置、应用安装包或测试截图。
+
+## 平台限制
+
+外接显示器调光需要 DDC/CI 支持。蓝牙连接能力和电源选项由系统与设备决定。窗口预览使用 Windows DWM，受保护内容、提权窗口和部分应用可能无法预览或切换。当前版本未做代码签名。
+
+## 源码与第三方资源
+
+- `main.cjs` 和 `preload.cjs` 管理窗口、设置和进程通信。
+- `src/` 包含 Dock、顶部栏、设备面板及设置界面。
+- `native/` 包含窗口、工作区、网络、音频、显示和电源辅助程序。
+- `scripts/` 包含构建、导入和测试脚本。
+
+玻璃组件使用 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass)，授权说明见 [LICENSE-liquid-glass](LICENSE-liquid-glass)。图标来源和许可见 [设备图标](licenses/DeviceIcons.md) 与 [应用图标](licenses/ICON-SOURCES.md)。

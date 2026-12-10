@@ -1,0 +1,15 @@
+node_modules/
+dist/
+release/
+checks/
+*.log
+personal.json
+personal-icons/
+native/*.exe
+version.txt
+.env
+.env.*
+*.pfx
+*.pem
+*.key
+*.user

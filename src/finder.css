@@ -1,0 +1,53 @@
+.finder,.finder nav,.finder button,.quick-heading,.level-top,.level-top button,.quick footer,.month-head{display:flex;align-items:center}
+.finder,.quick{font:500 13px/1.3 "Segoe UI Variable","Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums;user-select:none}
+.finder{position:fixed;inset:0 0 5px;justify-content:space-between;padding:0 12px;color:white}
+.finder.light{color:#13243c}
+.finder .finder-glass,.quick .panel-glass{position:absolute;inset:0;pointer-events:none;transition:opacity .16s}
+.finder nav{position:relative;min-width:0;gap:0;white-space:nowrap;filter:drop-shadow(0 1px 2px #0015299e) drop-shadow(0 0 1px #00132f66)}
+.finder.light nav{filter:drop-shadow(0 1px 1px #ffffff96)}
+.finder strong{font-weight:650;margin:0 8px 0 4px;overflow:hidden;text-overflow:ellipsis}
+.finder button{justify-content:center;height:30px;padding:0 calc(var(--bar-gap)/2);gap:5px;border-radius:8px;transition:background .18s}
+.finder button:hover,.finder button[aria-pressed=true]{background:#ffffff3b}
+.finder.light button:hover{background:#25426219}
+.finder button:active{background:#ffffff66}
+.finder .right-tools{flex:0 1 auto;justify-content:flex-end}
+.finder strong{max-width:28vw}
+.finder button svg{flex:none}
+.finder button{flex:none}
+.finder i{width:1px;height:14px;background:currentColor;opacity:.35;margin:0 6px}
+.finder time{font-weight:650;font-size:14px;margin-left:4px}
+
+.finder [data-action=volume] span,.finder [data-action=brightness] span{min-width:30px}
+@media(max-width:1040px){.finder button{padding-inline:min(9px,calc(var(--bar-gap)/2))}}
+@media(max-width:800px){.finder [data-action=desktop] span,.finder [data-action=calendar] span{display:none}.finder button{padding-inline:min(5px,calc(var(--bar-gap)/2))}}
+@media(max-width:560px){.finder button span,.finder strong,.finder i{display:none}}
+.quick{position:absolute;inset:5px 8px 9px;color:#1d2f49}
+.quick .panel-glass{box-shadow:0 4px 9px #1936552b}
+.panel-content{position:relative;display:flex;flex-direction:column;gap:11px;padding:18px;height:100%;overflow:auto;scrollbar-width:thin}
+.quick-heading{gap:10px;padding:0 2px;min-height:28px}
+.quick h1{font-size:18px;letter-spacing:.01em;font-weight:650}
+.quick-heading span, .quick footer,.level-top span{font-size:12px;color:#526985}
+.quick-heading button,.quick footer button,.month-head button{display:grid;place-items:center;border-radius:50%;width:27px;height:27px;background:#1c466611}
+.quick-heading button,.quick footer button{margin-left:auto}
+.quick-heading button:hover,.quick footer button:hover,.month-head button:hover{background:#1c466624}
+.radios{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.radios button{padding:0 10px;font-size:14px;white-space:nowrap}
+.levels,.mini-switches{background:#ffffffc9;border-radius:19px;padding:0 15px;border:1px solid #ffffffd4}
+.level{padding:12px 0 10px;min-height:71px}
+.level+.level,.mini-switches>div+div{border-top:1px solid #dee7f2}
+.level-top{justify-content:space-between;margin-bottom:5px}
+.level-top button{gap:8px;font-size:14px;font-weight:550}
+.level-top button:disabled{cursor:default}
+.level-top span{font-weight:600;color:#42648d}
+.mini-switches>div{display:flex;width:100%;min-height:45px;justify-content:space-between}
+.mini-switches label{flex:1}
+.quick footer{margin-top:auto;padding:0 2px;gap:4px}
+.problem{color:#a0352c}
+.month-head{gap:6px;margin:5px 0 16px}
+.month-head strong{font-size:15px;margin-right:auto}
+.month-head button:nth-child(3){border-radius:12px;width:46px}
+.month-days{display:grid;grid-template-columns:repeat(7,1fr);row-gap:4px;text-align:center}
+.month-days>*{height:34px;line-height:34px;font-size:14px}
+.month-days b{color:#547293;font-size:12px}
+.month-days .other{color:#8da1b9}
+.month-days .today{background:#2676ed;color:white;border-radius:20px;width:34px;justify-self:center}
