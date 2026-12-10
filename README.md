@@ -2,7 +2,9 @@
 
 Windows x64 桌面启动栏和透明顶部栏。把常用应用固定在 Dock，通过窗口缩略图切换任务，在顶部栏直接调节音量、亮度、网络和电源模式。
 
-基于 Electron、React 和 Liquid Glass UI 构建，使用 C# 辅助程序调用 Windows 系统接口。可独立运行，无需安装 MyDock。
+![鼠标从左向右移过 Dock，当前图标放大并显示应用名称，移开后恢复原尺寸](docs/images/dock-hover.gif)
+
+上图演示「流光渐变」图标和悬停放大效果。你可以在「设置 → 外观」调整放大倍数，也可以在「位置与行为」关闭动效。
 
 ## 下载免安装版
 
@@ -13,6 +15,29 @@ Windows x64 桌面启动栏和透明顶部栏。把常用应用固定在 Dock，
 3. 点击 Dock 齿轮进入设置。退出时右键单击系统托盘中的 Luma Dock 图标，选择「退出 Luma Dock」。
 
 适用于 Windows 10/11 x64，需系统支持 .NET Framework 4.8。程序尚未签名，Windows 可能显示安全提示。请从本仓库 Releases 下载并核对 SHA-256。免安装版仍将设置保存在 `%APPDATA%\Luma Dock` 下。
+
+## 界面预览
+
+### 在顶部栏直接调节设备
+
+点击控制中心可调亮度和音量。点击音量图标可查看正在播放的设备并切换输出，点击亮度图标可分别调节多台显示器。
+
+<p align="center">
+  <img src="docs/images/controls.png" width="32%" alt="控制中心，包含 Wi-Fi、蓝牙、亮度、音量、静音和保持屏幕常亮">
+  <img src="docs/images/volume.png" width="32%" alt="声音输出面板，显示正在播放的无线耳机与其他可选输出设备">
+  <img src="docs/images/brightness.png" width="32%" alt="多屏亮度面板，三台显示器各有独立的亮度滑杆">
+</p>
+
+### 搭配图标，调整顶部栏布局
+
+设备图标和 Dock 图标各有 5 套预设，可以分别选择。拖动顶部栏项目即可排序或跨栏移动，开关用于控制显隐。顶部预览会同步显示调整结果。
+
+<p align="center">
+  <img src="docs/images/icons.png" width="49%" alt="图标设置，预览五套设备图标与五套 Dock 应用图标">
+  <img src="docs/images/layout.png" width="49%" alt="顶部栏设置，调整图标大小、间距、百分比、日期时间和左右排列">
+</p>
+
+以上画面由 v0.8.0 界面录制，应用列表、设备名称和部分读数使用示例数据。
 
 ## 日常使用
 
@@ -81,6 +106,8 @@ npx electron scripts/test-workarea.cjs
 外接显示器调光需要 DDC/CI 支持。蓝牙连接能力和电源选项由系统与设备决定。窗口预览使用 Windows DWM，受保护内容、提权窗口和部分应用可能无法预览或切换。当前版本未做代码签名。
 
 ## 源码与第三方资源
+
+基于 Electron、React 和 Liquid Glass UI 构建，使用 C# 辅助程序调用 Windows 系统接口。可独立运行，无需安装 MyDock。
 
 Luma Dock 自有代码采用 [MIT 许可证](LICENSE)，允许使用、修改、分发和商业使用。分发副本或实质性部分时请保留版权声明和许可文本。第三方组件和图标沿用各自的许可。
 
