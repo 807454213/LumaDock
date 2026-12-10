@@ -5,6 +5,67 @@ const { channel, controller } = require('../devices.cjs')
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
+test('volume feedback follows only successful, audible volume changes', async () => {
+  const heard = []
+  let audio = { volume: 20, muted: false }
+  const factory = () => ({
+    ask: cmd => cmd === 'radios' ? {} : audio,
+    stop() {},
+  })
+  const api = controller({ factory, notify() {}, onVolumeChange: volume => heard.push(volume) })
+  async function set(value, result, key = 'volume') {
+    audio = result
+    assert.equal(api.set({ key, value }), true)
+    await wait(0)
+  }
+  try {
+    api.read()
+    await wait(0)
+    await set(42, { volume: 42, muted: false })
+    assert.deepEqual(heard, [42])
+    await set(42, { volume: 42, muted: false })
+    await set(true, { volume: 42, muted: true }, 'muted')
+    await set(36, { volume: 36, muted: true })
+    await set(false, { volume: 36, muted: false }, 'muted')
+    await set(0, { volume: 0, muted: false })
+    await set(60, { volume: 25, muted: false })
+    await set(59, { volume: 59, muted: false, error: 'write failed' })
+    audio = { volume: 80, muted: false }
+    api.read()
+    await wait(0)
+    assert.deepEqual(heard, [42])
+    await set(35, { volume: 35, muted: false })
+    assert.deepEqual(heard, [42, 35])
+  } finally {
+    api.stop()
+  }
+})
+
+test('volume feedback stays silent in read-only mode and after shutdown', async () => {
+  for (const readonly of [true, false]) {
+    const heard = []
+    let finish
+    const factory = () => ({
+      ask(cmd) {
+        if (cmd === 'radios') return {}
+        if (cmd === 'get') return { volume: 30, muted: false }
+        return new Promise(resolve => { finish = resolve })
+      },
+      stop() {},
+    })
+    const api = controller({ readonly, factory, notify() {}, onVolumeChange: v => heard.push(v) })
+    api.read()
+    await wait(0)
+    assert.equal(api.set({ key: 'volume', value: 65 }), !readonly)
+    assert.equal(!!finish, !readonly)
+    assert.deepEqual(heard, [])
+    api.stop()
+    finish?.({ volume: 65, muted: false })
+    await wait(0)
+    assert.deepEqual(heard, [])
+  }
+})
+
 test('a blocked radio operation does not delay or reset audio', async () => {
   const workers = []
   let finishRadio

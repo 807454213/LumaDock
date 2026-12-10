@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Settings2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { GlassCard } from '@/components/liquid-glass/glass-card'
+import { playVolumeFeedback, cancelVolumeFeedback } from './volume-feedback'
 import Finder, { QuickPanel } from './Finder'
 import Settings from './Settings'
 import './base.css'
@@ -10,6 +11,12 @@ import { IconPack } from './icons/system'
 
 const { call, listen, drop } = window.dock
 const kind = location.hash.slice(1)
+if (kind === 'finder') {
+  window.dock.onVolumeFeedback(playVolumeFeedback)
+  listen(({ prefs, devices }) => {
+    if (!prefs.volumeFeedback || devices.muted || !devices.volume) cancelVolumeFeedback()
+  })
+}
 const themes = {
   ocean: 'bg-[#243e5b]',
   pearl: 'bg-[#edf5ff]',

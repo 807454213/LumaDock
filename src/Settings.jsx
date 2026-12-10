@@ -36,6 +36,7 @@ const toggles = [
   ['autoStart', '开机自动启动 Luma Dock'],
   ['hide', '自动隐藏 Dock'],
   ['top', '显示顶部菜单栏'],
+  ['volumeFeedback', '调节音量时播放提示音'],
   ['showRunning', '显示未固定的运行中应用'],
   ['preview', '悬停显示窗口预览'],
   ['calendar', '在 Dock 显示日历'],

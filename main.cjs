@@ -90,6 +90,7 @@ const defaults = {
   top: true,
   bounce: true,
   preview: true,
+  volumeFeedback: true,
   showRunning: true,
   calendar: true,
   autoStart: false,
@@ -131,6 +132,11 @@ const hotspot = require('./hotspot.cjs').create({
 
 const devices = require('./devices.cjs').controller({
   powerSaveBlocker,
+  onVolumeChange: volume => {
+    if (prefs.volumeFeedback && !closing && topbar && !topbar.isDestroyed()) {
+      topbar.webContents.send('volume-feedback', volume)
+    }
+  },
   readonly: smoke,
   notify: refreshControls,
 })
@@ -524,6 +530,7 @@ function change(obj) {
     key === 'barLayout' ||
     key === 'devicePack' ||
     key === 'dockPack' ||
+    key === 'volumeFeedback' ||
     key === 'autoStart'
 
   if (Object.keys(obj).every(lightKeys)) {

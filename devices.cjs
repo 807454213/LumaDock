@@ -92,7 +92,7 @@ const initial = {
   awake: false,
 }
 
-function controller({ powerSaveBlocker, notify, readonly = false, factory = channel }) {
+function controller({ powerSaveBlocker, notify, onVolumeChange, readonly = false, factory = channel }) {
   // Controls.exe handles one command at a time. A radio permission prompt must
   // never block the audio queue or let an audio timeout cancel a radio change.
   const helpers = { av: factory(controlsExe), radio: factory(controlsExe) }
@@ -129,6 +129,7 @@ function controller({ powerSaveBlocker, notify, readonly = false, factory = chan
           data = await controls.ask('radios', 10000)
         }
         if (stopped) return
+        const previousVolume = state.volume
         const keys = slot === 'av' ? ['volume', 'muted'] : ['wifi', 'bluetooth']
         for (const key of keys) state[key] = data?.[key] ?? null
         if (cmd !== readCmd) {
@@ -138,6 +139,10 @@ function controller({ powerSaveBlocker, notify, readonly = false, factory = chan
             actual == null ||
             Math.abs(Number(actual) - Number(value)) > (typeof actual === 'number' ? 1 : 0)
           state.error = mismatch ? data?.error || '系统未应用更改，请检查设备权限。' : null
+          if (key === 'volume' && !mismatch && !data?.error && state.muted === false &&
+              actual > 0 && actual !== previousVolume) {
+            onVolumeChange?.(actual)
+          }
         }
         emit()
         const next = pending.get(slot).entries().next().value

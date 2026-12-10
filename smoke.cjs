@@ -12,6 +12,23 @@ module.exports=async({app,dock,topbar,preferences,getSettings,getQuick,change,ho
  try{
    preferences()
    await sleep(4200)
+   // Render the real feedback envelope off-line without changing the host's volume.
+   const audioBar=topbar.webContents
+   await audioBar.executeJavaScript(`window.realAudioContext = window.AudioContext; window.AudioContext = class extends OfflineAudioContext {
+     async close() {}
+     constructor() { super(1, 9600, 48000); window.testTone = this }
+   }; void 0`)
+   audioBar.send('volume-feedback', 50)
+   await sleep(200)
+   results.volumeTone=await audioBar.executeJavaScript(`(async()=>{
+     const buffer=await window.testTone.startRendering()
+     const samples=buffer.getChannelData(0).map(Math.abs)
+     window.AudioContext = window.realAudioContext
+     delete window.realAudioContext
+     delete window.testTone
+     return {peak:Math.max(...samples),tail:Math.max(...samples.slice(6000))}
+   })()`)
+   if(results.volumeTone.peak<0.1||results.volumeTone.peak>0.15||results.volumeTone.tail!==0)throw Error('音量提示音波形异常')
    const settings=getSettings(),sc=settings.webContents
    const tab=name=>sc.executeJavaScript("Array.from(document.querySelectorAll('header button, header [role=radio], header [role=tab]')).find(b=>b.textContent.trim()==='"+name+"')?.click()")
    const pick=pack=>sc.executeJavaScript("document.querySelector('[data-pack="+pack+"]')?.click()")
