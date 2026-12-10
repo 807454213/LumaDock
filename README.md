@@ -6,9 +6,11 @@
 
 ## 下载和使用
 
-**[下载 v0.10.2 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.10.2/LumaDock-0.10.2-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.10.2/LumaDock-0.10.2-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.10.3 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.10.3/LumaDock-0.10.3-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.10.3/LumaDock-0.10.3-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
 
-v0.10.2 新增自动更新提醒、移动热点、日期时间居中和音量提示音。旧版用户请先从托盘退出，再解压并启动新版。此后可在「设置 → 位置与行为」检查更新。
+v0.10.3 支持在软件内下载更新。以后发现新版本时，点击「下载并更新」，Luma Dock 会校验安装包、自动解压并重启。若新版启动失败，更新助手会尝试恢复旧版。
+
+**从 v0.10.2 或更早版本升级**，请先从系统托盘退出旧版，再按下列步骤手动升级一次。个人设置会保留。
 
 1. 完整解压 ZIP，保留文件夹内的所有文件。
 2. 双击 `LumaDock.exe` 启动，无需单独安装 Node.js 或 Electron。
