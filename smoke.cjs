@@ -272,6 +272,8 @@ module.exports=async({app,dock,topbar,preferences,getSettings,getQuick,change,ho
    results.slider=await getSettings().webContents.executeJavaScript(`[...document.querySelectorAll('.range-row canvas')].map(c=>[c.width,c.height,c.getBoundingClientRect().toJSON()])`)
    await getSettings().webContents.executeJavaScript(`[...document.querySelectorAll('button,[role="radio"],[role="tab"]')].find(b=>b.textContent.includes('位置与行为'))?.click()`)
    await sleep(750);await take(getSettings(),'behavior')
+   results.updateRow=await getSettings().webContents.executeJavaScript("document.querySelector('.update-row')?.innerText")
+   if(!results.updateRow?.includes(require('./package.json').version)||!results.updateRow.includes('检查更新'))throw Error('更新入口异常')
    change({showRunning:false})
    await sleep(450);await take(dock,'compact')
    const pos=await dock.webContents.executeJavaScript(`(()=>{const r=document.querySelectorAll('.slot')[2].getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)

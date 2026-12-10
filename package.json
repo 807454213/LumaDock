@@ -1,6 +1,6 @@
 {
   "name": "luma-dock",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "private": true,
   "license": "MIT",
   "main": "main.cjs",
@@ -10,7 +10,7 @@
     "pack": "node scripts/pack.cjs",
     "pack:public": "node scripts/pack.cjs --public --zip",
     "native": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-native.ps1",
-    "test": "node --test scripts/clock.test.mjs scripts/power.test.cjs scripts/devices.test.cjs scripts/startup.test.cjs scripts/hotspot.test.cjs && node scripts/test-hardware.cjs && node scripts/test-connections.cjs"
+    "test": "node --test scripts/clock.test.mjs scripts/power.test.cjs scripts/devices.test.cjs scripts/updates.test.cjs scripts/startup.test.cjs scripts/hotspot.test.cjs && node scripts/test-hardware.cjs && node scripts/test-connections.cjs"
   },
   "devDependencies": {
     "electron": "^42.0.0",

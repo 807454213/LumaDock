@@ -72,7 +72,7 @@ function Preview({ prefs, dockOpacity, devices }) {
   )
 }
 
-export default function Settings({ prefs, call, devices, loginRevision, displays = [] }) {
+export default function Settings({ prefs, call, devices, loginRevision, updateInfo, displays = [] }) {
   const [page, setPage] = useState(()=>location.hash==='#settings-bar'?'bar':location.hash==='#settings-icons'?'icons':'appearance')
   const { barOpacity = 28, dockOpacity = 48 } = prefs
   const update = key => value => call('pref', { [key]: value })
@@ -120,6 +120,18 @@ export default function Settings({ prefs, call, devices, loginRevision, displays
           </div>
           <GlassSelect label="显示器" className="monitor-picker" options={monitors}
             value={prefs.display} placeholder="选择显示器" onValueChange={value => value && update('display')(value)} />
+          <div className="option-group">
+            <div className="option-row update-row">
+              <span>Luma Dock v{updateInfo?.current}</span>
+              <button disabled={updateInfo?.checking} onClick={() => call('review-update')}>
+                {updateInfo?.checking ? '正在检查…' : updateInfo?.available ? '更新至 v' + updateInfo.available.version : '检查更新'}
+              </button>
+            </div>
+            <div className="toggle-row">
+              <Switch labelSide="left" label="自动检查并提醒新版本" name="autoUpdates" checked={prefs.autoUpdates} size="sm"
+                color="#2676ed" theme="light" onChange={update('autoUpdates')} />
+            </div>
+          </div>
           <div className="option-group">
             {toggles.map(([key, label]) => (
               <div className="toggle-row" key={key}>

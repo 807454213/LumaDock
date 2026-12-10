@@ -173,3 +173,9 @@
 .settings .monitor-picker label { color: #202c40; }
 .settings [role="radio"] { color: #52647d; }
 .settings [role="radio"][aria-checked="true"] { color: #173e69; }
+
+.settings .option-group + .option-group{margin-top:12px}
+.settings .update-row{min-height:44px;font-weight:600}
+.settings .update-row button{color:#135dcc;font-size:13px;padding:6px 12px;background:#edf4ff;border-radius:14px}
+.settings .update-row button:hover{background:#deebff}
+.settings .update-row button:disabled{opacity:.65}

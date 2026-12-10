@@ -91,6 +91,7 @@ const defaults = {
   bounce: true,
   preview: true,
   volumeFeedback: true,
+  autoUpdates: true,
   showRunning: true,
   calendar: true,
   autoStart: false,
@@ -356,6 +357,7 @@ function send() {
     win.webContents.send('state', {
       prefs,
       loginRevision,
+      updateInfo: win === settings ? updates.state : undefined,
       items: win === dock ? items : [],
       active,
       hidden,
@@ -464,9 +466,70 @@ function preferences() {
   }
 }
 
+const updateSource = require('./updates.cjs')
+const marker = path.join(app.getPath('userData'), 'notified-version.txt')
+function readNotified() {
+  try { return fs.readFileSync(marker, 'utf8').trim() } catch { return '' }
+}
+const updates = updateSource.create({
+  lastNotified: readNotified(),
+  enabled: () => app.isPackaged && !smoke && prefs.autoUpdates === true,
+  changed() {
+    const next = updates.state.available
+    tray?.setToolTip(next ? 'Luma Dock · 可更新至 v' + next.version : 'Luma Dock · 右键打开菜单')
+    send()
+  },
+  notify(next, manual) {
+    if (!manual) {
+      tray.displayBalloon({
+        title: 'Luma Dock v' + next.version + ' 已发布',
+        content: '点击查看更新内容和 Windows 免安装版下载选项。',
+        respectQuietTime: true,
+      })
+    }
+    try { fs.writeFileSync(marker, next.version) } catch (err) { log(err) }
+  },
+})
+
+let updateDialog = false
+async function reviewUpdate(checkNow = false) {
+  if (smoke || closing || updateDialog) return
+  updateDialog = true
+  try {
+    const { current } = updates.state
+    const result = checkNow ? await updates.run(true) : updates.state.available
+    if (closing) return
+    const next = result && updates.state.available
+    const buttons = next
+      ? [...(next.download ? ['下载免安装版'] : []), '查看更新内容', '稍后']
+      : ['打开发布页', '关闭']
+    const { response } = await dialog.showMessageBox({
+      title: 'Luma Dock · 软件更新',
+      type: 'info',
+      message: next ? '发现新版本 v' + next.version : result ? '暂无更新' : '暂时无法检查更新',
+      detail: '当前版本 v' + current + '\n' + (next
+        ? '下载后请从托盘退出旧版，再解压并启动新版。原有设置会保留。'
+        : result ? 'GitHub 最新正式版为 v' + result.version : '请检查网络连接，或稍后重试。'),
+      buttons, defaultId: next ? buttons.length - 2 : 1, cancelId: buttons.length - 1,
+    })
+    if (response !== buttons.length - 1 && !closing) {
+      const page = next?.page ?? updateSource.releases
+      await shell.openExternal(response === 0 && next?.download ? next.download : page)
+    }
+  } catch (err) {
+    log(err)
+    if (!closing) dialog.showErrorBox('软件更新', '无法打开 GitHub 发布页，请检查默认浏览器。')
+  } finally { updateDialog = false }
+}
+
+
 function mainMenu() {
   return Menu.buildFromTemplate([
     { label: 'Luma Dock 设置…', click: preferences },
+    ...(updates.state.available ? [{
+      label: '更新至 v' + updates.state.available.version + '…', click: () => reviewUpdate(),
+    }] : []),
+    { label: updates.state.checking ? '正在检查更新…' : '检查更新…', enabled: !updates.state.checking, click: () => reviewUpdate(true) },
     { label: '添加应用或快捷方式…', click: add },
     {
       label: '自动隐藏',
@@ -523,6 +586,7 @@ function change(obj) {
       prefs[k] = v
     }
   }
+  if (typeof obj.autoUpdates === 'boolean') updates.configure()
   if (typeof obj.autoStart === 'boolean') syncAutoStart(obj.autoStart)
 
   const lightKeys = key =>
@@ -530,6 +594,7 @@ function change(obj) {
     key === 'barLayout' ||
     key === 'devicePack' ||
     key === 'dockPack' ||
+    key === 'autoUpdates' ||
     key === 'volumeFeedback' ||
     key === 'autoStart'
 
@@ -822,6 +887,9 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       return event.sender === topbar.webContents && openSettingsLink(arg)
     case 'system':
       return system(arg)
+    case 'review-update':
+      if (event.sender === settings?.webContents) return reviewUpdate(!updates.state.available)
+      break
     case 'pref':
       return change(arg)
     case 'add':
@@ -991,6 +1059,8 @@ async function start() {
     nativeImage.createFromPath(path.join(__dirname, 'luma.png')).resize({ width: 24, height: 24 }),
   )
   tray.setToolTip('Luma Dock · 右键打开菜单')
+  tray.on('balloon-click', () => reviewUpdate())
+  updates.start()
   tray.on('click', preferences)
   tray.on('right-click', () => popup(mainMenu()))
 
@@ -1027,6 +1097,7 @@ async function start() {
 
 app.on('before-quit', () => {
   closing = true
+  updates.stop()
   reservation.stop()
   hardware.stop()
   hotspot.stop()
