@@ -8,7 +8,7 @@ Windows x64 桌面启动栏和透明顶部栏。把常用应用固定在 Dock，
 
 ## 下载免安装版
 
-**[下载 Luma Dock v0.8.0 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.8.0/LumaDock-0.8.0-win-x64.zip)** · [版本说明与 SHA-256 校验文件](https://github.com/807454213/LumaDock/releases/tag/v0.8.0)
+**[下载 Luma Dock v0.9.0 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.9.0/LumaDock-0.9.0-win-x64.zip)** · [版本说明与 SHA-256 校验文件](https://github.com/807454213/LumaDock/releases/tag/v0.9.0)
 
 1. 将整个 ZIP 解压到可写目录，保留所有文件和子目录。
 2. 双击 `LumaDock.exe` 启动。无需单独安装 Node.js 或 Electron。
@@ -47,7 +47,7 @@ Windows x64 桌面启动栏和透明顶部栏。把常用应用固定在 Dock，
 | 顶部栏 | 自定义左右布局、图标大小和间距、百分比、日期格式、星期和秒 |
 | 设备面板 | 切换音频输出、分别调节显示器亮度、连接 Wi-Fi 和蓝牙设备 |
 | 电池菜单 | 选择工作模式、已有电源计划和自动节电阈值 |
-| 外观设置 | 分别调整顶部栏和 Dock 的透明度、配色、图标预设和停靠位置 |
+| 外观与行为 | 分别调整顶部栏和 Dock 的透明度、配色、图标预设、停靠位置和开机自启 |
 
 左键点击设备图标打开快捷面板，右键进入对应的 Windows 设置。滚动亮度或音量图标可直接调节数值。
 
@@ -83,7 +83,7 @@ npm test
 npm run pack
 ~~~
 
-当前版本的启动文件是 `release/LumaDock-0.8.0/LumaDock.exe`。分发时保留整个目录。修改前端后需要再运行 `npm run build`，修改 C# 后需要再运行 `npm run native`。打包前请退出同一输出目录中的运行实例。
+当前版本的启动文件是 `release/LumaDock-0.9.0/LumaDock.exe`。对外分发可运行 `npm run pack:public` 生成不含个人配置的 `release/LumaDock-0.9.0-win-x64.zip` 和 `.sha256`（建议在无 `personal-icons/` 的干净克隆中执行 `npm run build`）。修改前端后需要再运行 `npm run build`，修改 C# 后需要再运行 `npm run native`。打包前请退出同一输出目录中的运行实例。
 
 `npm test` 覆盖日期时间、硬件控制请求、网络和电源逻辑。以下桌面测试会短暂显示测试窗口或改变工作区，请在可交互的 Windows 桌面上单独运行。
 

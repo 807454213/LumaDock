@@ -33,6 +33,7 @@ const themes = [
 ].map(item => ({ ...item, icon: <span className={'swatch ' + item.value} /> }))
 
 const toggles = [
+  ['autoStart', '开机自动启动 Luma Dock'],
   ['hide', '自动隐藏 Dock'],
   ['top', '显示顶部菜单栏'],
   ['showRunning', '显示未固定的运行中应用'],

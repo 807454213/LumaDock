@@ -1,352 +1,961 @@
-const {app,powerSaveBlocker,BrowserWindow,ipcMain,Menu,Tray,screen,shell,dialog,nativeImage}=require('electron')
-const fs=require('fs'), path=require('path'), host=require('./host.cjs')
-const smoke=process.argv.includes('--smoke-test')
+const {
+  app,
+  powerSaveBlocker,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  Tray,
+  screen,
+  shell,
+  dialog,
+  nativeImage,
+} = require('electron')
+const { spawn } = require('node:child_process')
+const fs = require('node:fs')
+const path = require('node:path')
+const host = require('./host.cjs')
+const workspace = require('./workspace.cjs')
+
+const smoke = process.argv.includes('--smoke-test')
 app.setName('Luma Dock')
-if(smoke) app.setPath('userData',fs.mkdtempSync(path.join(app.getPath('temp'),'luma-test-')))
-if(!app.requestSingleInstanceLock())app.quit()
-else app.whenReady().then(start).catch(e=>{dialog.showErrorBox('Luma Dock',e.message);app.quit()})
-const file=path.join(app.getPath('userData'),'dock.json')
-const barLayout=require('./bar-layout.json')
-const barKeys=[...barLayout.left,...barLayout.right]
-function validBar(value){
- if(!Array.isArray(value?.left)||!Array.isArray(value.right)||!Array.isArray(value.hidden))return false
- const keys=[...value.left,...value.right]
- return keys.length===barKeys.length&&barKeys.every(key=>keys.includes(key))&&
-   new Set(value.hidden).size===value.hidden.length&&value.hidden.every(key=>barKeys.includes(key))
+if (smoke) {
+  app.setPath('userData', fs.mkdtempSync(path.join(app.getPath('temp'), 'luma-test-')))
 }
-const barStyle=require('./bar-style.json')
-function validStyle(key,value){
- if(key==='dateFormat')return ['short','long','iso','slash','md','none'].includes(value)
- if(key==='timeFormat')return ['12','24'].includes(value)
- if(key==='barIconSize')return Number.isInteger(value)&&value>=12&&value<=26
- if(key==='barGap')return Number.isInteger(value)&&value>=4&&value<=32
- return typeof value==='boolean'
-}
-const defaults={...barStyle,barLayout,devicePack:'original',dockPack:'original',size:52,zoom:1.7,gap:10,position:'bottom',hide:false,top:true,bounce:true,preview:true,showRunning:true,calendar:true,display:'primary',theme:'ocean',motion:true,minimize:true,barOpacity:28,dockOpacity:48}
-let prefs={...defaults},pins=require('./default-pins.cjs'),dock,topbar,settings,tray,items=[],active='',windows=[],hidden=false,hover=false,menuOpen=false,closing=false,loaded=false
-const tested=[]
-const connections=require('./connections.cjs').create({readonly:smoke})
-let quick,quickOpen=false,quickMode='controls',quickX=0
-const devices=require('./devices.cjs').controller({powerSaveBlocker,readonly:smoke,notify:()=>{if(loaded&&!closing)send()}})
-const hardware=require('./hardware.cjs').create({readonly:smoke,notify(mode,action){
- if(!loaded||closing)return
- if(mode==='brightness'){
-   const current=hardware.primary()
-   devices.state.brightness=current?.value??null
-   devices.state.brightnessWritable=!!current?.writable
-   if(quickOpen&&quickMode==='brightness')positionQuick()
- }
- if(mode==='battery'&&quickOpen&&quickMode==='battery')positionQuick()
- if(mode==='volume'&&action==='select')devices.read()
- send()
-}})
-const panelHeights={controls:444,calendar:412,wifi:524,bluetooth:524,volume:512,brightness:415,battery:454}
-function closeQuick(){
- if(!quickOpen)return
- quickOpen=false;hardware.open(null);quick?.hide();send()
-}
-function positionQuick(){
- const a=barBounds()
- const rows=hardware.state.brightness?.items?.length||2
- let desired=quickMode==='brightness'?Math.min(560,Math.max(208,102+rows*112)):panelHeights[quickMode]
- const power=hardware.state.battery
- if(quickMode==='battery'&&power){
-   if(!power.ac&&power.minutes>0)desired+=40
-   if(!power.profile||power.saver)desired+=28
-   if(power.error)desired+=44
- }
- const width=Math.min(372,a.width),height=Math.min(desired,monitor().workArea.height-40)
- const x=a.x+Math.round(Math.max(0,Math.min(a.width-width,quickX-width/2)))
- quick.setBounds({x,y:a.y+a.height,width,height})
-}
-function showQuick({mode,x}){
- if(!Object.hasOwn(panelHeights,mode)||!Number.isFinite(x))return
- if(quickOpen&&quick?.isVisible()&&quickMode===mode)return closeQuick()
- quickX=x;quickMode=mode;quickOpen=true
- if(!quick){
-   quick=create('quick')
-   quick.on('blur',()=>{if(quickOpen&&!smoke)closeQuick()})
-   quick.on('close',event=>{if(!closing){event.preventDefault();closeQuick()}})
-   quick.webContents.on('before-input-event',(_,input)=>{if(input.key==='Escape')closeQuick()})
- }
- positionQuick();hardware.open(mode);send();devices.read()
- quick.show();quick.focus()
-}
-const cache=new Map(), winset=new Set()
-const lower=s=>s.toLowerCase()
-function log(e){try{fs.appendFileSync(path.join(app.getPath('userData'),'errors.log'),new Date().toISOString()+' '+String(e)+'\n')}catch{}}
-function save(){
-  try{fs.writeFileSync(file+'.tmp',JSON.stringify({prefs,pins},null,2));fs.renameSync(file+'.tmp',file)}
-  catch(e){log(e);dialog.showErrorBox('保存设置失败',e.message)}
-}
-function monitor(){if(prefs.display==='primary')return screen.getPrimaryDisplay();return screen.getAllDisplays().find(d=>String(d.id)===prefs.display)||screen.getPrimaryDisplay()}
-function geometry(){
- const a=monitor().workArea, side=prefs.position!=='bottom', length=side?a.height:a.width
- const n=Math.max(1,items.length+1+Number(prefs.calendar))
- const margin=Math.ceil(prefs.size*(prefs.zoom-1)*.8)+14
- const step=Math.min(prefs.size+prefs.gap,Math.floor((length-38-2*margin)/n))
- const size=Math.min(prefs.size,Math.max(12,step-4)), span=n*step+38
- const thick=size+26, depth=thick+208
- const w=side?depth:Math.min(length,span+2*margin),h=side?Math.min(length,span+2*margin):depth
- const edge=hidden?3:thick+8
- const x=side?(prefs.position==='left'?a.x:a.x+a.width-w):a.x+Math.round((a.width-w)/2)
- const y=side?a.y+Math.round((a.height-h)/2):a.y+a.height-h
- return {x,y,w,h,side,step,size,span,thick,edge,depth}
-}
-let barRect=null
-function barBounds(){
- const d=monitor(),a=d.workArea
- if(barRect&&screen.getDisplayMatching(barRect).id===d.id)return barRect
- return {x:a.x,y:a.y,width:a.width,height:39}
-}
-const workspace=require('./workspace.cjs')
-const reservation=workspace(screen,rect=>{
- barRect=rect
- if(loaded&&!closing)layout()
-},log)
-function layout(){
- if(!dock||closing)return
- host.request('unpreview')
- if(!smoke)reservation.sync(prefs.top?monitor():null)
- const {x,y,w,h}=geometry()
- dock.setBounds({x,y,width:w,height:h})
- topbar.setBounds(barBounds())
- if(quickOpen){if(!prefs.top)closeQuick();else positionQuick()}
- if(prefs.top&&!topTucked&&!topbar.isVisible())topbar.showInactive()
- if(!prefs.top)topbar.hide()
- send()
-}
-function send(){
- const displays=screen.getAllDisplays().map((d,i)=>({id:String(d.id),name:d.label||'显示器 '+(i+1)}))
- for(const win of winset)if(!win.isDestroyed())win.webContents.send('state',{prefs,items:win===dock?items:[],active,hidden,geo:geometry(),displays,devices:devices.state,hardware:win===quick?hardware.state:undefined,quickOpen,quickMode})
-}
-function create(kind,section){
- const normal=kind==='settings'
- const win=new BrowserWindow({show:false,width:normal?640:500,height:normal?Math.min(730,monitor().workArea.height-50):110,useContentSize:true,frame:normal,transparent:!normal,backgroundColor:normal?'#f3f6fa':'#00000000',alwaysOnTop:!normal,skipTaskbar:!normal,focusable:normal||kind==='quick',resizable:normal,minWidth:normal?560:0,minHeight:normal?480:0,hasShadow:normal,autoHideMenuBar:true,title:normal?'Luma Dock · 设置':'Luma Dock',webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
- if(!normal)win.setAlwaysOnTop(true,'floating')
- winset.add(win)
- win.on('closed',()=>{winset.delete(win);if(normal)settings=null;else if(!closing)app.quit()})
- const wc=win.webContents
- wc.setWindowOpenHandler(()=>({action:'deny'}))
- wc.on('will-navigate',e=>e.preventDefault())
- wc.on('did-finish-load',()=>{send();if(normal)win.show()})
- let crashes=[]
- wc.on('render-process-gone',(_,details)=>{
-   if(closing)return
-   if(kind==='dock'){hover=false;host.request('unpreview')}
-   log(kind+' '+details.reason)
-   crashes=crashes.filter(t=>Date.now()-t<60000)
-   if(crashes.length<3){crashes.push(Date.now());setTimeout(()=>{if(!win.isDestroyed())wc.reload()},900)}
-   else dialog.showErrorBox('Luma Dock','界面连续异常，已停止自动重载。请从托盘退出后重新打开。')
- })
- if(smoke)wc.on('console-message',(_,d)=>{if(['error','warning'].includes(d.level))log(d.message)})
- win.loadFile(path.join(__dirname,'dist/index.html'),{hash:section?'settings-'+section:kind})
- return win
-}
-function preferences(){if(!settings)settings=create('settings');else{settings.show();settings.focus()}}
-function mainMenu(){return Menu.buildFromTemplate([{label:'Luma Dock 设置…',click:preferences},{label:'添加应用或快捷方式…',click:add},{label:'自动隐藏',type:'checkbox',checked:prefs.hide,click:()=>change({hide:!prefs.hide})},{label:'显示顶部栏',type:'checkbox',checked:prefs.top,click:()=>change({top:!prefs.top})},{type:'separator'},{label:'退出 Luma Dock',click:()=>app.quit()}])}
-function popup(menu){menuOpen=true;host.request('unpreview');menu.popup({callback:()=>{menuOpen=false;hover=false}})}
-function change(obj){
- if(!obj||typeof obj!=='object')return
- if(Object.keys(obj).some(key=>Object.hasOwn(barStyle,key)&&!validStyle(key,obj[key])))return
- if(Object.hasOwn(obj,'barLayout')){
-   if(!validBar(obj.barLayout))return
-   if(quickOpen)closeQuick()
- }
- if(obj.devicePack!==undefined&&!['original','tabler','solid','duotone','fluent'].includes(obj.devicePack))return
- if(obj.dockPack!==undefined&&!['original','aurora','porcelain','night','mono'].includes(obj.dockPack))return
- for(const [k,v] of Object.entries(obj))if(Object.hasOwn(defaults,k)&&typeof v===typeof defaults[k])prefs[k]=v
- if(Object.keys(obj).every(k=>Object.hasOwn(barStyle,k)||k==='barLayout'||k==='devicePack'||k==='dockPack')){save();send();return}
- hidden=false;save();rebuild();layout()
-}
-async function icon(p){
- if(cache.has(p.path))return cache.get(p.path)
- let img
- try{
-   if(p.icon)img=nativeImage.createFromPath(path.join(__dirname,'personal-icons',path.basename(p.icon)))
-   if(!img||img.isEmpty())img=await app.getFileIcon(p.path,{size:'large'})
- }catch{}
- const url=img&&!img.isEmpty()?img.toDataURL():''
- if(cache.size>150)cache.clear()
- cache.set(p.path,url);return url
-}
-let rev=0
-async function rebuild(){
- const id=++rev, map=new Map()
- const key=p=>lower(p).replace(/dingtalklauncher\.exe$/,'dingtalk.exe')
- for(const p of pins)map.set(key(p.target||p.path),{...p,pinned:true,wins:[]})
- for(const w of windows){
-   if(!w.path||w.pid===process.pid||/\\(mydock|dock_64|dockmod64|windowhost|shellexperiencehost|startmenuexperiencehost|searchapp)\.exe$/i.test(w.path))continue
-   const k=key(w.path)
-   let item=map.get(k)
-   if(!item&&prefs.showRunning&&map.size<pins.length+10){item={name:path.basename(w.path,'.exe'),path:w.path,wins:[],pinned:false};map.set(k,item)}
-   if(item)item.wins.push({hwnd:w.hwnd,title:w.title})
- }
- const next=await Promise.all([...map.values()].map(async p=>({...p,icon:await icon(p)})))
- if(id!==rev||closing)return
- const changed=items.length!==next.length
 
- items=next
- if(loaded&&changed)layout();else if(loaded)send()
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.whenReady().then(start).catch(err => {
+    dialog.showErrorBox('Luma Dock', err.message)
+    app.quit()
+  })
 }
-async function poll(){
- if(closing)return
- const list=await host.request('list'),front=await host.request('foreground')
- if(Array.isArray(list)){
-   const current=list.find(w=>w.hwnd===front)
-   const name=current?.path?path.basename(current.path,'.exe'):'桌面'
-   const prev=active
-   active=pins.find(p=>lower(p.path)===lower(current?.path||''))?.name||name
-   if(JSON.stringify(list)!==JSON.stringify(windows)){windows=list;await rebuild()}
-   else if(active!==prev)send()
- }
- if(!closing)setTimeout(poll,1100)
-}
-async function open(p){
- const error=await shell.openPath(p)
- if(error)dialog.showErrorBox('无法打开',p+'\n'+error)
-}
-function pin(paths){
- for(const p of paths){
-   if(pins.length>=24){dialog.showMessageBox({message:'已达到 24 个固定入口，请先移除不常用的应用。'});break}
-   if(typeof p!=='string'||!path.isAbsolute(p)||!fs.existsSync(p)||pins.some(i=>lower(i.path)===lower(p)))continue
-   if(!/\.(exe|lnk)$/i.test(p)&&!fs.statSync(p).isDirectory())continue
-   let target
-   if(/\.lnk$/i.test(p))try{target=shell.readShortcutLink(p).target}catch{continue}
-   pins.push({path:p,name:path.parse(p).name,target})
- }
- save();return rebuild()
-}
-async function add(){
- const r=await dialog.showOpenDialog({title:'固定到 Luma Dock',properties:['openFile','multiSelections'],filters:[{name:'应用与快捷方式',extensions:['exe','lnk']}]})
- if(!r.canceled)await pin(r.filePaths)
-}
-function context(p){
- if(!p)return popup(mainMenu())
- const rows=p.wins.map(w=>({label:w.title.slice(0,65).replaceAll('&','&&'),click:()=>host.request('toggle '+w.hwnd)}))
- popup(Menu.buildFromTemplate([...rows,...(rows.length?[{type:'separator'}]:[]),{label:'打开 '+p.name,click:()=>open(p.path)},p.pinned?{label:'从 Dock 移除',click:()=>{pins=pins.filter(v=>v.path!==p.path);save();rebuild()}}:{label:'固定到 Dock',click:()=>pin([p.path])},{type:'separator'},{label:'添加应用…',click:add},{label:'设置…',click:preferences}]))
-}
-const settingsLinks=require('./settings-links.json')
-async function openSettingsLink(key){
- if(typeof key!=='string'||!Object.hasOwn(settingsLinks,key))return false
- closeQuick()
- const [label,uri]=settingsLinks[key]
- if(smoke){tested.push('settings:'+key+'='+(uri||'luma'));return true}
- if(!uri){preferences();return true}
- try{await shell.openExternal(uri);return true}
- catch(e){log(e);dialog.showErrorBox('Luma Dock','未能打开 Windows 的'+label+'设置。');return false}
-}
-function system(k){
- if(k==='desktop')return host.request('minimize-all')
- if(k==='menu')return popup(mainMenu())
- if(k==='settings')return preferences()
- if(k==='calendar')return popup(calendarMenu())
 
+const file = path.join(app.getPath('userData'), 'dock.json')
+const barLayout = require('./bar-layout.json')
+const barKeys = [...barLayout.left, ...barLayout.right]
+const barStyle = require('./bar-style.json')
+const settingsLinks = require('./settings-links.json')
+
+function validBar(value) {
+  if (!Array.isArray(value?.left) || !Array.isArray(value.right) || !Array.isArray(value.hidden)) {
+    return false
+  }
+  const keys = [...value.left, ...value.right]
+  return (
+    keys.length === barKeys.length &&
+    barKeys.every(key => keys.includes(key)) &&
+    new Set(value.hidden).size === value.hidden.length &&
+    value.hidden.every(key => barKeys.includes(key))
+  )
 }
-function calendarMenu(){
- const d=new Date(),y=d.getFullYear(),m=d.getMonth()
- const entries=[{label:y+' 年 '+(m+1)+' 月 '+d.getDate()+' 日   周'+'日一二三四五六'[d.getDay()],enabled:false},{type:'separator'},{label:' 一     二     三     四     五     六     日',enabled:false}]
- const cells=Array((new Date(y,m,1).getDay()+6)%7).fill('      ')
- for(let i=1;i<=new Date(y,m+1,0).getDate();i++)cells.push(String(i).padStart(2,'0')+'   ')
- while(cells.length)entries.push({label:cells.splice(0,7).join(' '),enabled:false})
- return Menu.buildFromTemplate(entries)
+
+function validStyle(key, value) {
+  if (key === 'dateFormat') return ['short', 'long', 'iso', 'slash', 'md', 'none'].includes(value)
+  if (key === 'timeFormat') return ['12', '24'].includes(value)
+  if (key === 'barIconSize') return Number.isInteger(value) && value >= 12 && value <= 26
+  if (key === 'barGap') return Number.isInteger(value) && value >= 4 && value <= 32
+  return typeof value === 'boolean'
 }
-ipcMain.handle('dock',async(e,cmd,arg)=>{
- if(closing||![...winset].some(w=>w.webContents===e.sender))return
- const item=items.find(p=>p.path===arg)
- switch(cmd){
-   case 'quick':if(e.sender===topbar.webContents)return showQuick(arg);break
-   case 'connections':
-     if(!quickOpen||quick?.webContents!==e.sender||arg?.mode!==quickMode)return {items:[],error:'请重新打开面板'}
-     return connections.run(arg)
-   case 'dismiss':return closeQuick()
-   case 'hardware':
-     if(!quickOpen||quick?.webContents!==e.sender||arg?.mode!==quickMode)return false
-     if(smoke&&arg.action!=='list')tested.push(arg.mode+':'+arg.action)
-     return hardware.run(arg)
-   case 'device':if(e.sender===topbar.webContents||e.sender===quick?.webContents){
-     if(smoke)tested.push(arg.key)
-     if(arg.key==='brightness')return hardware.run({mode:'brightness',action:'set',id:hardware.primary()?.id,value:arg.value})
-     return devices.set(arg)
-   }break
-   case 'refresh':devices.read();break
-   case 'ready':send();break
-   case 'settings-link':return e.sender===topbar.webContents&&openSettingsLink(arg)
-   case 'system':return system(arg)
-   case 'pref':return change(arg)
-   case 'add':return add()
-   case 'drop':return pin(arg)
-   case 'menu':return context(item)
-   case 'hover':hover=!!arg;break
-   case 'open':if(item){if(item.wins.length>1)return context(item);if(item.wins.length){
-      const target=item.wins[0].hwnd
-      if(prefs.minimize){
-        const g=geometry(),axis=(g.side?g.h:g.w)/2-g.span/2+19+(items.indexOf(item)+.5)*g.step
-        const x=g.side?(prefs.position==='left'?8+g.thick/2:g.w-8-g.thick/2):axis
-        const y=g.side?axis:g.h-8-g.thick/2
-        const hwnd=dock.getNativeWindowHandle().readBigUInt64LE().toString()
-        return host.request(['animate',target,hwnd,Math.round(x*monitor().scaleFactor),Math.round(y*monitor().scaleFactor)].join(' '))
-      }
-      return host.request('toggle '+target)
-    }return open(item.path)}break
-   case 'toggle':if(windows.some(w=>w.hwnd===arg))return host.request('toggle '+arg);break
-   case 'move':{
-     const from=pins.findIndex(p=>p.path===arg[0]),to=pins.findIndex(p=>p.path===arg[1])
-     if(from>=0&&to>=0){pins.splice(to,0,...pins.splice(from,1));save();await rebuild()}break
-   }
-   case 'unpreview':return host.request('unpreview')
-   case 'preview':{
-     if(!prefs.preview||!windows.some(w=>w.hwnd===arg.hwnd))return false
-     const hwnd=dock.getNativeWindowHandle().readBigUInt64LE().toString()
-     return host.request(['preview',arg.hwnd,hwnd,...arg.rect.map(n=>Math.round(n*monitor().scaleFactor))].join(' '))
-   }
- }
+
+function sameWindows(a, b) {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]
+    const y = b[i]
+    if (
+      x.hwnd !== y.hwnd ||
+      x.pid !== y.pid ||
+      x.path !== y.path ||
+      x.title !== y.title ||
+      x.maximized !== y.maximized ||
+      x.fullscreen !== y.fullscreen
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+const defaults = {
+  ...barStyle,
+  barLayout,
+  devicePack: 'original',
+  dockPack: 'original',
+  size: 52,
+  zoom: 1.7,
+  gap: 10,
+  position: 'bottom',
+  hide: false,
+  top: true,
+  bounce: true,
+  preview: true,
+  showRunning: true,
+  calendar: true,
+  autoStart: false,
+  display: 'primary',
+  theme: 'ocean',
+  motion: true,
+  minimize: true,
+  barOpacity: 28,
+  dockOpacity: 48,
+}
+
+let prefs = { ...defaults }
+let pins = require('./default-pins.cjs')
+let dock = null
+let topbar = null
+let settings = null
+let tray = null
+let items = []
+let active = ''
+let windows = []
+let hidden = false
+let hover = false
+let menuOpen = false
+let closing = false
+let loaded = false
+
+const tested = []
+const connections = require('./connections.cjs').create({ readonly: smoke })
+
+let quick = null
+let quickOpen = false
+let quickMode = 'controls'
+let quickX = 0
+
+const devices = require('./devices.cjs').controller({
+  powerSaveBlocker,
+  readonly: smoke,
+  notify: () => {
+    if (loaded && !closing) send()
+  },
 })
-let overlap=false,full=false,topTucked=false,revealAt=0
-async function watchFrame(){
- if(closing||smoke)return
- const frame=await host.request('front-frame')
- if(closing)return
- if(frame?.pid!==process.pid){
-   const bar=screen.dipToScreenRect(null,barBounds())
-   const onBar=workspace.intersects(frame,bar)
-   full=onBar&&frame.fullscreen
-   overlap=onBar&&!full
- }else if(!quickOpen&&!menuOpen){overlap=false;full=false}
- setTimeout(watchFrame,160)
+
+const hardware = require('./hardware.cjs').create({
+  readonly: smoke,
+  notify(mode, action) {
+    if (!loaded || closing) return
+    if (mode === 'brightness') {
+      const current = hardware.primary()
+      devices.state.brightness = current?.value ?? null
+      devices.state.brightnessWritable = !!current?.writable
+      if (quickOpen && quickMode === 'brightness') positionQuick()
+    }
+    if (mode === 'battery' && quickOpen && quickMode === 'battery') positionQuick()
+    if (mode === 'volume' && action === 'select') devices.read()
+    send()
+  },
+})
+
+const panelHeights = {
+  controls: 444,
+  calendar: 412,
+  wifi: 524,
+  bluetooth: 524,
+  volume: 512,
+  brightness: 415,
+  battery: 454,
 }
-let lastInside=0,ignored=false
-function passthrough(){
- if(closing||!loaded)return
- const g=geometry(),pos=screen.getCursorScreenPoint(),x=pos.x-g.x,y=pos.y-g.y
- const a=barBounds()
- const inBar=pos.x>=a.x&&pos.x<a.x+a.width&&pos.y>=a.y&&pos.y<a.y+a.height
- if(!inBar||!overlap)revealAt=0
- else if(!revealAt&&pos.y<a.y+2)revealAt=Date.now()+400
- const tuck=!quickOpen&&!menuOpen&&!smoke&&(full||(overlap&&(!revealAt||Date.now()<revealAt)))
- if(tuck!==topTucked){topTucked=tuck;if(tuck)topbar.hide();else if(prefs.top)topbar.showInactive()}
- const distance=g.side?(prefs.position==='left'?x:g.w-x):g.h-y
- const axis=g.side?y:x
- const inside=Math.abs(axis-(g.side?g.h:g.w)/2)<=g.span/2+2&&distance>=0&&distance<=(hover?g.depth:g.edge)
- if(inside||menuOpen)lastInside=Date.now()
- if(!inside&&hover&&!menuOpen){hover=false;host.request('unpreview')}
- const hide=(prefs.hide||full)&&Date.now()-lastInside>650
- if(hide!==hidden){hidden=hide;send();if(hide)host.request('unpreview')}
- if(ignored===inside){ignored=!inside;dock.setIgnoreMouseEvents(ignored,{forward:true})}
+
+function closeQuick() {
+  if (!quickOpen) return
+  quickOpen = false
+  hardware.open(null)
+  quick?.hide()
+  send()
 }
-async function start(){
- Menu.setApplicationMenu(null)
- if(fs.existsSync(file))try{const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(saved.pins)&&saved.pins.every(p=>typeof p?.path==='string'))pins=saved.pins;prefs={...defaults,...saved.prefs};if(!validBar(prefs.barLayout))prefs.barLayout=barLayout;for(const key in barStyle)if(!validStyle(key,prefs[key]))prefs[key]=barStyle[key]}catch(e){log(e)}
- await rebuild()
- dock=create('dock');topbar=create('finder')
- loaded=true;layout();dock.showInactive();devices.start();hardware.start()
- tray=new Tray(nativeImage.createFromPath(path.join(__dirname,'luma.png')).resize({width:24,height:24}))
- tray.setToolTip('Luma Dock · 右键打开菜单');tray.on('click',preferences);tray.on('right-click',()=>popup(mainMenu()))
- app.on('second-instance',preferences)
- for(const ev of ['display-metrics-changed','display-added','display-removed'])screen.on(ev,()=>{layout();hardware.run({mode:'brightness'})})
- setInterval(passthrough,50);poll();watchFrame()
- if(!smoke&&process.argv.includes('--icons'))settings=create('settings','icons')
- else if(!smoke&&process.argv.includes('--bar'))settings=create('settings','bar')
- if(smoke)require('./smoke.cjs')({app,dock,topbar,preferences,getSettings:()=>settings,getQuick:()=>quick,change,host,devices,tested,connections})
+
+function positionQuick() {
+  if (!quick || quick.isDestroyed()) return
+  const a = barBounds()
+  const rows = hardware.state.brightness?.items?.length || 2
+  let desired =
+    quickMode === 'brightness'
+      ? Math.min(560, Math.max(208, 102 + rows * 112))
+      : panelHeights[quickMode]
+  const power = hardware.state.battery
+  if (quickMode === 'battery' && power) {
+    if (!power.ac && power.minutes > 0) desired += 40
+    if (!power.profile || power.saver) desired += 28
+    if (power.error) desired += 44
+  }
+  const width = Math.min(372, a.width)
+  const height = Math.min(desired, monitor().workArea.height - 40)
+  const x = a.x + Math.round(Math.max(0, Math.min(a.width - width, quickX - width / 2)))
+  quick.setBounds({ x, y: a.y + a.height, width, height })
 }
-app.on('before-quit',()=>{closing=true;reservation.stop();hardware.stop();connections.stop();devices.stop();host.stop()})
+
+function showQuick({ mode, x }) {
+  if (!Object.hasOwn(panelHeights, mode) || !Number.isFinite(x)) return
+  if (quickOpen && quick && !quick.isDestroyed() && quick.isVisible() && quickMode === mode) {
+    return closeQuick()
+  }
+  quickX = x
+  quickMode = mode
+  quickOpen = true
+  if (!quick || quick.isDestroyed()) {
+    quick = create('quick')
+    quick.on('blur', () => {
+      if (quickOpen && !smoke) closeQuick()
+    })
+    quick.on('close', event => {
+      if (!closing) {
+        event.preventDefault()
+        closeQuick()
+      }
+    })
+    quick.webContents.on('before-input-event', (_, input) => {
+      if (input.key === 'Escape') closeQuick()
+    })
+  }
+  positionQuick()
+  hardware.open(mode)
+  send()
+  devices.read()
+  quick.show()
+  quick.focus()
+}
+
+const cache = new Map()
+const winset = new Set()
+const lower = s => s.toLowerCase()
+
+function log(err) {
+  try {
+    fs.appendFileSync(
+      path.join(app.getPath('userData'), 'errors.log'),
+      new Date().toISOString() + ' ' + String(err) + '\n',
+    )
+  } catch {}
+}
+
+function syncAutoStart() {
+  if (smoke || !app.isPackaged) return
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: !!prefs.autoStart,
+      path: process.execPath,
+    })
+  } catch (err) {
+    log(err)
+  }
+}
+
+function save() {
+  try {
+    fs.writeFileSync(file + '.tmp', JSON.stringify({ prefs, pins }, null, 2))
+    fs.renameSync(file + '.tmp', file)
+  } catch (err) {
+    log(err)
+    dialog.showErrorBox('保存设置失败', err.message)
+  }
+}
+
+function monitor() {
+  if (prefs.display === 'primary') return screen.getPrimaryDisplay()
+  return (
+    screen.getAllDisplays().find(d => String(d.id) === prefs.display) || screen.getPrimaryDisplay()
+  )
+}
+
+function geometry() {
+  const a = monitor().workArea
+  const side = prefs.position !== 'bottom'
+  const length = side ? a.height : a.width
+  const n = Math.max(1, items.length + 1 + Number(prefs.calendar))
+  const margin = Math.ceil(prefs.size * (prefs.zoom - 1) * 0.8) + 14
+  const step = Math.min(prefs.size + prefs.gap, Math.floor((length - 38 - 2 * margin) / n))
+  const size = Math.min(prefs.size, Math.max(12, step - 4))
+  const span = n * step + 38
+  const thick = size + 26
+  const depth = thick + 208
+  const w = side ? depth : Math.min(length, span + 2 * margin)
+  const h = side ? Math.min(length, span + 2 * margin) : depth
+  const edge = hidden ? 3 : thick + 8
+  const x = side
+    ? prefs.position === 'left'
+      ? a.x
+      : a.x + a.width - w
+    : a.x + Math.round((a.width - w) / 2)
+  const y = side ? a.y + Math.round((a.height - h) / 2) : a.y + a.height - h
+  return { x, y, w, h, side, step, size, span, thick, edge, depth }
+}
+
+let barRect = null
+function barBounds() {
+  const d = monitor()
+  const a = d.workArea
+  if (barRect && screen.getDisplayMatching(barRect).id === d.id) return barRect
+  return { x: a.x, y: a.y, width: a.width, height: 39 }
+}
+
+const reservation = workspace(
+  screen,
+  rect => {
+    barRect = rect
+    if (loaded && !closing) layout()
+  },
+  log,
+)
+
+function layout() {
+  if (!dock || closing) return
+  host.request('unpreview')
+  if (!smoke) reservation.sync(prefs.top ? monitor() : null)
+  const { x, y, w, h } = geometry()
+  dock.setBounds({ x, y, width: w, height: h })
+  topbar.setBounds(barBounds())
+  if (quickOpen) {
+    if (!prefs.top) closeQuick()
+    else positionQuick()
+  }
+  if (prefs.top && !topTucked && !topbar.isVisible()) topbar.showInactive()
+  if (!prefs.top) topbar.hide()
+  send()
+}
+
+function send() {
+  const displays = screen.getAllDisplays().map((d, i) => ({
+    id: String(d.id),
+    name: d.label || '显示器 ' + (i + 1),
+  }))
+  const geo = geometry()
+  for (const win of winset) {
+    if (win.isDestroyed()) continue
+    win.webContents.send('state', {
+      prefs,
+      items: win === dock ? items : [],
+      active,
+      hidden,
+      geo,
+      displays,
+      devices: devices.state,
+      hardware: win === quick ? hardware.state : undefined,
+      quickOpen,
+      quickMode,
+    })
+  }
+}
+
+function create(kind, section) {
+  const normal = kind === 'settings'
+  const win = new BrowserWindow({
+    show: false,
+    width: normal ? 640 : 500,
+    height: normal ? Math.min(730, monitor().workArea.height - 50) : 110,
+    useContentSize: true,
+    frame: normal,
+    transparent: !normal,
+    backgroundColor: normal ? '#f3f6fa' : '#00000000',
+    alwaysOnTop: !normal,
+    skipTaskbar: !normal,
+    focusable: normal || kind === 'quick',
+    resizable: normal,
+    minWidth: normal ? 560 : 0,
+    minHeight: normal ? 480 : 0,
+    hasShadow: normal,
+    autoHideMenuBar: true,
+    title: normal ? 'Luma Dock · 设置' : 'Luma Dock',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+  if (!normal) win.setAlwaysOnTop(true, 'floating')
+  winset.add(win)
+  win.on('closed', () => {
+    winset.delete(win)
+    if (normal) {
+      settings = null
+    } else if (kind === 'quick') {
+      quick = null
+      quickOpen = false
+      hardware.open(null)
+    } else if (!closing) {
+      app.quit()
+    }
+  })
+
+  const wc = win.webContents
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+  wc.on('will-navigate', event => event.preventDefault())
+  wc.on('did-finish-load', () => {
+    send()
+    if (normal) win.show()
+  })
+
+  let crashes = []
+  wc.on('render-process-gone', (_, details) => {
+    if (closing) return
+    if (kind === 'dock') {
+      hover = false
+      host.request('unpreview')
+    }
+    log(kind + ' ' + details.reason)
+    crashes = crashes.filter(t => Date.now() - t < 60000)
+    if (crashes.length < 3) {
+      crashes.push(Date.now())
+      setTimeout(() => {
+        if (!win.isDestroyed()) wc.reload()
+      }, 900)
+    } else {
+      dialog.showErrorBox('Luma Dock', '界面连续异常，已停止自动重载。请从托盘退出后重新打开。')
+    }
+  })
+
+  if (smoke) {
+    wc.on('console-message', (_, details) => {
+      if (['error', 'warning'].includes(details.level)) log(details.message)
+    })
+  }
+  win.loadFile(path.join(__dirname, 'dist/index.html'), {
+    hash: section ? 'settings-' + section : kind,
+  })
+  return win
+}
+
+function preferences() {
+  if (!settings) settings = create('settings')
+  else {
+    settings.show()
+    settings.focus()
+  }
+}
+
+function mainMenu() {
+  return Menu.buildFromTemplate([
+    { label: 'Luma Dock 设置…', click: preferences },
+    { label: '添加应用或快捷方式…', click: add },
+    {
+      label: '自动隐藏',
+      type: 'checkbox',
+      checked: prefs.hide,
+      click: () => change({ hide: !prefs.hide }),
+    },
+    {
+      label: '显示顶部栏',
+      type: 'checkbox',
+      checked: prefs.top,
+      click: () => change({ top: !prefs.top }),
+    },
+    { type: 'separator' },
+    { label: '退出 Luma Dock', click: () => app.quit() },
+  ])
+}
+
+function popup(menu) {
+  menuOpen = true
+  host.request('unpreview')
+  menu.popup({
+    callback: () => {
+      menuOpen = false
+      hover = false
+    },
+  })
+}
+
+function change(obj) {
+  if (!obj || typeof obj !== 'object') return
+  if (Object.keys(obj).some(key => Object.hasOwn(barStyle, key) && !validStyle(key, obj[key]))) {
+    return
+  }
+  if (Object.hasOwn(obj, 'barLayout')) {
+    if (!validBar(obj.barLayout)) return
+    if (quickOpen) closeQuick()
+  }
+  if (
+    obj.devicePack !== undefined &&
+    !['original', 'tabler', 'solid', 'duotone', 'fluent'].includes(obj.devicePack)
+  ) {
+    return
+  }
+  if (
+    obj.dockPack !== undefined &&
+    !['original', 'aurora', 'porcelain', 'night', 'mono'].includes(obj.dockPack)
+  ) {
+    return
+  }
+
+  for (const [k, v] of Object.entries(obj)) {
+    if (Object.hasOwn(defaults, k) && typeof v === typeof defaults[k]) {
+      prefs[k] = v
+    }
+  }
+  if (Object.hasOwn(obj, 'autoStart')) syncAutoStart()
+
+  const lightKeys = key =>
+    Object.hasOwn(barStyle, key) ||
+    key === 'barLayout' ||
+    key === 'devicePack' ||
+    key === 'dockPack' ||
+    key === 'autoStart'
+
+  if (Object.keys(obj).every(lightKeys)) {
+    save()
+    send()
+    return
+  }
+  hidden = false
+  save()
+  rebuild()
+  layout()
+}
+
+async function icon(entry) {
+  if (cache.has(entry.path)) return cache.get(entry.path)
+  let img
+  try {
+    if (entry.icon) {
+      img = nativeImage.createFromPath(
+        path.join(__dirname, 'personal-icons', path.basename(entry.icon)),
+      )
+    }
+    if (!img || img.isEmpty()) img = await app.getFileIcon(entry.path, { size: 'large' })
+  } catch {}
+  const url = img && !img.isEmpty() ? img.toDataURL() : ''
+  if (cache.size > 150) cache.clear()
+  cache.set(entry.path, url)
+  return url
+}
+
+let rev = 0
+async function rebuild() {
+  const id = ++rev
+  const map = new Map()
+  // Normalize known launcher wrappers to their actual running executable name.
+  const key = p => lower(p).replace(/dingtalklauncher\.exe$/, 'dingtalk.exe')
+
+  for (const p of pins) {
+    map.set(key(p.target || p.path), { ...p, pinned: true, wins: [] })
+  }
+  for (const w of windows) {
+    if (
+      !w.path ||
+      w.pid === process.pid ||
+      /\\(mydock|dock_64|dockmod64|windowhost|shellexperiencehost|startmenuexperiencehost|searchapp)\.exe$/i.test(
+        w.path,
+      )
+    ) {
+      continue
+    }
+    const k = key(w.path)
+    let item = map.get(k)
+    if (!item && prefs.showRunning && map.size < pins.length + 10) {
+      item = { name: path.basename(w.path, '.exe'), path: w.path, wins: [], pinned: false }
+      map.set(k, item)
+    }
+    if (item) item.wins.push({ hwnd: w.hwnd, title: w.title })
+  }
+  const next = await Promise.all([...map.values()].map(async p => ({ ...p, icon: await icon(p) })))
+  if (id !== rev || closing) return
+  const changed = items.length !== next.length
+  items = next
+  if (loaded && changed) layout()
+  else if (loaded) send()
+}
+
+async function poll() {
+  if (closing) return
+  const list = await host.request('list')
+  const front = await host.request('foreground')
+  if (Array.isArray(list)) {
+    const current = list.find(w => w.hwnd === front)
+    const name = current?.path ? path.basename(current.path, '.exe') : '桌面'
+    const prev = active
+    active = pins.find(p => lower(p.path) === lower(current?.path || ''))?.name || name
+    if (!sameWindows(list, windows)) {
+      windows = list
+      await rebuild()
+    } else if (active !== prev) {
+      send()
+    }
+  }
+  if (!closing) setTimeout(poll, 1100)
+}
+
+async function open(entry) {
+  const target = typeof entry === 'string' ? entry : entry.path
+  const args = Array.isArray(entry?.args) ? entry.args.filter(a => typeof a === 'string') : []
+  if (args.length > 0 && /\.exe$/i.test(target)) {
+    try {
+      const child = spawn(target, args, { detached: true, stdio: 'ignore' })
+      child.unref()
+      return
+    } catch (err) {
+      dialog.showErrorBox('无法打开', target + '\n' + err.message)
+      return
+    }
+  }
+  const error = await shell.openPath(target)
+  if (error) dialog.showErrorBox('无法打开', target + '\n' + error)
+}
+
+function pin(paths) {
+  for (const p of paths) {
+    if (pins.length >= 24) {
+      dialog.showMessageBox({ message: '已达到 24 个固定入口，请先移除不常用的应用。' })
+      break
+    }
+    if (
+      typeof p !== 'string' ||
+      !path.isAbsolute(p) ||
+      !fs.existsSync(p) ||
+      pins.some(i => lower(i.path) === lower(p))
+    ) {
+      continue
+    }
+    if (!/\.(exe|lnk)$/i.test(p) && !fs.statSync(p).isDirectory()) continue
+    let target
+    if (/\.lnk$/i.test(p)) {
+      try {
+        target = shell.readShortcutLink(p).target
+      } catch {
+        continue
+      }
+    }
+    pins.push({ path: p, name: path.parse(p).name, target })
+  }
+  save()
+  return rebuild()
+}
+
+async function add() {
+  const result = await dialog.showOpenDialog({
+    title: '固定到 Luma Dock',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: '应用与快捷方式', extensions: ['exe', 'lnk'] }],
+  })
+  if (!result.canceled) await pin(result.filePaths)
+}
+
+function context(item) {
+  if (!item) return popup(mainMenu())
+  const rows = item.wins.map(w => ({
+    label: w.title.slice(0, 65).replaceAll('&', '&&'),
+    click: () => host.request('toggle ' + w.hwnd),
+  }))
+  popup(
+    Menu.buildFromTemplate([
+      ...rows,
+      ...(rows.length ? [{ type: 'separator' }] : []),
+      { label: '打开 ' + item.name, click: () => open(item) },
+      item.pinned
+        ? {
+            label: '从 Dock 移除',
+            click: () => {
+              pins = pins.filter(v => v.path !== item.path)
+              save()
+              rebuild()
+            },
+          }
+        : { label: '固定到 Dock', click: () => pin([item.path]) },
+      { type: 'separator' },
+      { label: '添加应用…', click: add },
+      { label: '设置…', click: preferences },
+    ]),
+  )
+}
+
+async function openSettingsLink(key) {
+  if (typeof key !== 'string' || !Object.hasOwn(settingsLinks, key)) return false
+  closeQuick()
+  const [label, uri] = settingsLinks[key]
+  if (smoke) {
+    tested.push('settings:' + key + '=' + (uri || 'luma'))
+    return true
+  }
+  if (!uri) {
+    preferences()
+    return true
+  }
+  try {
+    await shell.openExternal(uri)
+    return true
+  } catch (err) {
+    log(err)
+    dialog.showErrorBox('Luma Dock', '未能打开 Windows 的' + label + '设置。')
+    return false
+  }
+}
+
+function system(key) {
+  if (key === 'desktop') return host.request('minimize-all')
+  if (key === 'menu') return popup(mainMenu())
+  if (key === 'settings') return preferences()
+  if (key === 'calendar') return popup(calendarMenu())
+}
+
+function calendarMenu() {
+  const d = new Date()
+  const y = d.getFullYear()
+  const m = d.getMonth()
+  const entries = [
+    {
+      label: y + ' 年 ' + (m + 1) + ' 月 ' + d.getDate() + ' 日   周' + '日一二三四五六'[d.getDay()],
+      enabled: false,
+    },
+    { type: 'separator' },
+    { label: ' 一     二     三     四     五     六     日', enabled: false },
+  ]
+  const cells = Array((new Date(y, m, 1).getDay() + 6) % 7).fill('      ')
+  for (let i = 1; i <= new Date(y, m + 1, 0).getDate(); i++) {
+    cells.push(String(i).padStart(2, '0') + '   ')
+  }
+  while (cells.length) entries.push({ label: cells.splice(0, 7).join(' '), enabled: false })
+  return Menu.buildFromTemplate(entries)
+}
+
+ipcMain.handle('dock', async (event, cmd, arg) => {
+  if (closing || ![...winset].some(w => w.webContents === event.sender)) return
+  const item = items.find(p => p.path === arg)
+  switch (cmd) {
+    case 'quick':
+      if (event.sender === topbar.webContents) return showQuick(arg)
+      break
+    case 'connections':
+      if (!quickOpen || quick?.webContents !== event.sender || arg?.mode !== quickMode) {
+        return { items: [], error: '请重新打开面板' }
+      }
+      return connections.run(arg)
+    case 'dismiss':
+      return closeQuick()
+    case 'hardware':
+      if (!quickOpen || quick?.webContents !== event.sender || arg?.mode !== quickMode) {
+        return false
+      }
+      if (smoke && arg.action !== 'list') tested.push(arg.mode + ':' + arg.action)
+      return hardware.run(arg)
+    case 'device':
+      if (event.sender === topbar.webContents || event.sender === quick?.webContents) {
+        if (smoke) tested.push(arg.key)
+        if (arg.key === 'brightness') {
+          return hardware.run({
+            mode: 'brightness',
+            action: 'set',
+            id: hardware.primary()?.id,
+            value: arg.value,
+          })
+        }
+        return devices.set(arg)
+      }
+      break
+    case 'refresh':
+      devices.read()
+      break
+    case 'ready':
+      send()
+      break
+    case 'settings-link':
+      return event.sender === topbar.webContents && openSettingsLink(arg)
+    case 'system':
+      return system(arg)
+    case 'pref':
+      return change(arg)
+    case 'add':
+      return add()
+    case 'drop':
+      return pin(arg)
+    case 'menu':
+      return context(item)
+    case 'hover':
+      hover = !!arg
+      break
+    case 'open':
+      if (item) {
+        if (item.wins.length > 1) return context(item)
+        if (item.wins.length) {
+          const target = item.wins[0].hwnd
+          if (prefs.minimize) {
+            const g = geometry()
+            const axis = (g.side ? g.h : g.w) / 2 - g.span / 2 + 19 + (items.indexOf(item) + 0.5) * g.step
+            const x = g.side
+              ? prefs.position === 'left'
+                ? 8 + g.thick / 2
+                : g.w - 8 - g.thick / 2
+              : axis
+            const y = g.side ? axis : g.h - 8 - g.thick / 2
+            const hwnd = dock.getNativeWindowHandle().readBigUInt64LE().toString()
+            const scale = monitor().scaleFactor
+            return host.request(
+              ['animate', target, hwnd, Math.round(x * scale), Math.round(y * scale)].join(' '),
+            )
+          }
+          return host.request('toggle ' + target)
+        }
+        return open(item)
+      }
+      break
+    case 'toggle':
+      if (windows.some(w => w.hwnd === arg)) return host.request('toggle ' + arg)
+      break
+    case 'move': {
+      const from = pins.findIndex(p => p.path === arg[0])
+      const to = pins.findIndex(p => p.path === arg[1])
+      if (from >= 0 && to >= 0) {
+        pins.splice(to, 0, ...pins.splice(from, 1))
+        save()
+        await rebuild()
+      }
+      break
+    }
+    case 'unpreview':
+      return host.request('unpreview')
+    case 'preview': {
+      if (!prefs.preview || !windows.some(w => w.hwnd === arg.hwnd)) return false
+      const hwnd = dock.getNativeWindowHandle().readBigUInt64LE().toString()
+      const scale = monitor().scaleFactor
+      return host.request(
+        ['preview', arg.hwnd, hwnd, ...arg.rect.map(n => Math.round(n * scale))].join(' '),
+      )
+    }
+  }
+})
+
+let overlap = false
+let full = false
+let topTucked = false
+let revealAt = 0
+
+async function watchFrame() {
+  if (closing || smoke) return
+  const frame = await host.request('front-frame')
+  if (closing) return
+  if (frame?.pid !== process.pid) {
+    const bar = screen.dipToScreenRect(null, barBounds())
+    const onBar = workspace.intersects(frame, bar)
+    full = onBar && frame.fullscreen
+    overlap = onBar && !full
+  } else if (!quickOpen && !menuOpen) {
+    overlap = false
+    full = false
+  }
+  setTimeout(watchFrame, 160)
+}
+
+let lastInside = 0
+let ignored = false
+
+function passthrough() {
+  if (closing || !loaded) return
+  const g = geometry()
+  const pos = screen.getCursorScreenPoint()
+  const x = pos.x - g.x
+  const y = pos.y - g.y
+  const a = barBounds()
+  const inBar = pos.x >= a.x && pos.x < a.x + a.width && pos.y >= a.y && pos.y < a.y + a.height
+  if (!inBar || !overlap) revealAt = 0
+  else if (!revealAt && pos.y < a.y + 2) revealAt = Date.now() + 400
+
+  const tuck =
+    !quickOpen && !menuOpen && !smoke && (full || (overlap && (!revealAt || Date.now() < revealAt)))
+  if (tuck !== topTucked) {
+    topTucked = tuck
+    if (tuck) topbar.hide()
+    else if (prefs.top) topbar.showInactive()
+  }
+
+  const distance = g.side ? (prefs.position === 'left' ? x : g.w - x) : g.h - y
+  const axis = g.side ? y : x
+  const inside =
+    Math.abs(axis - (g.side ? g.h : g.w) / 2) <= g.span / 2 + 2 &&
+    distance >= 0 &&
+    distance <= (hover ? g.depth : g.edge)
+
+  if (inside || menuOpen) lastInside = Date.now()
+  if (!inside && hover && !menuOpen) {
+    hover = false
+    host.request('unpreview')
+  }
+  const hide = (prefs.hide || full) && Date.now() - lastInside > 650
+  if (hide !== hidden) {
+    hidden = hide
+    send()
+    if (hide) host.request('unpreview')
+  }
+  if (ignored === inside) {
+    ignored = !inside
+    dock.setIgnoreMouseEvents(ignored, { forward: true })
+  }
+}
+
+async function start() {
+  Menu.setApplicationMenu(null)
+  if (fs.existsSync(file)) {
+    try {
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+      if (Array.isArray(saved.pins) && saved.pins.every(p => typeof p?.path === 'string')) {
+        pins = saved.pins
+      }
+      prefs = { ...defaults, ...saved.prefs }
+      if (!validBar(prefs.barLayout)) prefs.barLayout = barLayout
+      for (const key in barStyle) {
+        if (!validStyle(key, prefs[key])) prefs[key] = barStyle[key]
+      }
+      if (!smoke && app.isPackaged && saved.prefs?.autoStart === undefined) {
+        prefs.autoStart = !!app.getLoginItemSettings().openAtLogin
+      }
+    } catch (err) {
+      log(err)
+    }
+  } else if (!smoke && app.isPackaged) {
+    prefs.autoStart = !!app.getLoginItemSettings().openAtLogin
+  }
+
+  await rebuild()
+  dock = create('dock')
+  topbar = create('finder')
+  loaded = true
+  layout()
+  dock.showInactive()
+  devices.start()
+  hardware.start()
+
+  tray = new Tray(
+    nativeImage.createFromPath(path.join(__dirname, 'luma.png')).resize({ width: 24, height: 24 }),
+  )
+  tray.setToolTip('Luma Dock · 右键打开菜单')
+  tray.on('click', preferences)
+  tray.on('right-click', () => popup(mainMenu()))
+
+  app.on('second-instance', preferences)
+  for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) {
+    screen.on(ev, () => {
+      layout()
+      hardware.run({ mode: 'brightness' })
+    })
+  }
+
+  setInterval(passthrough, 50)
+  poll()
+  watchFrame()
+
+  if (!smoke && process.argv.includes('--icons')) settings = create('settings', 'icons')
+  else if (!smoke && process.argv.includes('--bar')) settings = create('settings', 'bar')
+  if (smoke) {
+    require('./smoke.cjs')({
+      app,
+      dock,
+      topbar,
+      preferences,
+      getSettings: () => settings,
+      getQuick: () => quick,
+      change,
+      host,
+      devices,
+      tested,
+      connections,
+    })
+  }
+}
+
+app.on('before-quit', () => {
+  closing = true
+  reservation.stop()
+  hardware.stop()
+  connections.stop()
+  devices.stop()
+  host.stop()
+})
