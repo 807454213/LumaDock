@@ -22,6 +22,8 @@ Windows x64 桌面启动栏和透明顶部栏。把常用应用固定在 Dock，
 
 ## 从源码运行
 
+GitHub 的「Code → Download ZIP」下载的是源码。若要生成可以直接运行的 Windows 程序，请按下面的步骤编译和打包。
+
 准备 Windows 10/11 x64、Node.js 24、npm、Windows PowerShell 和 .NET Framework 4.8。原生构建脚本调用 Windows 自带的 C# 编译器和系统 WinRT 元数据。首次构建需要联网下载依赖和 Electron 运行时。
 
 在 PowerShell 中执行以下命令。
@@ -69,6 +71,8 @@ npx electron scripts/test-workarea.cjs
 外接显示器调光需要 DDC/CI 支持。蓝牙连接能力和电源选项由系统与设备决定。窗口预览使用 Windows DWM，受保护内容、提权窗口和部分应用可能无法预览或切换。当前版本未做代码签名。
 
 ## 源码与第三方资源
+
+本仓库公开提供源码和构建说明。下列第三方许可仅适用于相应组件和资源。Luma Dock 自有代码尚未单独指定开源许可证。
 
 - `main.cjs` 和 `preload.cjs` 管理窗口、设置和进程通信。
 - `src/` 包含 Dock、顶部栏、设备面板及设置界面。
