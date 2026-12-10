@@ -7,5 +7,6 @@
   "dateFormat": "short",
   "timeFormat": "24",
   "showWeekday": true,
-  "showSeconds": false
+  "showSeconds": false,
+  "centerClock": false
 }

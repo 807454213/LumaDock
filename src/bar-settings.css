@@ -39,7 +39,8 @@
 @media(max-width:540px){.bar-columns{grid-template-columns:1fr}}
 
 .bar-example{display:inline-flex;align-items:center;gap:2px;font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.settings .sample-bar>.sample-group{flex:none;min-width:max-content}
+.settings .sample-bar>.sample-group{position:absolute;width:max-content;left:11px;transform-origin:left center}
+.settings .sample-bar>.sample-group[data-side=right]{left:auto;right:11px;transform-origin:right center}
 .bar-style{background:white;border:1px solid #dce5f0;border-radius:17px;margin-top:10px;padding:0 14px}
 .bar-ranges{display:grid;grid-template-columns:1fr 1fr;gap:26px}
 .bar-percent{border-top:1px solid #edf0f6;display:flex;align-items:center;justify-content:space-between;min-height:44px;font-size:13px}
@@ -48,9 +49,11 @@
 .bar-editor .bar-style+p{margin:10px 5px}
 @media(max-width:590px){.bar-example{font-size:10px}}
 
-.bar-clock,.bar-clock>label,.bar-clock>[data-clock]{display:flex;align-items:center}
-.bar-clock{gap:10px;justify-content:space-between;min-height:46px;border-top:1px solid #edf0f6;font-size:13px}
-.bar-clock>label{gap:7px;white-space:nowrap;min-width:0}
-.bar-clock select{font:inherit;background:#eef4fc;color:#224c7b;padding:5px 6px;border-radius:8px;cursor:pointer;max-width:100%}
+.bar-clock,.bar-clock>label,.clock-options,.clock-options>[data-clock]{display:flex;align-items:center}
+.settings .sample-bar>.sample-clock{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+.bar-clock{display:grid;grid-template-columns:1fr 1fr;column-gap:26px;row-gap:10px;padding:10px 0;border-top:1px solid #edf0f6;font-size:13px}
+.clock-options{grid-column:1/-1;justify-content:space-between}
+.bar-clock>label{justify-content:space-between;gap:7px;white-space:nowrap;min-width:0}
+.bar-clock select{width:73%;font:inherit;background:#eef4fc;color:#224c7b;padding:5px 6px;border-radius:8px;cursor:pointer;max-width:100%}
 .bar-clock select:focus-visible{outline:2px solid #2676ed;outline-offset:1px}
 @media(max-width:600px){.bar-clock{gap:6px}.bar-clock>label{gap:4px}.bar-clock select{font-size:12px;padding-inline:3px}}

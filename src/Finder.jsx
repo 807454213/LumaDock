@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react'
+import React, { useState, useRef } from 'react'
 import {
   BatteryFull,
   BatteryCharging,
@@ -6,7 +6,6 @@ import {
   BluetoothOff,
   Monitor,
   Orbit,
-  Settings2,
   Sun,
   Volume2,
   VolumeX,
@@ -17,12 +16,12 @@ import {
   ChevronRight,
   X,
 } from './icons/system'
-import { GlassCard, GlassButton } from '@/components/liquid-glass'
-import { Switch } from '@/components/liquid-glass/controls/Switch'
+import { GlassCard } from '@/components/liquid-glass'
+import ControlCenter from './ControlCenter'
 import './finder.css'
 import settingsLinks from '../settings-links.json'
 import Connections from './Connections'
-import Hardware, { Meter } from './Hardware'
+import Hardware from './Hardware'
 import useStatus from './useStatus'
 import { formatClock } from './clock.mjs'
 
@@ -31,7 +30,6 @@ const colors = {
   pearl: 'bg-[#f4f8ff]',
   ink: 'bg-[#10121b]',
 }
-const titles = { bluetooth: '蓝牙', wifi: 'Wi-Fi' }
 
 function useDirect(devices, call) {
   const recent = useRef({})
@@ -161,8 +159,29 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
   }
 
   const { left, right, hidden } = prefs.barLayout
+  const centered = prefs.centerClock && !hidden.includes('calendar')
+  const barRef = useRef(null)
+  React.useLayoutEffect(() => {
+    if (!centered) return
+    const bar = barRef.current
+    const clock = bar.querySelector('[data-action=calendar]')
+    const groups = [...bar.querySelectorAll('nav')]
+    // Scale only a crowded side. Neither group can displace or cover the clock.
+    function fit() {
+      const available = Math.max(0, (bar.clientWidth - clock.offsetWidth) / 2 - 20)
+      for (const group of groups) {
+        const scale = Math.min(1, available / Math.max(1, group.offsetWidth))
+        group.style.setProperty('--side-scale', String(scale))
+      }
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    for (const node of [bar, clock, ...groups]) observer.observe(node)
+    return () => observer.disconnect()
+  }, [centered])
+
   function group(keys) {
-    const visible = keys.filter(key => !hidden.includes(key))
+    const visible = keys.filter(key => !hidden.includes(key) && !(centered && key === 'calendar'))
     return visible.map((key, index) => (
       <React.Fragment key={key}>
         {index > 0 && (key === 'calendar' || visible[index - 1] === 'active') && <i />}
@@ -172,13 +191,14 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
   }
 
   return (
-    <header className={'finder ' + skin} style={{ '--bar-gap': prefs.barGap + 'px' }}>
+    <header ref={barRef} className={'finder ' + skin + (centered ? ' clock-centered' : '')} style={{ '--bar-gap': prefs.barGap + 'px' }}>
       <GlassCard
         material="tinted"
         className={'finder-glass rounded-[12px] ' + colors[prefs.theme]}
         style={{ opacity: prefs.barOpacity / 100 }}
       />
       <nav>{group(left)}</nav>
+      {centered && entries.calendar}
       <nav className="right-tools">
         {d.error && <button onClick={e => open(e)}>未应用更改</button>}
         {group(right)}
@@ -228,130 +248,28 @@ function Month({ now }) {
   )
 }
 
-export function QuickPanel({ devices: d, call, quickMode, quickOpen, hardware }) {
+export function QuickPanel({ devices: d, call, quickMode, quickOpen, hardware, hotspot, fromCenter }) {
   const { now, power } = useStatus()
-  const set = useDirect(d, call)
-  const cal = quickMode === 'calendar'
-  const [pending, setPending] = useState({})
-
-  useEffect(() => {
-    if (!quickOpen) setPending({})
-  }, [quickOpen])
-
+  const onBack = fromCenter ? () => call('center-page', 'controls') : undefined
+  if (!quickOpen) return null
+  if (quickMode === 'controls') {
+    return <ControlCenter d={d} power={power} hotspot={hotspot} call={call} />
+  }
   if (['volume', 'brightness', 'battery'].includes(quickMode)) {
-    return quickOpen ? (
-      <Hardware key={quickMode} mode={quickMode} data={hardware?.[quickMode]} call={call} d={d} />
-    ) : null
+    return <Hardware key={quickMode} mode={quickMode} data={hardware?.[quickMode]} call={call} d={d} onBack={onBack} />
   }
-  if (['wifi', 'bluetooth'].includes(quickMode)) {
-    return (
-      <main className="quick">
-        <GlassCard className="panel-glass rounded-[25px] bg-[#f2f7ff]/95" material="tinted" />
-        {quickOpen && (
-          <Connections key={quickMode} mode={quickMode} devices={d} call={call} onClose={() => call('dismiss')} />
-        )}
-      </main>
-    )
-  }
-
+  const calendar = quickMode === 'calendar'
   return (
-    <main className={'quick ' + (cal ? 'calendar-panel' : '')}>
+    <main className={'quick' + (calendar ? ' calendar-panel' : '')}>
       <GlassCard className="panel-glass rounded-[25px] bg-[#f2f7ff]/95" material="tinted" />
-      <div className="panel-content">
+      {calendar ? <div className="panel-content">
         <div className="quick-heading">
-          <h1>{cal ? '日历' : '控制中心'}</h1>
-          {!cal && power && (
-            <span>
-              {power.charging ? (power.value === 100 ? '已充满' : '充电中') : '电池供电'} · {power.value}%
-            </span>
-          )}
-          <button aria-label="关闭" onClick={() => call('dismiss')}>
-            <X size={17} />
-          </button>
+          <h1>日历</h1>
+          <button aria-label="关闭" onClick={() => call('dismiss')}><X size={17} /></button>
         </div>
-        {cal ? (
-          <Month now={now} />
-        ) : (
-          <>
-            <div className="radios">
-              {['wifi', 'bluetooth'].map(k => {
-                const Icon = k === 'wifi' ? (d[k] ? Wifi : WifiOff) : d[k] ? Bluetooth : BluetoothOff
-                return (
-                  <GlassButton
-                    key={k}
-                    size="lg"
-                    material="tinted"
-                    className={d[k] ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700'}
-                    disabled={d[k] == null || pending[k]}
-                    icon={<Icon />}
-                    iconPosition="start"
-                    onClick={() => {
-                      setPending(prev => ({ ...prev, [k]: true }))
-                      set(k, !d[k])
-                      setTimeout(() => setPending(prev => ({ ...prev, [k]: false })), 1100)
-                    }}
-                  >
-                    {titles[k]} {pending[k] ? '…' : d[k] == null ? '不可用' : d[k] ? '开' : '关'}
-                  </GlassButton>
-                )
-              })}
-            </div>
-            <section className="levels">
-              <Meter
-                label="主屏亮度"
-                value={d.brightness}
-                icon={Sun}
-                disabled={!d.brightnessWritable}
-                write={v => set('brightness', v)}
-              />
-              <Meter
-                label={d.muted ? '已静音' : '音量'}
-                icon={d.muted ? VolumeX : Volume2}
-                value={d.volume}
-                action={() => set('muted', !d.muted)}
-                write={v => set('volume', v)}
-              />
-            </section>
-            <section className="mini-switches">
-              <Switch
-                labelSide="left"
-                size="sm"
-                name="mute"
-                label="静音"
-                theme="light"
-                disabled={d.muted == null}
-                checked={!!d.muted}
-                onChange={v => set('muted', v)}
-              />
-              <Switch
-                labelSide="left"
-                size="sm"
-                name="awake"
-                label="保持屏幕常亮"
-                theme="light"
-                checked={!!d.awake}
-                onChange={v => set('awake', v)}
-              />
-            </section>
-            <footer>
-              {d.error ? (
-                <span className="problem">更改未生效，请检查设备或系统权限</span>
-              ) : (
-                <span>滚动顶部栏图标可调亮度和音量</span>
-              )}
-              <button
-                title="Luma 偏好设置"
-                onClick={() => {
-                  call('dismiss')
-                  call('system', 'settings')
-                }}
-              >
-                <Settings2 size={17} />
-              </button>
-            </footer>
-          </>
-        )}
-      </div>
+        <Month now={now} />
+      </div> : <Connections key={quickMode} mode={quickMode} devices={d} call={call}
+        onBack={onBack} onClose={() => call('dismiss')} />}
     </main>
   )
 }

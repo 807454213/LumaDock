@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Bluetooth, BluetoothOff, Check, Headphones, Keyboard, LoaderCircle, LockKeyhole,
-  Mouse, RefreshCw, Smartphone, Speaker, Wifi, WifiHigh, WifiLow, WifiOff, X,
+  Mouse, ChevronLeft, RefreshCw, Smartphone, Speaker, Wifi, WifiHigh, WifiLow, WifiOff, X,
 } from './icons/system'
 import { GlassButton } from '@/components/liquid-glass'
 import { GlassInput } from '@/components/liquid-glass/glass-input'
@@ -101,7 +101,7 @@ function ConnectionRow({ item, wifi, pending, editing, onEdit, run }) {
   </div>
 }
 
-function Panel({ mode, devices, call, onClose }) {
+function Panel({ mode, devices, call, onClose, onBack }) {
   const wifi = mode === 'wifi'
   const title = wifi ? 'Wi-Fi' : '蓝牙'
   const enabled = devices[mode]
@@ -182,6 +182,7 @@ function Panel({ mode, devices, call, onClose }) {
       : wifi ? '未找到附近的网络' : '未找到设备，请让设备进入配对模式'
   return <section className="connections" aria-label={title}>
     <div className="conn-head">
+      {onBack && <button className="conn-close" type="button" aria-label="返回控制中心" onClick={onBack}><ChevronLeft size={17}/></button>}
       <h1>{title}</h1>
       <button type="button" className="conn-refresh" disabled={!enabled || busy || editing !== null}
         onClick={() => run('scan')} aria-label="重新扫描">

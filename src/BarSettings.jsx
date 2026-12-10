@@ -23,26 +23,33 @@ const percentKeys=['brightness','volume','battery']
 export function BarPreview({prefs,devices}){
   const {now,power}=useStatus(prefs.showSeconds&&!prefs.barLayout.hidden.includes('calendar'))
   const clock=formatClock(now,prefs)
+  const centered=prefs.centerClock&&!prefs.barLayout.hidden.includes('calendar')
   const preview=useRef(null)
   useLayoutEffect(()=>{
     const bar=preview.current
     const groups=[...bar.querySelectorAll(':scope > .sample-group')]
+    const center=bar.querySelector('.sample-clock')
     function fit(){
-      const width=groups.reduce((total,node)=>total+node.offsetWidth,0)
-      const scale=Math.min(1,(bar.clientWidth-36)/Math.max(width,1))
-      for(const group of groups)group.style.zoom=String(scale)
+      const total=groups.reduce((sum,node)=>sum+node.offsetWidth,0)
+      const half=(bar.clientWidth-36-(center?.offsetWidth||0))/2
+      for(const group of groups){
+        const scale=center?half/Math.max(1,group.offsetWidth):(bar.clientWidth-36)/Math.max(1,total)
+        group.style.transform='scale('+Math.min(1,scale)+')'
+      }
     }
     fit()
     const observer=new ResizeObserver(fit)
     for(const node of [bar,...groups])observer.observe(node)
+    if(center)observer.observe(center)
     return ()=>observer.disconnect()
-  },[])
+  },[centered,prefs.barIconSize,prefs.barGap,prefs.barLayout,prefs.dateFormat,prefs.timeFormat,prefs.showWeekday,prefs.showSeconds,devices.brightness,devices.volume,devices.muted,power?.value])
   const percentages={brightness:(devices.brightness??'–')+'%',volume:devices.muted?'静音':(devices.volume??'–')+'%',battery:power&&power.value+'%'}
   const layout=prefs.barLayout
   return <div ref={preview} className="sample-bar">
     <GlassCard material="tinted" className="sample-surface rounded-[11px]" style={{opacity:prefs.barOpacity/100}}/>
-    {sides.map(side=><span className="sample-group" key={side} style={{gap:prefs.barGap*.42}}>
-      {layout[side].filter(id=>!layout.hidden.includes(id)).map(id=>{
+    {centered&&<span className="sample-clock bar-example"><time data-clock-preview>{[clock.date,clock.time].filter(Boolean).join(' ')}</time></span>}
+    {sides.map(side=><span className="sample-group" data-side={side} key={side} style={{gap:prefs.barGap*.42}}>
+      {layout[side].filter(id=>!layout.hidden.includes(id)&&!(centered&&id==='calendar')).map(id=>{
         const [label,Icon]=entries[id]
         return <span key={id} title={label} className="bar-example">
           {id==='calendar'?<time data-clock-preview>{[clock.date,clock.time].filter(Boolean).join(' ')}</time>:id==='active'?'Luma Dock':<Icon size={Math.round(prefs.barIconSize*.76)}/>}
@@ -67,11 +74,13 @@ function ClockSettings({prefs,call}){
         <option value="12">12 小时制</option>
       </select>
     </label>
-    {[['showWeekday','星期'],['showSeconds','秒']].map(([key,label])=>
+    <div className="clock-options">
+    {[['showWeekday','星期'],['showSeconds','秒'],['centerClock','日期时间居中']].map(([key,label])=>
       <div key={key} data-clock={key}>
         <Switch label={label} labelSide="left" name={key} size="sm" theme="light" color="#2676ed"
           checked={prefs[key]} onChange={value=>call('pref',{[key]:value})}/>
       </div>)}
+    </div>
   </div>
 }
 export default function BarSettings({prefs,call,devices}){
@@ -110,7 +119,8 @@ export default function BarSettings({prefs,call,devices}){
     finish()
   }
   function row(id,index,side){
-    const [label,Icon]=entries[id],other=side==='left'?'right':'left'
+    const [name,Icon]=entries[id],other=side==='left'?'right':'left'
+    const label=id==='calendar'&&prefs.centerClock&&visible(id)?'时间居中':name
     const Across=side==='left'?ArrowRight:ArrowLeft
     const actions=[
       ['up',ChevronUp,'上移',index===0,()=>move(id,side,index-1)],

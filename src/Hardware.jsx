@@ -1,5 +1,5 @@
 import React,{useState,useEffect,useRef} from 'react'
-import {AudioLines,Check,Headphones,Speaker,Monitor,Sun,Laptop,Volume2,VolumeX,BatteryCharging,BatteryFull,Gauge,Leaf,RefreshCw,X} from './icons/system'
+import {AudioLines,Check,Headphones,Speaker,Monitor,Sun,Laptop,Volume2,VolumeX,BatteryCharging,BatteryFull,Gauge,Leaf,RefreshCw,X,ChevronLeft} from './icons/system'
 import {GlassCard} from '@/components/liquid-glass/glass-card'
 import {RangeSlider} from '@/components/liquid-glass/controls/RangeSlider'
 import {Switch} from '@/components/liquid-glass/controls/Switch'
@@ -111,12 +111,12 @@ function Power({data,d,call}){
   <section className="mini-switches"><Switch label="保持屏幕常亮" checked={!!d.awake} onChange={value=>call('device',{key:'awake',value})} name="keep-awake" theme="light" size="sm" labelSide="left"/></section>
  </>
 }
-export default function Hardware({mode,data,call,d}){
+export default function Hardware({mode,data,call,d,onBack}){
  const View={volume:Outputs,brightness:Displays,battery:Power}[mode]
  return <main className="quick">
   <GlassCard className="panel-glass rounded-[25px] bg-[#f2f7ff]/95" material="tinted"/>
   <div className="panel-content hw" data-panel={mode}>
-   <div className="quick-heading"><h1>{names[mode]}</h1>
+   <div className="quick-heading">{onBack&&<button className="center-back" aria-label="返回控制中心" onClick={onBack}><ChevronLeft size={17}/></button>}<h1>{names[mode]}</h1>
     <button aria-label="刷新" onClick={()=>call('hardware',{mode,action:'list'})}><RefreshCw size={15}/></button>
     <button aria-label="关闭" onClick={()=>call('dismiss')}><X size={17}/></button>
    </div>

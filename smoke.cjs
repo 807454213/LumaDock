@@ -66,7 +66,18 @@ module.exports=async({app,dock,topbar,preferences,getSettings,getQuick,change,ho
    if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}(上午|下午) [0-9]{1,2}:[0-9]{2}:[0-9]{2}$/.test(clock))throw Error('日期时间未同步 '+clock)
    await sleep(1100)
    if(clock===await clockText())throw Error('秒钟没有更新')
-   await take(settings,'clock-format')
+   await barClick('[data-clock=centerClock] [role=switch]')
+   const clockPlacement=()=>topbar.webContents.executeJavaScript("(()=>{const c=document.querySelector('[data-action=calendar]').getBoundingClientRect();const [l,r]=[...document.querySelectorAll('.finder nav')].map(n=>n.getBoundingClientRect());return {center:Math.abs(c.left+c.width/2-innerWidth/2)<1,clear:l.right<=c.left&&r.left>=c.right}})()")
+   results.centerClock=await clockPlacement()
+   if(!results.centerClock.center||!results.centerClock.clear||!savedPrefs().centerClock)throw Error('时钟未居中')
+   await sleep(500);await take(settings,'clock-format')
+   await take(topbar,'centered')
+   await barClick('[data-item=calendar] [role=switch]')
+   if(await topbar.webContents.executeJavaScript("!!document.querySelector('[data-action=calendar]')"))throw Error('居中时钟未隐藏')
+   await barClick('[data-item=calendar] [role=switch]')
+   if(!(await clockPlacement()).center)throw Error('时钟恢复失败')
+   await barClick('[data-clock=centerClock] [role=switch]')
+   if(!await matches()||savedPrefs().centerClock)throw Error('时钟未回到原位')
    await selectClock('[data-date-format]','none')
    if(!/^(上午|下午)/.test(await clockText())||savedPrefs().dateFormat!=='none'||!savedPrefs().showSeconds)throw Error('隐藏日期失败')
    results.clock=true
@@ -94,7 +105,7 @@ module.exports=async({app,dock,topbar,preferences,getSettings,getQuick,change,ho
    }
    results.barStyle={size,gap,baseline}
    for(const [barIconSize,barGap] of [[12,4],[26,32]]){
-     change({barIconSize,barGap});await sleep(250)
+     change({barIconSize,barGap});await sleep(550)
      const dimensions=await topbar.webContents.executeJavaScript("Array.from(document.querySelectorAll('.finder button svg'),svg=>svg.getBoundingClientRect().width)")
      if(!dimensions.length||dimensions.some(w=>w!==barIconSize))throw Error('图标尺寸不一致 '+dimensions)
      const overflow=await sc.executeJavaScript("(()=>{const n=document.querySelector('.bar-demo .sample-bar');const bounds=n.getBoundingClientRect(),items=[...n.querySelectorAll('.bar-example')].map(el=>el.getBoundingClientRect());return items.some((r,i)=>r.right>bounds.right||r.left<bounds.left||(i&&r.left<items[i-1].right-1))})()")
@@ -110,7 +121,7 @@ module.exports=async({app,dock,topbar,preferences,getSettings,getQuick,change,ho
    if(!layout().left.includes('battery')||!await matches())throw Error('跨栏移动失败')
    await sc.executeJavaScript(`(async()=>{
      const handle=document.querySelector('[data-item=controls] [draggable=true]')
-     const dest=document.querySelector('[data-side=left]')
+     const dest=document.querySelector('ol[data-side=left]')
      const dataTransfer=new DataTransfer()
      for(const type of ['dragstart','dragover','drop']){
        const node=type==='dragstart'?handle:dest
@@ -140,6 +151,24 @@ module.exports=async({app,dock,topbar,preferences,getSettings,getQuick,change,ho
    results.settingsLinks=tested.splice(0)
    await click('controls');await sleep(300)
    if(!getQuick().isVisible())throw Error('控制中心左键异常')
+   const center=getQuick().webContents
+   const tap=async selector=>{
+     await center.executeJavaScript("document.querySelector("+JSON.stringify(selector)+").click()")
+     await sleep(300)
+   }
+   await sleep(900)
+   results.center=await center.executeJavaScript("(()=>{const n=document.querySelector('.cc-content');return {tiles:n.querySelectorAll('[data-tile]').length,actions:n.querySelectorAll('[data-shortcut]').length,hotspot:n.querySelector('[data-tile=hotspot] small').textContent,overflow:n.scrollWidth>n.clientWidth||n.scrollHeight>n.clientHeight+1,size:[n.scrollWidth,n.clientWidth,n.scrollHeight,n.clientHeight]}})()")
+   if(results.center.tiles!==4||results.center.actions!==4)throw Error('控制中心功能缺失')
+   for(const key of ['calculator','desktop','screenshot','mute'])await tap('[data-shortcut='+key+']')
+   await tap('[data-tile=hotspot] .cc-detail')
+   if(await center.executeJavaScript("!!document.querySelector('[data-tile=hotspot] .cc-toggle:enabled')"))await tap('[data-tile=hotspot] .cc-toggle')
+   for(const key of ['shortcut:calculator','shortcut:desktop','shortcut:screenshot','shortcut:hotspot-settings','muted'])if(!tested.includes(key))throw Error('快捷操作异常 '+key)
+   for(const selector of ['[data-tile=wifi] .cc-detail','[data-tile=bluetooth] .cc-detail','.cc-levels .hw-meter:first-child button','.cc-levels .hw-meter:last-child button','.cc-battery']){
+     await tap(selector)
+     await tap('[aria-label=返回控制中心]')
+     if(!await center.executeJavaScript("!!document.querySelector('.cc-content')"))throw Error('返回控制中心失败')
+   }
+   results.centerActions=tested.splice(0)
    for(const mode of ['wifi','bluetooth']){
      await click(mode);await sleep(500)
      const wc=getQuick().webContents

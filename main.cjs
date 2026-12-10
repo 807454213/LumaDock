@@ -123,14 +123,23 @@ let quick = null
 let quickOpen = false
 let quickMode = 'controls'
 let quickX = 0
+let fromCenter = false
+const hotspot = require('./hotspot.cjs').create({
+  readonly: smoke,
+  notify: refreshControls,
+})
 
 const devices = require('./devices.cjs').controller({
   powerSaveBlocker,
   readonly: smoke,
-  notify: () => {
-    if (loaded && !closing) send()
-  },
+  notify: refreshControls,
 })
+
+function refreshControls() {
+  if (!loaded || closing) return
+  if (quickOpen && quickMode === 'controls') positionQuick()
+  send()
+}
 
 const hardware = require('./hardware.cjs').create({
   watchBrightness: () => prefs.top && !prefs.barLayout.hidden.includes('brightness') && !topTucked,
@@ -150,7 +159,7 @@ const hardware = require('./hardware.cjs').create({
 })
 
 const panelHeights = {
-  controls: 444,
+  controls: 464,
   calendar: 412,
   wifi: 524,
   bluetooth: 524,
@@ -162,6 +171,8 @@ const panelHeights = {
 function closeQuick() {
   if (!quickOpen) return
   quickOpen = false
+  fromCenter = false
+  hotspot.open(false)
   hardware.open(null)
   quick?.hide()
   send()
@@ -175,23 +186,25 @@ function positionQuick() {
     quickMode === 'brightness'
       ? Math.min(560, Math.max(208, 102 + rows * 112))
       : panelHeights[quickMode]
+  if (quickMode === 'controls' && (devices.state.error || hotspot.state.error)) desired += 30
   const power = hardware.state.battery
   if (quickMode === 'battery' && power) {
     if (!power.ac && power.minutes > 0) desired += 40
     if (!power.profile || power.saver) desired += 28
     if (power.error) desired += 44
   }
-  const width = Math.min(372, a.width)
+  const width = Math.min(quickMode === 'controls' ? 396 : 372, a.width)
   const height = Math.min(desired, monitor().workArea.height - 40)
   const x = a.x + Math.round(Math.max(0, Math.min(a.width - width, quickX - width / 2)))
   quick.setBounds({ x, y: a.y + a.height, width, height })
 }
 
-function showQuick({ mode, x }) {
+function showQuick({ mode, x }, viaCenter = false) {
   if (!Object.hasOwn(panelHeights, mode) || !Number.isFinite(x)) return
   if (quickOpen && quick && !quick.isDestroyed() && quick.isVisible() && quickMode === mode) {
     return closeQuick()
   }
+  fromCenter = viaCenter
   quickX = x
   quickMode = mode
   quickOpen = true
@@ -207,9 +220,13 @@ function showQuick({ mode, x }) {
       }
     })
     quick.webContents.on('before-input-event', (_, input) => {
-      if (input.key === 'Escape') closeQuick()
+      if (input.type === 'keyDown' && input.key === 'Escape' && !input.isAutoRepeat) {
+        if (fromCenter) showQuick({ mode: 'controls', x: quickX })
+        else closeQuick()
+      }
     })
   }
+  hotspot.open(mode === 'controls')
   positionQuick()
   hardware.open(mode)
   send()
@@ -342,6 +359,8 @@ function send() {
       hardware: win === quick ? hardware.state : undefined,
       quickOpen,
       quickMode,
+      fromCenter,
+      hotspot: win === quick && quickMode === 'controls' ? hotspot.state : undefined,
     })
   }
 }
@@ -385,6 +404,7 @@ function create(kind, section) {
       settings = null
     } else if (kind === 'quick') {
       quick = null
+      hotspot.open(false)
       quickOpen = false
       hardware.open(null)
     } else if (!closing) {
@@ -728,6 +748,33 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
     case 'quick':
       if (event.sender === topbar.webContents) return showQuick(arg)
       break
+    case 'center-page':
+      if (!quickOpen || quick?.webContents !== event.sender) return false
+      if (arg === 'controls' && fromCenter) return showQuick({ mode: arg, x: quickX })
+      if (quickMode !== 'controls' || !['wifi', 'bluetooth', 'brightness', 'volume', 'battery'].includes(arg)) return false
+      return showQuick({ mode: arg, x: quickX }, true)
+    case 'hotspot':
+      if (!quickOpen || quickMode !== 'controls' || quick?.webContents !== event.sender || typeof arg !== 'boolean') return false
+      if (smoke) { tested.push('hotspot:' + arg); return false }
+      return hotspot.set(arg)
+    case 'center-action':
+      if (!quickOpen || quickMode !== 'controls' || quick?.webContents !== event.sender) return false
+      if (!['screenshot', 'calculator', 'desktop', 'settings', 'hotspot-settings'].includes(arg)) return false
+      if (smoke) { tested.push('shortcut:' + arg); return true }
+      closeQuick()
+      try {
+        if (arg === 'calculator') return await open(path.join(process.env.SystemRoot, 'System32', 'calc.exe'))
+        if (arg === 'screenshot') {
+          await new Promise(resolve => setTimeout(resolve, 160))
+          return await shell.openExternal('ms-screenclip:')
+        }
+        if (arg === 'hotspot-settings') return await shell.openExternal('ms-settings:network-mobilehotspot')
+        return await system(arg)
+      } catch (err) {
+        log(err)
+        dialog.showErrorBox('控制中心', 'Windows 无法执行此快捷操作，请检查对应的系统组件。')
+        return false
+      }
     case 'connections':
       if (!quickOpen || quick?.webContents !== event.sender || arg?.mode !== quickMode) {
         return { items: [], error: '请重新打开面板' }
@@ -975,6 +1022,7 @@ app.on('before-quit', () => {
   closing = true
   reservation.stop()
   hardware.stop()
+  hotspot.stop()
   connections.stop()
   devices.stop()
   host.stop()

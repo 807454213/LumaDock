@@ -21,6 +21,12 @@
 @media(max-width:1040px){.finder button{padding-inline:min(9px,calc(var(--bar-gap)/2))}}
 @media(max-width:800px){.finder [data-action=desktop] span,.finder [data-action=calendar] span{display:none}.finder button{padding-inline:min(5px,calc(var(--bar-gap)/2))}}
 @media(max-width:560px){.finder button span,.finder strong,.finder i{display:none}}
+.finder.clock-centered{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);column-gap:8px}
+.finder.clock-centered nav{width:max-content;justify-self:start;transform-origin:left center;transform:scale(var(--side-scale,1))}
+.finder.clock-centered nav.right-tools{justify-self:end;transform-origin:right center}
+.finder.clock-centered>[data-action=calendar]{position:relative;justify-self:center;white-space:nowrap;filter:drop-shadow(0 1px 2px #00152980)}
+.finder.clock-centered.light>[data-action=calendar]{filter:drop-shadow(0 1px 1px #ffffff80)}
+.finder.clock-centered time{margin-left:0}
 .quick{position:absolute;inset:5px 8px 9px;color:#1d2f49}
 .quick .panel-glass{box-shadow:0 4px 9px #1936552b}
 .panel-content{position:relative;display:flex;flex-direction:column;gap:11px;padding:18px;height:100%;overflow:auto;scrollbar-width:thin}
