@@ -6,11 +6,11 @@
 
 ## 下载和使用
 
-**[下载 v0.10.4 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.10.4/LumaDock-0.10.4-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.10.4/LumaDock-0.10.4-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.11.1 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.11.1/LumaDock-0.11.1-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.11.1/LumaDock-0.11.1-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
 
-v0.10.4 新增图标点击动效。底部 Dock 图标会轻轻回弹，边缘泛起一圈淡光，顶部栏图标采用幅度更小的回弹。可在「设置 → 位置与行为 → 点击图标时回弹」关闭。
+v0.11.1 新增可选日期的日历和天气详情。点击顶部栏时间或 Dock 日历图标可浏览日期、星期和农历。选择城市后，点「未来 7 天」可查看从当地今天起的逐日天气、气温和降水信息。
 
-**从 v0.10.3 升级**，打开「设置 → 位置与行为 → 检查更新」，点击「下载并更新」。软件会校验发行包、自动解压并重启。
+**从 v0.10.3 及以上版本升级**，打开「设置 → 位置与行为 → 检查更新」，点击「下载并更新」。软件会校验发行包、自动解压并重启。
 
 **从 v0.10.2 或更早版本升级**，请先从系统托盘退出旧版，再按下列步骤手动升级一次。个人设置会保留。
 
