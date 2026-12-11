@@ -44,6 +44,7 @@ const files = [
   'package.json',
   'settings-links.json',
   'bar-layout.json',
+  'folder-shortcuts.json',
   'bar-style.json',
   'main.cjs',
   'startup.cjs',

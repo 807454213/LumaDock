@@ -1,6 +1,7 @@
 const {
   app,
   powerSaveBlocker,
+  globalShortcut,
   BrowserWindow,
   ipcMain,
   Menu,
@@ -79,7 +80,9 @@ function sameWindows(a, b) {
   return true
 }
 
+const folderShortcuts = require('./folder-shortcuts.json')
 const defaults = {
+  folderShortcut: folderShortcuts[0],
   ...barStyle,
   barLayout,
   devicePack: 'original',
@@ -109,6 +112,17 @@ const defaults = {
 let prefs = { ...defaults }
 let folderPaths = []
 let folderPickerOpen = false
+let activeFolderShortcut = null
+
+function registerFolderShortcut() {
+  if (activeFolderShortcut) globalShortcut.unregister(activeFolderShortcut)
+  activeFolderShortcut = null
+  if (smoke || prefs.folderShortcut === 'off') return
+  const key = prefs.folderShortcut
+  if (globalShortcut.register(key, () => {
+    if (!closing && !folderPickerOpen) showQuick({ mode: 'folders', x: barBounds().width / 2 })
+  })) activeFolderShortcut = key
+}
 let pins = require('./default-pins.cjs')
 let dock = null
 let topbar = null
@@ -200,7 +214,7 @@ function positionQuick() {
     quickMode === 'brightness'
       ? Math.min(560, Math.max(208, 102 + rows * 112))
       : panelHeights[quickMode]
-  if (quickMode === 'folders') desired = Math.min(440, 160 + folderPaths.length * 48)
+  if (quickMode === 'folders') desired = Math.min(440, 160 + Math.ceil(folderPaths.length / 2) * 48)
   if (quickMode === 'controls' && (devices.state.error || hotspot.state.error)) desired += 30
   const power = hardware.state.battery
   if (quickMode === 'battery' && power) {
@@ -208,7 +222,8 @@ function positionQuick() {
     if (!power.profile || power.saver) desired += 28
     if (power.error) desired += 44
   }
-  const width = Math.min(quickMode === 'controls' ? 396 : 372, a.width)
+  const panelWidth = { folders: 550, controls: 396 }[quickMode] || 372
+  const width = Math.min(panelWidth, a.width)
   const height = Math.min(desired, monitor().workArea.height - 40)
   const x = a.x + Math.round(Math.max(0, Math.min(a.width - width, quickX - width / 2)))
   if (calendarFromDock) {
@@ -219,7 +234,7 @@ function positionQuick() {
     const px = g.side ? dockX : a.x + quickX - width / 2
     const py = g.side ? g.y + g.h / 2 - height / 2 : area.y + area.height - g.thick - height - 8
     quick.setBounds({ x: Math.round(clamp(px,area.x,area.x+area.width-width)), y: Math.round(clamp(py,area.y,area.y+area.height-height)), width, height })
-  } else quick.setBounds({ x, y: a.y + a.height, width, height })
+  } else quick.setBounds({ x, y: prefs.top ? a.y + a.height : monitor().workArea.y + 8, width, height })
 }
 
 function showQuick({ mode, x }, viaCenter = false, dockCalendar = false) {
@@ -357,7 +372,7 @@ function layout() {
   dock.setBounds({ x, y, width: w, height: h })
   topbar.setBounds(barBounds())
   if (quickOpen) {
-    if (!prefs.top && !calendarFromDock) closeQuick()
+    if (!prefs.top && !calendarFromDock && quickMode !== 'folders') closeQuick()
     else positionQuick()
   }
   if (prefs.top && !topTucked && !topbar.isVisible()) topbar.showInactive()
@@ -386,6 +401,7 @@ function send() {
       hardware: win === quick ? hardware.state : undefined,
       quickOpen,
       quickMode,
+      activeFolderShortcut,
       folderPaths: win === quick && quickMode === 'folders' ? folderPaths : undefined,
       fromCenter,
       hotspot: win === quick && quickMode === 'controls' ? hotspot.state : undefined,
@@ -636,6 +652,7 @@ function change(obj) {
   if (Object.keys(obj).some(key => Object.hasOwn(barStyle, key) && !validStyle(key, obj[key]))) {
     return
   }
+  if (Object.hasOwn(obj, 'folderShortcut') && obj.folderShortcut !== 'off' && !folderShortcuts.includes(obj.folderShortcut)) return
   if (Object.hasOwn(obj, 'barLayout')) {
     if (!validBar(obj.barLayout)) return
     if (quickOpen) closeQuick()
@@ -658,12 +675,14 @@ function change(obj) {
       prefs[k] = v
     }
   }
+  if (Object.hasOwn(obj, 'folderShortcut')) registerFolderShortcut()
   if (typeof obj.autoUpdates === 'boolean') updates.configure()
   if (typeof obj.autoStart === 'boolean') syncAutoStart(obj.autoStart)
 
   const lightKeys = key =>
     Object.hasOwn(barStyle, key) ||
     key === 'barLayout' ||
+    key === 'folderShortcut' ||
     key === 'devicePack' ||
     key === 'dockPack' ||
     key === 'autoUpdates' ||
@@ -1186,6 +1205,8 @@ async function start() {
   await rebuild()
   dock = create('dock')
   topbar = create('finder')
+  if (prefs.folderShortcut !== 'off' && !folderShortcuts.includes(prefs.folderShortcut)) prefs.folderShortcut = defaults.folderShortcut
+  registerFolderShortcut()
   loaded = true
   layout()
   dock.showInactive()
@@ -1235,6 +1256,7 @@ async function start() {
 
 app.on('before-quit', () => {
   closing = true
+  if (activeFolderShortcut) globalShortcut.unregister(activeFolderShortcut)
   installing?.abort()
   updates.stop()
   reservation.stop()

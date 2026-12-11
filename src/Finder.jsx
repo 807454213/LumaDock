@@ -217,7 +217,7 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
   )
 }
 
-export function QuickPanel({ devices: d, call, quickMode, quickOpen, hardware, hotspot, fromCenter, prefs, folderPaths = [] }) {
+export function QuickPanel({ devices: d, call, quickMode, quickOpen, hardware, hotspot, fromCenter, prefs, activeFolderShortcut, folderPaths = [] }) {
   const { now, power } = useStatus()
   const onBack = fromCenter ? () => call('center-page', 'controls') : undefined
   if (!quickOpen) return null
@@ -231,7 +231,7 @@ export function QuickPanel({ devices: d, call, quickMode, quickOpen, hardware, h
   return (
     <main className={'quick' + (calendar ? ' calendar-panel' : '')}>
       <GlassCard className="panel-glass rounded-[25px] bg-[#f2f7ff]/95" material="tinted" />
-      {quickMode === 'folders' ? <FolderPanel paths={folderPaths} call={call}/> : calendar ? <CalendarPanel now={now} city={prefs.weatherCity} call={call}/> : <Connections key={quickMode} mode={quickMode} devices={d} call={call}
+      {quickMode === 'folders' ? <FolderPanel shortcut={activeFolderShortcut} paths={folderPaths} call={call}/> : calendar ? <CalendarPanel now={now} city={prefs.weatherCity} call={call}/> : <Connections key={quickMode} mode={quickMode} devices={d} call={call}
         onBack={onBack} onClose={() => call('dismiss')} />}
     </main>
   )

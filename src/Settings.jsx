@@ -8,6 +8,7 @@ import { GlassButton, GlassCard, GlassTabs } from '@/components/liquid-glass'
 import { GlassSelect } from '@/components/liquid-glass/glass-select'
 import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
 import { Switch } from '@/components/liquid-glass/controls/Switch'
+import folderShortcuts from '../folder-shortcuts.json'
 import './settings.css'
 
 const icons=import.meta.glob('../personal-icons/*.png',{eager:true,import:'default'})
@@ -73,7 +74,7 @@ function Preview({ prefs, dockOpacity, devices }) {
   )
 }
 
-export default function Settings({ prefs, call, devices, loginRevision, updateInfo, displays = [] }) {
+export default function Settings({ prefs, call, devices, loginRevision, updateInfo, activeFolderShortcut, displays = [] }) {
   const [page, setPage] = useState(()=>location.hash==='#settings-bar'?'bar':location.hash==='#settings-icons'?'icons':'appearance')
   const progress = updateInfo?.progress
   useEffect(() => { if (progress) setPage("behavior") }, [!!progress])
@@ -121,6 +122,11 @@ export default function Settings({ prefs, call, devices, loginRevision, updateIn
             <span>屏幕位置</span>
             <GlassTabs aria-label="屏幕位置" options={positions} value={prefs.position} onValueChange={update('position')} />
           </div>
+          <GlassSelect label="常用文件夹快捷键" className="monitor-picker"
+            options={[...folderShortcuts.map(key => ({ value:key, label:key })), { value:'off', label:'关闭' }]}
+            value={prefs.folderShortcut} onValueChange={value => value && update('folderShortcut')(value)} />
+          {prefs.folderShortcut !== 'off' && !activeFolderShortcut &&
+            <p role="status">当前快捷键不可用，请选择其他组合。</p>}
           <GlassSelect label="显示器" className="monitor-picker" options={monitors}
             value={prefs.display} placeholder="选择显示器" onValueChange={value => value && update('display')(value)} />
           <div className="option-group">

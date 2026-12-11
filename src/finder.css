@@ -50,8 +50,9 @@
 .quick footer{margin-top:auto;padding:0 2px;gap:4px}
 .problem{color:#a0352c}
 .folder-panel{gap:9px}
-.folder-list{list-style:none;margin:0;padding:0;min-height:0;overflow:auto;scrollbar-width:thin}
-.folder-list li{display:flex;align-items:center;background:#ffffffba;border-radius:12px;margin-bottom:3px}
+.folder-panel kbd{flex:none;border:1px solid #627b981f;background:#eaf1f9;color:#4a6788;padding:1px 5px;border-radius:5px;font:500 11px/16px system-ui}
+.folder-list{display:grid;grid-auto-flow:column;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:4px 8px;list-style:none;margin:0;padding:0;min-height:0;overflow:auto;scrollbar-width:thin}
+.folder-list li{display:flex;align-items:center;background:#ffffffba;border-radius:12px;min-width:0}
 .folder-open,.folder-add,.folder-remove{display:flex;align-items:center;border-radius:10px}
 .folder-open{flex:1;min-width:0;gap:10px;text-align:left;padding:7px 9px;color:#24405f}
 .folder-open svg,.folder-add svg{flex:none;color:#3678be}
