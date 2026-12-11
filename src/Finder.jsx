@@ -1,5 +1,6 @@
 import { playIconClick } from './icon-click'
-import React, { useState, useRef } from 'react'
+import CalendarPanel from './CalendarPanel'
+import React, { useRef } from 'react'
 import {
   BatteryFull,
   BatteryCharging,
@@ -13,9 +14,6 @@ import {
   Wifi,
   WifiOff,
   SlidersHorizontal,
-  ChevronLeft,
-  ChevronRight,
-  X,
 } from './icons/system'
 import { GlassCard } from '@/components/liquid-glass'
 import ControlCenter from './ControlCenter'
@@ -211,48 +209,7 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
   )
 }
 
-function Month({ now }) {
-  const [delta, move] = useState(0)
-  const first = new Date(now.getFullYear(), now.getMonth() + delta, 1)
-  const start = (first.getDay() + 6) % 7
-  return (
-    <div className="month">
-      <div className="month-head">
-        <strong>
-          {first.getFullYear()} 年 {first.getMonth() + 1} 月
-        </strong>
-        <button onClick={() => move(delta - 1)} aria-label="上月">
-          <ChevronLeft size={18} />
-        </button>
-        <button onClick={() => move(0)}>今天</button>
-        <button onClick={() => move(delta + 1)} aria-label="下月">
-          <ChevronRight size={18} />
-        </button>
-      </div>
-      <div className="month-days">
-        {[...'一二三四五六日'].map(t => (
-          <b key={t}>{t}</b>
-        ))}
-        {Array.from({ length: 42 }, (_, i) => {
-          const date = new Date(first.getFullYear(), first.getMonth(), i - start + 1)
-          const cls =
-            date.toDateString() === now.toDateString()
-              ? 'today'
-              : date.getMonth() === first.getMonth()
-                ? ''
-                : 'other'
-          return (
-            <span key={i} className={cls}>
-              {date.getDate()}
-            </span>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-export function QuickPanel({ devices: d, call, quickMode, quickOpen, hardware, hotspot, fromCenter }) {
+export function QuickPanel({ devices: d, call, quickMode, quickOpen, hardware, hotspot, fromCenter, prefs }) {
   const { now, power } = useStatus()
   const onBack = fromCenter ? () => call('center-page', 'controls') : undefined
   if (!quickOpen) return null
@@ -266,13 +223,7 @@ export function QuickPanel({ devices: d, call, quickMode, quickOpen, hardware, h
   return (
     <main className={'quick' + (calendar ? ' calendar-panel' : '')}>
       <GlassCard className="panel-glass rounded-[25px] bg-[#f2f7ff]/95" material="tinted" />
-      {calendar ? <div className="panel-content">
-        <div className="quick-heading">
-          <h1>日历</h1>
-          <button aria-label="关闭" onClick={() => call('dismiss')}><X size={17} /></button>
-        </div>
-        <Month now={now} />
-      </div> : <Connections key={quickMode} mode={quickMode} devices={d} call={call}
+      {calendar ? <CalendarPanel now={now} city={prefs.weatherCity} call={call}/> : <Connections key={quickMode} mode={quickMode} devices={d} call={call}
         onBack={onBack} onClose={() => call('dismiss')} />}
     </main>
   )

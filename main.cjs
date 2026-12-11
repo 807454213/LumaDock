@@ -15,6 +15,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 const host = require('./host.cjs')
 const workspace = require('./workspace.cjs')
+const weatherService = require('./weather.cjs')
+const weather = weatherService.create()
 
 const smoke = process.argv.includes('--smoke-test')
 app.setName('Luma Dock')
@@ -125,6 +127,7 @@ const connections = require('./connections.cjs').create({ readonly: smoke })
 let quick = null
 let quickOpen = false
 let quickMode = 'controls'
+let calendarFromDock = false
 let quickX = 0
 let fromCenter = false
 const hotspot = require('./hotspot.cjs').create({
@@ -168,7 +171,7 @@ const hardware = require('./hardware.cjs').create({
 
 const panelHeights = {
   controls: 464,
-  calendar: 412,
+  calendar: 484,
   wifi: 524,
   bluetooth: 524,
   volume: 512,
@@ -204,14 +207,23 @@ function positionQuick() {
   const width = Math.min(quickMode === 'controls' ? 396 : 372, a.width)
   const height = Math.min(desired, monitor().workArea.height - 40)
   const x = a.x + Math.round(Math.max(0, Math.min(a.width - width, quickX - width / 2)))
-  quick.setBounds({ x, y: a.y + a.height, width, height })
+  if (calendarFromDock) {
+    const area = monitor().workArea
+    const g = geometry()
+    const clamp = (v, low, high) => Math.max(low, Math.min(v, high))
+    const dockX = prefs.position === 'left' ? area.x + g.thick + 8 : area.x + area.width - g.thick - width - 8
+    const px = g.side ? dockX : a.x + quickX - width / 2
+    const py = g.side ? g.y + g.h / 2 - height / 2 : area.y + area.height - g.thick - height - 8
+    quick.setBounds({ x: Math.round(clamp(px,area.x,area.x+area.width-width)), y: Math.round(clamp(py,area.y,area.y+area.height-height)), width, height })
+  } else quick.setBounds({ x, y: a.y + a.height, width, height })
 }
 
-function showQuick({ mode, x }, viaCenter = false) {
+function showQuick({ mode, x }, viaCenter = false, dockCalendar = false) {
   if (!Object.hasOwn(panelHeights, mode) || !Number.isFinite(x)) return
-  if (quickOpen && quick && !quick.isDestroyed() && quick.isVisible() && quickMode === mode) {
+  if (quickOpen && quick && !quick.isDestroyed() && quick.isVisible() && quickMode === mode && calendarFromDock === dockCalendar) {
     return closeQuick()
   }
+  calendarFromDock = dockCalendar
   fromCenter = viaCenter
   quickX = x
   quickMode = mode
@@ -339,7 +351,7 @@ function layout() {
   dock.setBounds({ x, y, width: w, height: h })
   topbar.setBounds(barBounds())
   if (quickOpen) {
-    if (!prefs.top) closeQuick()
+    if (!prefs.top && !calendarFromDock) closeQuick()
     else positionQuick()
   }
   if (prefs.top && !topTucked && !topbar.isVisible()) topbar.showInactive()
@@ -844,33 +856,28 @@ function system(key) {
   if (key === 'desktop') return host.request('minimize-all')
   if (key === 'menu') return popup(mainMenu())
   if (key === 'settings') return preferences()
-  if (key === 'calendar') return popup(calendarMenu())
-}
-
-function calendarMenu() {
-  const d = new Date()
-  const y = d.getFullYear()
-  const m = d.getMonth()
-  const entries = [
-    {
-      label: y + ' 年 ' + (m + 1) + ' 月 ' + d.getDate() + ' 日   周' + '日一二三四五六'[d.getDay()],
-      enabled: false,
-    },
-    { type: 'separator' },
-    { label: ' 一     二     三     四     五     六     日', enabled: false },
-  ]
-  const cells = Array((new Date(y, m, 1).getDay() + 6) % 7).fill('      ')
-  for (let i = 1; i <= new Date(y, m + 1, 0).getDate(); i++) {
-    cells.push(String(i).padStart(2, '0') + '   ')
-  }
-  while (cells.length) entries.push({ label: cells.splice(0, 7).join(' '), enabled: false })
-  return Menu.buildFromTemplate(entries)
+  if (key === 'calendar') return showQuick({ mode:'calendar', x:screen.getCursorScreenPoint().x - barBounds().x }, false, true)
 }
 
 ipcMain.handle('dock', async (event, cmd, arg) => {
   if (closing || ![...winset].some(w => w.webContents === event.sender)) return
   const item = items.find(p => p.path === arg)
   switch (cmd) {
+    case 'weather-search':
+    case 'weather-day':
+    case 'weather-city':
+    case 'weather-source': {
+      if (event.sender !== quick?.webContents || !quickOpen || quickMode !== 'calendar') return
+      if (cmd === 'weather-search') return weather.search(arg)
+      if (cmd === 'weather-day') return weather.day(prefs.weatherCity, arg)
+      if (cmd === 'weather-source') return shell.openExternal('https://open-meteo.com/')
+      if (!weatherService.validCity(arg)) return false
+      prefs.weatherCity = { name:arg.name, region:String(arg.region || '').slice(0,160),
+        lat:arg.lat, lon:arg.lon, zone:String(arg.zone || 'UTC').slice(0,80) }
+      save()
+      send()
+      return true
+    }
     case 'quick':
       if (event.sender === topbar.webContents) return showQuick(arg)
       break

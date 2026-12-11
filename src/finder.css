@@ -1,4 +1,4 @@
-.finder,.finder nav,.finder button,.quick-heading,.level-top,.level-top button,.quick footer,.month-head{display:flex;align-items:center}
+.finder,.finder nav,.finder button,.quick-heading,.level-top,.level-top button,.quick footer{display:flex;align-items:center}
 .finder,.quick{font:500 13px/1.3 "Segoe UI Variable","Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums;user-select:none}
 .finder{position:fixed;inset:0 0 5px;justify-content:space-between;padding:0 12px;color:white}
 .finder.light{color:#13243c}
@@ -33,9 +33,9 @@
 .quick-heading{gap:10px;padding:0 2px;min-height:28px}
 .quick h1{font-size:18px;letter-spacing:.01em;font-weight:650}
 .quick-heading span, .quick footer,.level-top span{font-size:12px;color:#526985}
-.quick-heading button,.quick footer button,.month-head button{display:grid;place-items:center;border-radius:50%;width:27px;height:27px;background:#1c466611}
+.quick-heading button,.quick footer button{display:grid;place-items:center;border-radius:50%;width:27px;height:27px;background:#1c466611}
 .quick-heading button,.quick footer button{margin-left:auto}
-.quick-heading button:hover,.quick footer button:hover,.month-head button:hover{background:#1c466624}
+.quick-heading button:hover,.quick footer button:hover{background:#1c466624}
 .radios{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .radios button{padding:0 10px;font-size:14px;white-space:nowrap}
 .levels,.mini-switches{background:#ffffffc9;border-radius:19px;padding:0 15px;border:1px solid #ffffffd4}
@@ -49,11 +49,3 @@
 .mini-switches label{flex:1}
 .quick footer{margin-top:auto;padding:0 2px;gap:4px}
 .problem{color:#a0352c}
-.month-head{gap:6px;margin:5px 0 16px}
-.month-head strong{font-size:15px;margin-right:auto}
-.month-head button:nth-child(3){border-radius:12px;width:46px}
-.month-days{display:grid;grid-template-columns:repeat(7,1fr);row-gap:4px;text-align:center}
-.month-days>*{height:34px;line-height:34px;font-size:14px}
-.month-days b{color:#547293;font-size:12px}
-.month-days .other{color:#8da1b9}
-.month-days .today{background:#2676ed;color:white;border-radius:20px;width:34px;justify-self:center}

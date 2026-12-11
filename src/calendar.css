@@ -1,0 +1,30 @@
+.calendar-panel .cal-content{padding:16px 18px;gap:9px}
+.cal-content>*{flex:none}
+.cal-header,.cal-nav,.cal-detail,.cal-reading,.cal-weather-head,.cal-weather-head button,.cal-search form,.cal-result{display:flex;align-items:center;gap:8px}
+.cal-header h1,.cal-nav label,.cal-weather-head strong{margin-right:auto}
+.cal-header button,.cal-nav button,.cal-search form button{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#dae6f4;color:#284563}
+.cal-header .cal-today{width:auto;padding:0 12px;border-radius:16px}
+.cal-nav label{position:relative;font-size:16px;font-weight:650;border-radius:6px}
+.cal-nav label:after{content:'▾';margin-left:5px;color:#66809a;font-size:12px}
+.cal-nav input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));justify-items:center;gap:2px}
+.cal-grid span{color:#5d748e;font-size:12px;line-height:22px}
+.cal-grid button{height:29px;width:34px;border-radius:10px;font-size:14px}
+.cal-grid .outside{color:#8396aa}
+.cal-grid button:hover,.cal-result:hover{background:#dceaff}
+.cal-grid [aria-current=date]{box-shadow:inset 0 0 0 1.5px #3679d2;color:#1a59b0}
+.cal-grid [aria-pressed=true],.cal-grid [aria-pressed=true]:hover{background:#2268d7;color:white;font-weight:700}
+.cal-detail{justify-content:space-between;padding:8px 0 0;border-top:1px solid #cddbed;font-size:15px}
+.cal-detail small,.cal-weather small,.cal-result small,.cal-search [role=status]{font-size:12px;color:#516985}
+.cal-weather{border:1px solid #fff9;border-radius:16px;background:linear-gradient(130deg,#e1edff,#f8fbff);padding:11px 14px}
+.cal-weather-head button,.cal-weather p button,.cal-source button{color:#235da5}
+.cal-weather p{margin:8px 0;color:#475d77}
+.cal-reading{margin-top:7px}
+.cal-reading svg{color:#3876c6}
+.cal-reading strong{margin-left:auto;font-size:19px}
+.cal-source{display:block;text-align:right;font-size:10px!important}
+.cal-search form{background:white;border:1px solid #bfcee1;border-radius:12px;padding:5px 6px 5px 12px;margin:18px 0 8px}
+.cal-search input{flex:1;min-width:0;outline:0}
+.cal-result{width:100%;text-align:left;border-radius:12px;padding:9px}
+.cal-result span{flex:1;display:grid}
+.cal-content button:focus-visible,.cal-nav label:focus-within,.cal-search form:focus-within{outline:2px solid #4082df;outline-offset:1px}

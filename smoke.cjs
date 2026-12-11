@@ -266,6 +266,13 @@ module.exports=async({app,dock,topbar,preferences,getSettings,getQuick,change,ho
    if(results.volumeTest.title!=='声音输出'||results.brightnessTest.title!=='显示器亮度'||results.batteryTest.title!=='电池与电源'||results.controlsTest.title!=='控制中心'||!results.controlsDismissed||!results.controlsReopened)throw Error('顶部面板切换失败')
    if(results.displayRequests!==results.brightnessTest.sliders)throw Error('亮度请求未送达')
    await click('calendar');await sleep(550);await take(getQuick(),'calendar')
+   const cal=getQuick().webContents
+   const today=await cal.executeJavaScript("document.querySelector('.cal-grid [aria-current=date]').getAttribute('aria-label')")
+   await cal.executeJavaScript("document.querySelector('.cal-nav [aria-label=下月]').click()")
+   const chosen=()=>cal.executeJavaScript("document.querySelector('.cal-grid [aria-pressed=true]').getAttribute('aria-label')")
+   if(await chosen()===today)throw Error('日历翻月失败')
+   await cal.executeJavaScript("document.querySelector('.cal-today').click()")
+   if(await chosen()!==today)throw Error('日历返回今天失败')
    await click('calendar');await sleep(100)
    change({barOpacity:0,dockOpacity:0});await sleep(550);await take(topbar,'transparent');await take(dock,'floating')
    change({barOpacity:28,dockOpacity:48});await sleep(500);await take(topbar,'finder');await take(getSettings(),'settings')

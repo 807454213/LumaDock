@@ -48,6 +48,7 @@ const files = [
   'main.cjs',
   'startup.cjs',
   'updates.cjs',
+  'weather.cjs',
   'installer.cjs',
   'native/Updater.exe',
   'preload.cjs',
