@@ -1,3 +1,4 @@
+import { moveBarItem } from './bar-layout.mjs'
 import React,{useState,useLayoutEffect,useRef} from 'react'
 import {FolderOpen,AppWindow,CalendarDays,ChevronUp,ChevronDown,ArrowLeft,ArrowRight,GripVertical,RotateCcw} from 'lucide-react'
 import {Orbit,Monitor,Settings2,Sun,Volume2,Bluetooth,Wifi,BatteryFull,SlidersHorizontal} from './icons/system'
@@ -90,10 +91,7 @@ export default function BarSettings({prefs,call,devices}){
   const save=barLayout=>call('pref',{barLayout})
   const visible=id=>!layout.hidden.includes(id)
   function move(id,side,index){
-    const next={...layout}
-    for(const key of sides)next[key]=layout[key].filter(value=>value!==id)
-    next[side].splice(index,0,id)
-    save(next)
+    save(moveBarItem(layout,id,side,index))
   }
   function finish(){setDrag(null);setTarget(null)}
   function destination(e,side){

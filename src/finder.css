@@ -64,3 +64,9 @@
 .folder-remove:hover{background:#f7dee0;color:#8a2834}
 .folder-message{font-size:12px;color:#645124}
 .folder-panel button:focus-visible{outline:2px solid #4082df;outline-offset:-2px}
+
+.finder [data-action]{touch-action:none}
+.finder[data-dragging],.finder[data-dragging] [data-action]{cursor:grabbing}
+.finder nav:has([data-moving]){z-index:3}
+.finder [data-moving]{position:relative;z-index:4;translate:var(--bar-drag-x) 0;background:#6b9fd666;border-radius:8px;pointer-events:none}
+.finder .finder-insertion{position:absolute;top:5px;bottom:5px;width:3px;translate:-50% 0;border-radius:3px;z-index:5;background:#b8e1ff;box-shadow:0 0 0 1px #235bad99;pointer-events:none}

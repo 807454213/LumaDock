@@ -148,6 +148,20 @@ module.exports=async({app,dock,topbar,preferences,getSettings,getQuick,change,ho
    })()`)
    await sleep(270)
    if(layout().left[0]!=='controls'||!await matches())throw Error('拖动排序失败')
+   const wc = topbar.webContents
+   const box = key => wc.executeJavaScript("document.querySelector('[data-action=" + key + "]').getBoundingClientRect().toJSON()")
+   const from = await box('volume'), to = await box('folders')
+   wc.debugger.attach('1.3')
+   try {
+     await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mousePressed',x:from.x+from.width/2,y:from.y+from.height/2,button:'left',buttons:1,clickCount:1})
+     await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',x:to.left+2,y:to.y+to.height/2,buttons:1})
+     await sleep(60)
+     await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseReleased',x:to.left+2,y:to.y+to.height/2,button:'left',buttons:0,clickCount:1})
+   } finally { wc.debugger.detach() }
+   await sleep(200)
+   const reordered=layout().left
+   if(reordered.indexOf('volume')!==reordered.indexOf('folders')-1 || !reordered.includes('volume') || !await matches() || getQuick()?.isVisible())throw Error('顶部栏直接拖动失败')
+
    results.barDrag=true
    await take(topbar,'custom-bar')
    await tab('外观');await sleep(300);await tab('顶部栏');await sleep(400)

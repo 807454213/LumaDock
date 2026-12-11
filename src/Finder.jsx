@@ -1,3 +1,4 @@
+import useBarDrag from './useBarDrag'
 import FolderPanel from './FolderPanel'
 import { FolderOpen } from 'lucide-react'
 import { playIconClick } from './icon-click'
@@ -65,6 +66,10 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
   const selected = key => ({ 'aria-pressed': quickOpen && quickMode === key })
   const skin = prefs.theme === 'pearl' && prefs.barOpacity > 45 ? 'light' : 'dark'
 
+  const { left, right, hidden } = prefs.barLayout
+  const centered = prefs.centerClock && !hidden.includes('calendar')
+  const { preview, handlers } = useBarDrag(prefs.barLayout, centered, change => call('pref',change))
+
   function button(action, tooltip, Icon, fn, children, extra = {}) {
     const reading =
       action === 'brightness'
@@ -82,8 +87,9 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
       <button
         key={action}
         data-action={action}
+        data-moving={preview?.id === action || undefined}
         aria-label={tooltip}
-        title={tooltip + ' · 右键打开' + settingsLinks[action][0] + '设置'}
+        title={tooltip + ' · 拖动调整位置 · 右键打开' + settingsLinks[action][0] + '设置'}
         onClick={event => {
           fn(event)
           playIconClick(event.currentTarget, prefs.clickMotion)
@@ -102,7 +108,7 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
 
   const entries = {
     active: (
-      <strong key="active" data-action="active">
+      <strong key="active" data-action="active" title="拖动调整位置" data-moving={preview?.id === "active" || undefined}>
         {active === '桌面' ? '访达' : active || 'Luma Dock'}
       </strong>
     ),
@@ -163,8 +169,6 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
     ),
   }
 
-  const { left, right, hidden } = prefs.barLayout
-  const centered = prefs.centerClock && !hidden.includes('calendar')
   const barRef = useRef(null)
   React.useLayoutEffect(() => {
     if (!centered) return
@@ -196,18 +200,19 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
   }
 
   return (
-    <header ref={barRef} className={'finder ' + skin + (centered ? ' clock-centered' : '')} style={{ '--bar-gap': prefs.barGap + 'px' }}>
+    <header ref={barRef} {...handlers} data-dragging={!!preview || undefined} className={'finder ' + skin + (centered ? ' clock-centered' : '')} style={{ '--bar-gap': prefs.barGap + 'px', '--bar-drag-x': (preview?.dx || 0) + 'px' }}>
       <GlassCard
         material="tinted"
         className={'finder-glass rounded-[12px] ' + colors[prefs.theme]}
         style={{ opacity: prefs.barOpacity / 100 }}
       />
-      <nav>{group(left)}</nav>
+      <nav data-side="left">{group(left)}</nav>
       {centered && entries.calendar}
-      <nav className="right-tools">
+      <nav data-side="right" className="right-tools">
         {d.error && <button onClick={e => open(e)}>未应用更改</button>}
         {group(right)}
       </nav>
+      {preview?.marker != null && <span className="finder-insertion" aria-hidden="true" style={{left:preview.marker}}/>}
     </header>
   )
 }
