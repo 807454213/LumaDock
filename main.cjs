@@ -149,7 +149,10 @@ let quickMode = 'controls'
 let calendarFromDock = false
 let quickX = 0
 let fromCenter = false
-const media = require('./media.cjs').create({ notify: send, readonly: smoke })
+const media = require('./media.cjs').create({ readonly: smoke, notify() {
+  if (quickOpen && quickMode === 'media') positionQuick()
+  send()
+} })
 function syncMedia() {
   media.enable(!closing && prefs.top && !topTucked && !prefs.barLayout.hidden.includes('media'))
 }
@@ -194,6 +197,7 @@ const hardware = require('./hardware.cjs').create({
 })
 
 const panelHeights = {
+  media: 132,
   folders: 94,
   controls: 464,
   calendar: 484,
@@ -222,6 +226,10 @@ function positionQuick() {
     quickMode === 'brightness'
       ? Math.min(560, Math.max(208, 102 + rows * 112))
       : panelHeights[quickMode]
+  if (quickMode === 'media' && media.state.source) {
+    const { album, duration } = media.state
+    desired = 232 + (album ? 23 : 0) + (duration >= 1 ? 23 : 0)
+  }
   if (quickMode === 'folders' && folderPaths.length) desired = 85 + Math.min(6, Math.ceil(folderPaths.length / 2)) * 31
   if (quickMode === 'controls' && (devices.state.error || hotspot.state.error)) desired += 30
   const power = hardware.state.battery
@@ -409,7 +417,7 @@ function send() {
       hardware: win === quick ? hardware.state : undefined,
       quickOpen,
       quickMode,
-      media: win === topbar ? media.state : undefined,
+      media: win === topbar || (win === quick && quickOpen && quickMode === 'media') ? media.state : undefined,
       activeFolderShortcut,
       folderPaths: win === quick && quickMode === 'folders' ? folderPaths : undefined,
       fromCenter,
@@ -953,7 +961,9 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
   const item = items.find(p => p.path === arg)
   switch (cmd) {
     case 'media':
-      if (event.sender === topbar?.webContents) return media.control(arg?.action, arg?.source)
+      if (event.sender === topbar?.webContents || (quickOpen && quickMode === 'media' && event.sender === quick?.webContents)) {
+        return media.control(arg?.action, arg?.source)
+      }
       return false
     case 'folder-shortcut':
       if (quickOpen && quickMode === 'folders' && event.sender === quick?.webContents) return folderAction(arg)

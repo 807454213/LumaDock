@@ -54,15 +54,21 @@ internal static class Media
             if (command["source"] != source) return new { ok = false };
             return new { ok = Execute(session, info, command["action"]) };
         }
-        string title = "", artist = "";
+        string title = "", artist = "", album = "";
         try {
             var track = Wait(session.TryGetMediaPropertiesAsync());
             title = track.Title;
             artist = track.Artist;
+            album = track.AlbumTitle;
         } catch { /* Some sessions expose transport controls without metadata. */ }
         var c = info.Controls;
         bool playing = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-        return new { source, title, artist, playing, previous = c.IsPreviousEnabled, next = c.IsNextEnabled,
+        double duration = 0;
+        try {
+            var timeline = session.GetTimelineProperties();
+            duration = Math.Max(0, (timeline.EndTime - timeline.StartTime).TotalSeconds);
+        } catch { /* Live streams may not expose a timeline. */ }
+        return new { source, title, artist, album, duration, status = info.PlaybackStatus.ToString(), playing, previous = c.IsPreviousEnabled, next = c.IsNextEnabled,
             play = c.IsPlayEnabled || c.IsPlayPauseToggleEnabled, pause = c.IsPauseEnabled || c.IsPlayPauseToggleEnabled };
     }
 
