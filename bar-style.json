@@ -1,5 +1,6 @@
 {
   "barIconSize": 16,
+  "barDragSnap": true,
   "barGap": 17,
   "brightnessPercent": true,
   "volumePercent": true,

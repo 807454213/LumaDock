@@ -1,3 +1,4 @@
+import useFreeBarPositions from './useFreeBarPositions'
 import useBarDrag from './useBarDrag'
 import MediaPlayer from './MediaPlayer'
 import FolderPanel from './FolderPanel'
@@ -69,7 +70,7 @@ export default function Finder({ active, media, devices: d, call, prefs, quickOp
 
   const { left, right, hidden } = prefs.barLayout
   const centered = prefs.centerClock && !hidden.includes('calendar')
-  const { preview, handlers } = useBarDrag(prefs.barLayout, centered, change => call('pref',change))
+  const { preview, handlers } = useBarDrag(prefs.barLayout, centered, prefs.barDragSnap, change => call('pref',change))
 
   function button(action, tooltip, Icon, fn, children, extra = {}) {
     const reading =
@@ -191,6 +192,8 @@ export default function Finder({ active, media, devices: d, call, prefs, quickOp
     return () => observer.disconnect()
   }, [centered])
 
+  useFreeBarPositions(barRef, !prefs.barDragSnap, prefs.barLayout, centered, 12)
+
   function group(keys) {
     const visible = keys.filter(key => !hidden.includes(key) && !(centered && key === 'calendar'))
     return visible.map((key, index) => (
@@ -202,7 +205,7 @@ export default function Finder({ active, media, devices: d, call, prefs, quickOp
   }
 
   return (
-    <header ref={barRef} {...handlers} data-dragging={!!preview || undefined} className={'finder ' + skin + (centered ? ' clock-centered' : '')} style={{ '--bar-gap': prefs.barGap + 'px', '--bar-drag-x': (preview?.dx || 0) + 'px' }}>
+    <header ref={barRef} {...handlers} data-free={!prefs.barDragSnap || undefined} data-dragging={!!preview || undefined} className={'finder ' + skin + (centered ? ' clock-centered' : '')} style={{ '--bar-gap': prefs.barGap + 'px', '--bar-drag-x': (preview?.dx || 0) + 'px' }}>
       <GlassCard
         material="tinted"
         className={'finder-glass rounded-[12px] ' + colors[prefs.theme]}

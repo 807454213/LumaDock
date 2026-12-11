@@ -25,7 +25,7 @@ function dropPosition(bar, drag, x, y, centered) {
   return { side, before: before?.dataset.action, marker: edge - bounds.left }
 }
 
-export default function useBarDrag(layout, centered, save) {
+export default function useBarDrag(layout, centered, snap, save) {
   const gesture = useRef(null)
   const suppressClick = useRef(false)
   const [preview, setPreview] = useState(null)
@@ -42,7 +42,9 @@ export default function useBarDrag(layout, centered, save) {
     if (!item) return
     const group = item.closest('nav')
     const clock = e.currentTarget.querySelector(':scope > [data-action=calendar]')
+    const rect = item.getBoundingClientRect()
     gesture.current = {
+      grabOffset: rect.left + rect.width / 2 - e.clientX,
       pointer: e.pointerId, id: item.dataset.action, x: e.clientX, y: e.clientY,
       scale: group?.offsetWidth ? group.getBoundingClientRect().width / group.offsetWidth : 1,
       centerClockRect: clock?.getBoundingClientRect(), moving: false,
@@ -59,7 +61,7 @@ export default function useBarDrag(layout, centered, save) {
     drag.moving = true
     suppressClick.current = true
     const target = dropPosition(e.currentTarget, drag, e.clientX, e.clientY, centered)
-    setPreview({ id:drag.id, dx:dx / (drag.scale || 1), marker:target?.marker })
+    setPreview({ id:drag.id, dx:dx / (drag.scale || 1), marker:snap ? target?.marker : undefined })
   }
 
   function onPointerUp(e) {
@@ -69,11 +71,32 @@ export default function useBarDrag(layout, centered, save) {
     if (!drag.moving) return
     const target = dropPosition(e.currentTarget, drag, e.clientX, e.clientY, centered)
     if (!target) return
+    let fraction
+    if (!snap) {
+      const bar = e.currentTarget
+      const bounds = bar.getBoundingClientRect()
+      const center = Math.max(bounds.left, Math.min(e.clientX + drag.grabOffset, bounds.right))
+      fraction = (center - bounds.left) / bounds.width
+      // In free mode icons can extend past their original navigation group.
+      // Use their visible centers to choose a side and insertion point.
+      const groups = [...bar.querySelectorAll('nav[data-side]')]
+      const sides = groups.map(group => [...group.querySelectorAll('[data-action]')]
+        .filter(el => el.dataset.action !== drag.id)
+        .map(el => ({ id: el.dataset.action, rect: el.getBoundingClientRect() }))
+        .filter(item => item.rect.width > 0))
+      const split = centered && drag.centerClockRect
+        ? drag.centerClockRect.left + drag.centerClockRect.width / 2
+        : ((sides[0].at(-1)?.rect.right ?? bounds.left) + (sides[1][0]?.rect.left ?? bounds.right)) / 2
+      const sideIndex = center < split ? 0 : 1
+      target.side = groups[sideIndex].dataset.side
+      target.before = sides[sideIndex].find(({rect}) => center < rect.left + rect.width / 2)?.id
+    }
     const remaining = layout[target.side].filter(key => key !== drag.id)
     const index = target.before ? remaining.indexOf(target.before) : remaining.length
     const next = moveBarItem(layout, drag.id, target.side, index)
     const uncenter = centered && drag.id === 'calendar'
-    if (uncenter || next[target.side].some((key,i) => key !== layout[target.side][i])) {
+    if (!snap) next.positions = { ...next.positions, [drag.id]: fraction }
+    if (!snap || uncenter || next[target.side].some((key,i) => key !== layout[target.side][i])) {
       save(uncenter ? { barLayout:next, centerClock:false } : { barLayout:next })
     }
   }

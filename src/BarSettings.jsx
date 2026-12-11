@@ -1,3 +1,4 @@
+import useFreeBarPositions from './useFreeBarPositions'
 import { moveBarItem } from './bar-layout.mjs'
 import React,{useState,useLayoutEffect,useRef} from 'react'
 import {Music2,FolderOpen,AppWindow,CalendarDays,ChevronUp,ChevronDown,ArrowLeft,ArrowRight,GripVertical,RotateCcw} from 'lucide-react'
@@ -46,13 +47,14 @@ export function BarPreview({prefs,devices}){
   },[centered,prefs.barIconSize,prefs.barGap,prefs.barLayout,prefs.dateFormat,prefs.timeFormat,prefs.showWeekday,prefs.showSeconds,devices.brightness,devices.volume,devices.muted,power?.value])
   const percentages={brightness:(devices.brightness??'–')+'%',volume:devices.muted?'静音':(devices.volume??'–')+'%',battery:power&&power.value+'%'}
   const layout=prefs.barLayout
-  return <div ref={preview} className="sample-bar">
+  useFreeBarPositions(preview, !prefs.barDragSnap, layout, centered, 11)
+  return <div ref={preview} className="sample-bar" data-free={!prefs.barDragSnap || undefined}>
     <GlassCard material="tinted" className="sample-surface rounded-[11px]" style={{opacity:prefs.barOpacity/100}}/>
-    {centered&&<span className="sample-clock bar-example"><time data-clock-preview>{[clock.date,clock.time].filter(Boolean).join(' ')}</time></span>}
+    {centered&&<span className="sample-clock bar-example" data-action="calendar"><time data-clock-preview>{[clock.date,clock.time].filter(Boolean).join(' ')}</time></span>}
     {sides.map(side=><span className="sample-group" data-side={side} key={side} style={{gap:prefs.barGap*.42}}>
       {layout[side].filter(id=>!layout.hidden.includes(id)&&!(centered&&id==='calendar')).map(id=>{
         const [label,Icon]=entries[id]
-        return <span key={id} title={label} className="bar-example">
+        return <span key={id} data-action={id} title={label} className="bar-example">
           {id==='calendar'?<time data-clock-preview>{[clock.date,clock.time].filter(Boolean).join(' ')}</time>:id==='active'?'Luma Dock':<Icon size={Math.round(prefs.barIconSize*.76)}/>}
           {prefs[id+'Percent']&&percentages[id]}
         </span>
@@ -168,6 +170,10 @@ export default function BarSettings({prefs,call,devices}){
           <Switch label={entries[id][0]} labelSide="left" name={id+'Percent'} size="sm" theme="light" color="#2676ed"
             checked={prefs[id+'Percent']} onChange={v=>call('pref',{[id+'Percent']:v})}/>
         </div>)}
+      </div>
+      <div className="toggle-row">
+        <Switch label="拖动图标时吸附" labelSide="left" name="barDragSnap" size="sm" theme="light"
+          color="#2676ed" checked={prefs.barDragSnap} onChange={on=>call('pref',{barDragSnap:on})}/>
       </div>
       <ClockSettings prefs={prefs} call={call}/>
     </div>

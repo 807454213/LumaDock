@@ -46,6 +46,9 @@ function validBar(value) {
   }
   const keys = [...value.left, ...value.right]
   return (
+    (value.positions === undefined || (value.positions && typeof value.positions === 'object' &&
+      !Array.isArray(value.positions) && Object.entries(value.positions).every(([key, x]) =>
+        barKeys.includes(key) && Number.isFinite(x) && x >= 0 && x <= 1))) &&
     keys.length === barKeys.length &&
     barKeys.every(key => keys.includes(key)) &&
     new Set(value.hidden).size === value.hidden.length &&

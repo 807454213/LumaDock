@@ -85,6 +85,8 @@
 .finder .bar-player button:disabled{opacity:.38;background:transparent}
 @media(max-width:960px){.bar-track span{max-width:9vw}}
 @media(max-width:760px){.bar-track span{display:none}}
+.finder[data-free] nav [data-action],.sample-bar[data-free] .sample-group [data-action]{position:relative;left:var(--bar-offset,0px)}
+.finder[data-free] nav>i{display:none}
 .finder [data-action]{touch-action:none}
 .finder[data-dragging],.finder[data-dragging] [data-action]{cursor:grabbing}
 .finder nav:has([data-moving]){z-index:3}
