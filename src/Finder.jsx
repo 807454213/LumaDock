@@ -232,7 +232,7 @@ export function QuickPanel({ devices: d, call, quickMode, quickOpen, hardware, h
   const calendar = quickMode === 'calendar'
   return (
     <main className={'quick' + (calendar ? ' calendar-panel' : '')}>
-      <GlassCard className="panel-glass rounded-[25px] bg-[#f2f7ff]/95" material="tinted" />
+      <GlassCard className={`panel-glass bg-[#f2f7ff]/95 ${quickMode === 'folders' ? 'rounded-[15px]' : 'rounded-[25px]'}`} material="tinted" />
       {quickMode === 'folders' ? <FolderPanel shortcut={activeFolderShortcut} paths={folderPaths} call={call}/> : calendar ? <CalendarPanel now={now} city={prefs.weatherCity} call={call}/> : <Connections key={quickMode} mode={quickMode} devices={d} call={call}
         onBack={onBack} onClose={() => call('dismiss')} />}
     </main>

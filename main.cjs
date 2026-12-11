@@ -191,7 +191,7 @@ const hardware = require('./hardware.cjs').create({
 })
 
 const panelHeights = {
-  folders: 160,
+  folders: 94,
   controls: 464,
   calendar: 484,
   wifi: 524,
@@ -219,7 +219,7 @@ function positionQuick() {
     quickMode === 'brightness'
       ? Math.min(560, Math.max(208, 102 + rows * 112))
       : panelHeights[quickMode]
-  if (quickMode === 'folders') desired = Math.min(440, 160 + Math.ceil(folderPaths.length / 2) * 48)
+  if (quickMode === 'folders' && folderPaths.length) desired = 85 + Math.min(6, Math.ceil(folderPaths.length / 2)) * 31
   if (quickMode === 'controls' && (devices.state.error || hotspot.state.error)) desired += 30
   const power = hardware.state.battery
   if (quickMode === 'battery' && power) {
@@ -227,7 +227,7 @@ function positionQuick() {
     if (!power.profile || power.saver) desired += 28
     if (power.error) desired += 44
   }
-  const panelWidth = { folders: 550, controls: 396 }[quickMode] || 372
+  const panelWidth = { folders: folderPaths.length > 1 ? 368 : 268, controls: 396 }[quickMode] || 372
   const width = Math.min(panelWidth, a.width)
   const height = Math.min(desired, monitor().workArea.height - 40)
   const x = a.x + Math.round(Math.max(0, Math.min(a.width - width, quickX - width / 2)))

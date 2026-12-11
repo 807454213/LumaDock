@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react'
-import { FolderOpen, FolderPlus, Minus, X } from 'lucide-react'
+import { Folder, FolderPlus, Minus, Plus, X } from 'lucide-react'
 
 export default function FolderPanel({ paths, shortcut, call }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [preview, setPreview] = useState(null)
+  const previewPath = paths.includes(preview) ? preview : paths[0]
   async function act(action, path) {
     if (busy) return
     setBusy(true)
@@ -32,24 +34,31 @@ export default function FolderPanel({ paths, shortcut, call }) {
     return () => window.removeEventListener('keydown', openByNumber)
   }, [paths, busy, call])
 
-  return <div className="panel-content folder-panel">
-    <div className="quick-heading"><FolderOpen size={18}/><h1>常用文件夹</h1>
+  return <section className="panel-content folder-panel" aria-label="常用文件夹">
+    <header className="folder-heading">
+      <h1>常用文件夹</h1>
       {shortcut && <kbd title="打开或收起面板">{shortcut}</kbd>}
-      <button aria-label="关闭" onClick={() => call('dismiss')}><X size={16}/></button>
-    </div>
-    {paths.length > 0 && <ul className="folder-list" style={{gridTemplateRows: `repeat(${Math.ceil(paths.length / 2)}, max-content)`}}>
+      {paths.length > 0 && <button className="folder-add" title="添加文件夹" aria-label="添加文件夹"
+        disabled={busy} onClick={() => act('add')}><Plus size={16}/></button>}
+      <button title="关闭" aria-label="关闭" onClick={() => call('dismiss')}><X size={15}/></button>
+    </header>
+    {paths.length ? <ul className="folder-list" style={{gridTemplateRows: `repeat(${Math.ceil(paths.length / 2)}, 30px)`}}>
       {paths.map((path, i) => {
         const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
-        return <li key={path}>
-          <button className="folder-open" title={path} disabled={busy} onClick={() => act('open',path)}>
-            {i < 9 ? <kbd title="按数字打开" aria-hidden="true">{i + 1}</kbd> : <FolderOpen size={16}/>}<span><strong>{name}</strong><small>{path}</small></span>
+        return <li key={path} onMouseEnter={() => setPreview(path)} onFocus={() => setPreview(path)}>
+          <button className="folder-open" title={path} aria-label={name + '，' + path} disabled={busy}
+            onClick={() => act('open',path)}>
+            {i < 9 ? <kbd aria-hidden="true">{i + 1}</kbd> : <Folder size={14}/>}
+            <strong>{name}</strong>
           </button>
           <button className="folder-remove" title="从列表移除" aria-label={'移除 ' + name} disabled={busy}
-            onClick={() => act('remove',path)}><Minus size={15}/></button>
+            onClick={() => act('remove',path)}><Minus size={13}/></button>
         </li>
       })}
-    </ul>}
-    <button className="folder-add" disabled={busy} onClick={() => act('add')}><FolderPlus size={17}/>添加文件夹</button>
-    {message && <div role="status" className="folder-message">{message}</div>}
-  </div>
+    </ul> : <button className="folder-empty folder-add" disabled={busy} onClick={() => act('add')}>
+      <FolderPlus size={16}/>添加文件夹
+    </button>}
+    {message ? <div role="status" className="folder-message" title={message}>{message}</div> :
+      previewPath && <div className="folder-path" title={previewPath}><Folder size={12}/><span>{previewPath}</span></div>}
+  </section>
 }

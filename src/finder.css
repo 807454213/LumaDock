@@ -49,21 +49,31 @@
 .mini-switches label{flex:1}
 .quick footer{margin-top:auto;padding:0 2px;gap:4px}
 .problem{color:#a0352c}
-.folder-panel{gap:9px}
-.folder-panel kbd{flex:none;border:1px solid #627b981f;background:#eaf1f9;color:#4a6788;padding:1px 5px;border-radius:5px;font:500 11px/16px system-ui}
-.folder-list{display:grid;grid-auto-flow:column;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:4px 8px;list-style:none;margin:0;padding:0;min-height:0;overflow:auto;scrollbar-width:thin}
-.folder-list li{display:flex;align-items:center;background:#ffffffba;border-radius:12px;min-width:0}
-.folder-open,.folder-add,.folder-remove{display:flex;align-items:center;border-radius:10px}
-.folder-open{flex:1;min-width:0;gap:10px;text-align:left;padding:7px 9px;color:#24405f}
-.folder-open svg,.folder-add svg{flex:none;color:#3678be}
-.folder-open span{display:grid;min-width:0}
-.folder-open strong,.folder-open small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.folder-open small{color:#526982;font-size:11px}
-.folder-remove{width:26px;height:26px;margin-right:6px;justify-content:center;color:#536d86}
-.folder-add{justify-content:center;gap:7px;padding:8px;background:#dfedfd;color:#20598f;font-weight:600}
-.folder-open:hover,.folder-add:hover{background:#d5e7fb}
-.folder-remove:hover{background:#f7dee0;color:#8a2834}
-.folder-message{font-size:12px;color:#645124}
+.folder-panel{padding:8px 10px;gap:4px}
+.folder-heading{display:flex;align-items:center;gap:5px;flex:none;min-height:26px}
+.quick .folder-heading h1{margin:0 auto 0 4px;font-size:14px;font-weight:650}
+.folder-heading kbd{color:#586c81;font:11px/1.3 "Segoe UI",sans-serif}
+.folder-heading button,.folder-remove{display:grid;place-items:center;width:24px;height:24px;border-radius:6px;color:#456078}
+.folder-heading button:hover,.folder-empty:hover{background:#dce9f6}
+.folder-list{display:grid;grid-auto-flow:column;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:1px 6px;
+  list-style:none;margin:0;padding:0;min-height:0;overflow:auto;scrollbar-width:thin}
+.folder-list:has(>li:only-child){grid-template-columns:1fr}
+.folder-list li{position:relative;min-width:0;border-radius:6px}
+.folder-list li:is(:hover,:focus-within){background:#dce9f6}
+.folder-open{display:flex;align-items:center;gap:6px;width:100%;height:100%;padding:0 5px;border-radius:6px;text-align:left}
+.folder-open kbd,.folder-open svg{flex:none;width:16px;color:#526981;text-align:center;font:500 11px/1.4 "Segoe UI",sans-serif}
+.folder-open strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.folder-remove{position:absolute;right:2px;top:3px;background:#dce9f6;opacity:0;pointer-events:none}
+.folder-list li:is(:hover,:focus-within) .folder-remove{opacity:1;pointer-events:auto}
+.folder-list li:is(:hover,:focus-within) .folder-open{padding-right:26px}
+.folder-remove:hover{background:#f4d9dc;color:#8a3040}
+@media(hover:none){.folder-list li .folder-remove{opacity:1;pointer-events:auto}.folder-list li .folder-open{padding-right:26px}}
+.folder-path,.folder-message{flex:none;border-top:1px solid #44668624;padding:5px 3px 0;color:#50647b;font-size:11px;line-height:15px}
+.folder-path{display:flex;align-items:center;gap:6px}
+.folder-path svg{flex:none}
+.folder-path span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left;unicode-bidi:plaintext}
+.folder-message{color:#84462c}
+.folder-empty{display:flex;align-items:center;justify-content:center;gap:7px;border-radius:6px;min-height:30px;color:#245c91;background:#e4eef8}
 .folder-panel button:focus-visible{outline:2px solid #4082df;outline-offset:-2px}
 
 .bar-player,.bar-track{display:flex;align-items:center;min-width:0}
