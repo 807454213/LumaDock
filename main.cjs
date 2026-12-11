@@ -107,6 +107,8 @@ const defaults = {
 }
 
 let prefs = { ...defaults }
+let folderPaths = []
+let folderPickerOpen = false
 let pins = require('./default-pins.cjs')
 let dock = null
 let topbar = null
@@ -170,6 +172,7 @@ const hardware = require('./hardware.cjs').create({
 })
 
 const panelHeights = {
+  folders: 160,
   controls: 464,
   calendar: 484,
   wifi: 524,
@@ -197,6 +200,7 @@ function positionQuick() {
     quickMode === 'brightness'
       ? Math.min(560, Math.max(208, 102 + rows * 112))
       : panelHeights[quickMode]
+  if (quickMode === 'folders') desired = Math.min(440, 160 + folderPaths.length * 48)
   if (quickMode === 'controls' && (devices.state.error || hotspot.state.error)) desired += 30
   const power = hardware.state.battery
   if (quickMode === 'battery' && power) {
@@ -231,7 +235,7 @@ function showQuick({ mode, x }, viaCenter = false, dockCalendar = false) {
   if (!quick || quick.isDestroyed()) {
     quick = create('quick')
     quick.on('blur', () => {
-      if (quickOpen && !smoke) closeQuick()
+      if (quickOpen && !smoke && !folderPickerOpen) closeQuick()
     })
     quick.on('close', event => {
       if (!closing) {
@@ -288,11 +292,13 @@ function syncAutoStart(requested) {
 
 function save() {
   try {
-    fs.writeFileSync(file + '.tmp', JSON.stringify({ prefs, pins }, null, 2))
+    fs.writeFileSync(file + '.tmp', JSON.stringify({ prefs, pins, folderPaths }, null, 2))
     fs.renameSync(file + '.tmp', file)
+    return true
   } catch (err) {
     log(err)
     dialog.showErrorBox('保存设置失败', err.message)
+    return false
   }
 }
 
@@ -380,6 +386,7 @@ function send() {
       hardware: win === quick ? hardware.state : undefined,
       quickOpen,
       quickMode,
+      folderPaths: win === quick && quickMode === 'folders' ? folderPaths : undefined,
       fromCenter,
       hotspot: win === quick && quickMode === 'controls' ? hotspot.state : undefined,
     })
@@ -859,10 +866,66 @@ function system(key) {
   if (key === 'calendar') return showQuick({ mode:'calendar', x:screen.getCursorScreenPoint().x - barBounds().x }, false, true)
 }
 
+function mergeFolders(existing, additions) {
+  const unique = new Map()
+  for (const value of [...existing, ...additions]) {
+    if (typeof value !== 'string' || !path.isAbsolute(value)) continue
+    const normalized = path.normalize(value)
+    const key = normalized.replace(/[\\/]+$/, '').toLowerCase()
+    if (!unique.has(key)) unique.set(key, normalized)
+  }
+  return [...unique.values()]
+}
+
+function storeFolders(next) {
+  const previous = folderPaths
+  folderPaths = next
+  if (!save()) {
+    folderPaths = previous
+    return { message:'文件夹列表保存失败。' }
+  }
+  positionQuick()
+  send()
+  return {}
+}
+
+async function folderAction(arg) {
+  if (arg?.action === 'add' && !folderPickerOpen) {
+    folderPickerOpen = true
+    try {
+      const result = await dialog.showOpenDialog(quick, {
+        title:'添加常用文件夹', properties:['openDirectory','multiSelections'],
+      })
+      if (result.canceled) return {}
+      const next = mergeFolders(folderPaths, result.filePaths)
+      if (next.length === folderPaths.length) return { message:'所选文件夹已在列表中。' }
+      return storeFolders(next)
+    } finally {
+      folderPickerOpen = false
+      if (quickOpen && quickMode === 'folders' && !closing) quick?.focus()
+    }
+  }
+  if (!folderPaths.includes(arg?.path)) return {}
+  if (arg.action === 'remove') return storeFolders(folderPaths.filter(p => p !== arg.path))
+  if (arg.action === 'open') {
+    try {
+      if (!(await fs.promises.stat(arg.path)).isDirectory()) throw Error()
+      if (await shell.openPath(arg.path)) throw Error()
+      if (quickOpen && quickMode === 'folders') closeQuick()
+    } catch {
+      return { message:'无法打开该文件夹，请检查路径、访问权限或网络连接。' }
+    }
+  }
+  return {}
+}
+
 ipcMain.handle('dock', async (event, cmd, arg) => {
   if (closing || ![...winset].some(w => w.webContents === event.sender)) return
   const item = items.find(p => p.path === arg)
   switch (cmd) {
+    case 'folder-shortcut':
+      if (quickOpen && quickMode === 'folders' && event.sender === quick?.webContents) return folderAction(arg)
+      break
     case 'weather-search':
     case 'weather-day':
     case 'weather-week':
@@ -1097,7 +1160,12 @@ async function start() {
         pins = saved.pins
       }
       prefs = { ...defaults, ...saved.prefs }
-      if (!validBar(prefs.barLayout)) prefs.barLayout = barLayout
+      if (Array.isArray(saved.folderPaths)) folderPaths = mergeFolders([], saved.folderPaths)
+      if (!validBar(prefs.barLayout)) {
+        const layout = prefs.barLayout
+        const migrated = Array.isArray(layout?.left) && { ...layout, left:[...layout.left, 'folders'] }
+        prefs.barLayout = validBar(migrated) ? migrated : barLayout
+      }
       for (const key in barStyle) {
         if (!validStyle(key, prefs[key])) prefs[key] = barStyle[key]
       }

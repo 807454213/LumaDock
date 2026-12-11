@@ -1,3 +1,5 @@
+import FolderPanel from './FolderPanel'
+import { FolderOpen } from 'lucide-react'
 import { playIconClick } from './icon-click'
 import CalendarPanel from './CalendarPanel'
 import React, { useRef } from 'react'
@@ -106,6 +108,7 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
     ),
     menu: button('menu', 'Luma 菜单', Orbit, () => call('system', 'menu')),
     desktop: button('desktop', '显示桌面', Monitor, () => call('system', 'desktop'), <span>显示桌面</span>),
+    folders: button('folders', '常用文件夹', FolderOpen, e => open(e, 'folders'), null, selected('folders')),
     settings: button('settings', 'Luma 外观与行为', null, () => call('system', 'settings'), '偏好设置'),
     brightness: button(
       'brightness',
@@ -209,7 +212,7 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
   )
 }
 
-export function QuickPanel({ devices: d, call, quickMode, quickOpen, hardware, hotspot, fromCenter, prefs }) {
+export function QuickPanel({ devices: d, call, quickMode, quickOpen, hardware, hotspot, fromCenter, prefs, folderPaths = [] }) {
   const { now, power } = useStatus()
   const onBack = fromCenter ? () => call('center-page', 'controls') : undefined
   if (!quickOpen) return null
@@ -223,7 +226,7 @@ export function QuickPanel({ devices: d, call, quickMode, quickOpen, hardware, h
   return (
     <main className={'quick' + (calendar ? ' calendar-panel' : '')}>
       <GlassCard className="panel-glass rounded-[25px] bg-[#f2f7ff]/95" material="tinted" />
-      {calendar ? <CalendarPanel now={now} city={prefs.weatherCity} call={call}/> : <Connections key={quickMode} mode={quickMode} devices={d} call={call}
+      {quickMode === 'folders' ? <FolderPanel paths={folderPaths} call={call}/> : calendar ? <CalendarPanel now={now} city={prefs.weatherCity} call={call}/> : <Connections key={quickMode} mode={quickMode} devices={d} call={call}
         onBack={onBack} onClose={() => call('dismiss')} />}
     </main>
   )
