@@ -865,10 +865,12 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
   switch (cmd) {
     case 'weather-search':
     case 'weather-day':
+    case 'weather-week':
     case 'weather-city':
     case 'weather-source': {
       if (event.sender !== quick?.webContents || !quickOpen || quickMode !== 'calendar') return
       if (cmd === 'weather-search') return weather.search(arg)
+      if (cmd === 'weather-week') return weather.week(prefs.weatherCity)
       if (cmd === 'weather-day') return weather.day(prefs.weatherCity, arg)
       if (cmd === 'weather-source') return shell.openExternal('https://open-meteo.com/')
       if (!weatherService.validCity(arg)) return false

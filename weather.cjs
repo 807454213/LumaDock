@@ -34,6 +34,36 @@ function create(request = fetch) {
       lat:r.latitude, lon:r.longitude, zone:r.timezone || 'UTC',
     })).filter(validCity)
   }
+  async function dailyData(city, archiveDate) {
+    const fields = ['weather_code','temperature_2m_min','temperature_2m_max','precipitation_sum']
+    if (!archiveDate) fields.push('precipitation_probability_max')
+    const interval = archiveDate ? { start_date:archiveDate, end_date:archiveDate } : { past_days:7, forecast_days:16 }
+    const data = await get(archiveDate ? ARCHIVE : FORECAST, {
+      latitude:city.lat, longitude:city.lon, timezone:city.zone || 'UTC', daily:fields.join(','), ...interval,
+    }, archiveDate ? 86400000 : 900000)
+    return data.daily
+  }
+
+  function reading(daily, date) {
+    const i = daily?.time?.indexOf(date) ?? -1
+    if (i < 0 || ![daily.temperature_2m_min?.[i],daily.temperature_2m_max?.[i]].every(Number.isFinite)) return null
+    return {
+      code:daily.weather_code?.[i], min:daily.temperature_2m_min[i], max:daily.temperature_2m_max[i],
+      rain:daily.precipitation_sum?.[i], probability:daily.precipitation_probability_max?.[i],
+    }
+  }
+
+  async function week(city, now = new Date()) {
+    if (!validCity(city)) throw Error('请选择天气城市')
+    const start = Date.parse(dateInZone(now, city.zone))
+    const daily = await dailyData(city)
+    return Array.from({length:7}, (_, index) => {
+      const date = new Date(start + index * 86400000).toISOString().slice(0,10)
+      return { date, weather:reading(daily, date) }
+    })
+  }
+
+
   async function day(city, date, now = new Date()) {
     if (!validCity(city) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error('日期或城市无效')
     const ts = Date.parse(date)
@@ -42,19 +72,10 @@ function create(request = fetch) {
     if (offset > 15) return { message:'预报覆盖当地今天起的 16 天。' }
     if (date < '1940-01-01') return { message:'历史天气资料从 1940 年开始。' }
     const archive = offset < -7
-    const fields = ['weather_code','temperature_2m_min','temperature_2m_max','precipitation_sum']
-    if (!archive) fields.push('precipitation_probability_max')
-    const interval = archive ? {start_date:date,end_date:date} : {past_days:7,forecast_days:16}
-    const data = await get(archive ? ARCHIVE : FORECAST, {
-      latitude:city.lat, longitude:city.lon, timezone:city.zone || 'UTC', daily:fields.join(','), ...interval,
-    }, archive ? 86400000 : 900000)
-    const daily = data.daily
-    const i = daily?.time?.indexOf(date) ?? -1
-    if (i < 0 || ![daily.temperature_2m_min?.[i],daily.temperature_2m_max?.[i]].every(Number.isFinite)) return {message:'所选日期暂无天气资料。'}
-    return { kind:archive ? '历史天气' : offset < 0 ? '近期天气' : '天气预报',
-      code:daily.weather_code?.[i], min:daily.temperature_2m_min[i],max:daily.temperature_2m_max[i],
-      rain:daily.precipitation_sum?.[i], probability:daily.precipitation_probability_max?.[i] }
+    const weather = reading(await dailyData(city, archive ? date : null), date)
+    if (!weather) return {message:'所选日期暂无天气资料。'}
+    return { kind:archive ? '历史天气' : offset < 0 ? '近期天气' : '天气预报', ...weather }
   }
-  return { search, day }
+  return { search, day, week }
 }
 module.exports = { create, validCity }
