@@ -8,17 +8,57 @@ function compare(a, b) {
   return a.split('.').map((n, i) => Number(n) - other[i]).find(Boolean) || 0
 }
 
-async function latest(request = fetch) {
-  const response = await request(endpoint, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'LumaDock/' + version },
-    signal: AbortSignal.timeout(12000),
-    redirect: 'error',
+const stableTag = /^v\d{1,8}\.\d{1,8}\.\d{1,8}$/
+
+async function latestFromPage(request) {
+  const response = await request(releases + '/latest', {
+    method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(10000),
   })
+  const location = response.headers?.get('location')
+  if (response.status < 300 || response.status >= 400 || !location) throw Error('Missing release redirect')
+  const page = new URL(location, releases).href
+  const tag = page.split('/').pop()
+  if (!stableTag.test(tag) || page !== releases + '/tag/' + tag) throw Error('Invalid release redirect')
+
+  const info = { version: tag.slice(1), page, download: null }
+  const name = 'LumaDock-' + info.version + '-win-x64.zip'
+  const download = releases + '/download/' + tag + '/' + name
+  try {
+    const signal = AbortSignal.timeout(12000)
+    const [asset, checksum] = await Promise.all([
+      request(download, { method: 'HEAD', signal }),
+      request(download + '.sha256', { signal }),
+    ])
+    const size = Number(asset.headers.get('content-length'))
+    if (!asset.ok || !checksum.ok || !Number.isSafeInteger(size) || size < 1 || size > 512 * 1024 * 1024) return info
+    const parts = (await checksum.text()).trim().split(/\s+/)
+    if (parts.length !== 2 || parts[1] !== name || !/^[a-f0-9]{64}$/i.test(parts[0])) return info
+    return { ...info, download, size, digest: 'sha256:' + parts[0].toLowerCase() }
+  } catch {
+    // The tag still identifies the release if its attachments are unavailable.
+    return info
+  }
+}
+
+async function latest(request = fetch) {
+  let response
+  try {
+    response = await request(endpoint, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'LumaDock/' + version },
+      signal: AbortSignal.timeout(10000), redirect: 'error',
+    })
+  } catch {
+    return latestFromPage(request)
+  }
+  if (response.status === 403 || response.status === 429 || response.status >= 500) {
+    return latestFromPage(request)
+  }
+
   if (!response.ok) throw Error('GitHub HTTP ' + response.status)
   const release = await response.json()
   const tag = release?.tag_name
   if (release?.draft !== false || release.prerelease !== false ||
-      typeof tag !== 'string' || !/^v\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(tag)) {
+      typeof tag !== 'string' || !stableTag.test(tag)) {
     throw Error('Invalid stable release')
   }
   const latestVersion = tag.slice(1)

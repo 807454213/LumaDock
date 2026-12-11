@@ -94,3 +94,38 @@ test('first check, retry, regular checks and opting out follow the configured in
   await advance(6 * 3600000)
   assert.equal(calls, 3)
 })
+
+test('rate limits and API outages use the official release tag and matching ZIP checksum', async () => {
+  const tag = 'v1.2.3'
+  const name = 'LumaDock-1.2.3-win-x64.zip'
+  const page = releases + '/tag/' + tag
+  const asset = releases + '/download/' + tag + '/' + name
+  const hash = 'A2'.repeat(32)
+  async function check(status, options = {}) {
+    return latest(async (url, init) => {
+      if (url.startsWith('https://api.github.com/')) {
+        if (!status) throw Error('timeout')
+        return new Response(null, { status })
+      }
+      if (url === releases + '/latest') {
+        assert.equal(init.redirect, 'manual')
+        return new Response(null, { status:302, headers:{location:options.page ?? page} })
+      }
+      if (url === asset) {
+        assert.equal(init.method, 'HEAD')
+        return new Response(null, { headers:{'content-length':options.size ?? '1024'} })
+      }
+      assert.equal(url, asset + '.sha256')
+      return new Response(options.checksum ?? (hash + '  ' + name + '\n'))
+    })
+  }
+  for (const status of [403, 429, 503, 0]) {
+    assert.deepEqual(await check(status), { version: '1.2.3', page, download:asset, size:1024, digest:'sha256:' + hash.toLowerCase() })
+  }
+  for (const other of ['https://example.org/tag/v1.2.3', page + '-rc1', page + '?external=1']) {
+    await assert.rejects(check(403, {page:other}), /Invalid release redirect/)
+  }
+  for (const options of [{checksum:hash + '  other.zip'}, {checksum:'invalid'}, {size:'0'}]) {
+    assert.deepEqual(await check(403, options), {version:'1.2.3', page, download:null})
+  }
+})
