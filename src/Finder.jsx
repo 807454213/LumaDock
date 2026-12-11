@@ -1,4 +1,5 @@
 import useBarDrag from './useBarDrag'
+import MediaPlayer from './MediaPlayer'
 import FolderPanel from './FolderPanel'
 import { FolderOpen } from 'lucide-react'
 import { playIconClick } from './icon-click'
@@ -48,7 +49,7 @@ function useDirect(devices, call) {
   }
 }
 
-export default function Finder({ active, devices: d, call, prefs, quickOpen, quickMode }) {
+export default function Finder({ active, media, devices: d, call, prefs, quickOpen, quickMode }) {
   const { now, power } = useStatus(prefs.showSeconds && !prefs.barLayout.hidden.includes('calendar'))
   const set = useDirect(d, call)
   const clock = formatClock(now, prefs)
@@ -107,6 +108,7 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
   }
 
   const entries = {
+    media: <MediaPlayer media={media} size={prefs.barIconSize} moving={preview?.id === 'media'} call={call} />,
     active: (
       <strong key="active" data-action="active" title="拖动调整位置" data-moving={preview?.id === "active" || undefined}>
         {active === '桌面' ? '访达' : active || 'Luma Dock'}

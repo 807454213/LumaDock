@@ -66,6 +66,15 @@
 .folder-message{font-size:12px;color:#645124}
 .folder-panel button:focus-visible{outline:2px solid #4082df;outline-offset:-2px}
 
+.bar-player,.bar-track{display:flex;align-items:center;min-width:0}
+.bar-player{gap:1px;padding-inline:calc(var(--bar-gap)/2)}
+.bar-track{gap:5px;padding-right:3px}
+.bar-track svg{flex:none}
+.bar-track span{max-width:min(16vw,190px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.finder .bar-player button{padding-inline:4px}
+.finder .bar-player button:disabled{opacity:.38;background:transparent}
+@media(max-width:960px){.bar-track span{max-width:9vw}}
+@media(max-width:760px){.bar-track span{display:none}}
 .finder [data-action]{touch-action:none}
 .finder[data-dragging],.finder[data-dragging] [data-action]{cursor:grabbing}
 .finder nav:has([data-moving]){z-index:3}

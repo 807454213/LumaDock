@@ -146,6 +146,11 @@ let quickMode = 'controls'
 let calendarFromDock = false
 let quickX = 0
 let fromCenter = false
+const media = require('./media.cjs').create({ notify: send, readonly: smoke })
+function syncMedia() {
+  media.enable(!closing && prefs.top && !topTucked && !prefs.barLayout.hidden.includes('media'))
+}
+
 const hotspot = require('./hotspot.cjs').create({
   readonly: smoke,
   notify: refreshControls,
@@ -401,6 +406,7 @@ function send() {
       hardware: win === quick ? hardware.state : undefined,
       quickOpen,
       quickMode,
+      media: win === topbar ? media.state : undefined,
       activeFolderShortcut,
       folderPaths: win === quick && quickMode === 'folders' ? folderPaths : undefined,
       fromCenter,
@@ -675,6 +681,7 @@ function change(obj) {
       prefs[k] = v
     }
   }
+  if ('barLayout' in obj || 'top' in obj) syncMedia()
   if (Object.hasOwn(obj, 'folderShortcut')) registerFolderShortcut()
   if (typeof obj.autoUpdates === 'boolean') updates.configure()
   if (typeof obj.autoStart === 'boolean') syncAutoStart(obj.autoStart)
@@ -942,6 +949,9 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
   if (closing || ![...winset].some(w => w.webContents === event.sender)) return
   const item = items.find(p => p.path === arg)
   switch (cmd) {
+    case 'media':
+      if (event.sender === topbar?.webContents) return media.control(arg?.action, arg?.source)
+      return false
     case 'folder-shortcut':
       if (quickOpen && quickMode === 'folders' && event.sender === quick?.webContents) return folderAction(arg)
       break
@@ -1142,6 +1152,7 @@ function passthrough() {
     !quickOpen && !menuOpen && !smoke && (full || (overlap && (!revealAt || Date.now() < revealAt)))
   if (tuck !== topTucked) {
     topTucked = tuck
+    syncMedia()
     if (tuck) topbar.hide()
     else if (prefs.top) topbar.showInactive()
   }
@@ -1182,8 +1193,15 @@ async function start() {
       if (Array.isArray(saved.folderPaths)) folderPaths = mergeFolders([], saved.folderPaths)
       if (!validBar(prefs.barLayout)) {
         const layout = prefs.barLayout
-        const migrated = Array.isArray(layout?.left) && { ...layout, left:[...layout.left, 'folders'] }
-        prefs.barLayout = validBar(migrated) ? migrated : barLayout
+        if (Array.isArray(layout?.left) && Array.isArray(layout.right) && Array.isArray(layout.hidden)) {
+          const keys = [...layout.left, ...layout.right]
+          if (!keys.includes('folders')) layout.left.push('folders')
+          if (!keys.includes('media')) {
+            layout.right.push('media')
+            layout.hidden.push('media')
+          }
+        }
+        prefs.barLayout = validBar(layout) ? layout : barLayout
       }
       for (const key in barStyle) {
         if (!validStyle(key, prefs[key])) prefs[key] = barStyle[key]
@@ -1212,6 +1230,7 @@ async function start() {
   dock.showInactive()
   devices.start()
   hardware.start()
+  syncMedia()
 
   tray = new Tray(
     nativeImage.createFromPath(path.join(__dirname, 'luma.png')).resize({ width: 24, height: 24 }),
@@ -1260,6 +1279,7 @@ app.on('before-quit', () => {
   installing?.abort()
   updates.stop()
   reservation.stop()
+  media.enable(false)
   hardware.stop()
   hotspot.stop()
   connections.stop()

@@ -65,6 +65,8 @@ const files = [
   'connections.cjs',
   'hardware.cjs',
   'hotspot.cjs',
+  'media.cjs',
+  'native/Media.exe',
   'native/Hotspot.exe',
   'native/BarSpace.exe',
   'native/WindowHost.exe',

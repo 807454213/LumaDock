@@ -3,6 +3,7 @@
     "显示",
     "ms-settings:display"
   ],
+  "media": ["声音", "ms-settings:sound"],
   "volume": [
     "声音",
     "ms-settings:sound"

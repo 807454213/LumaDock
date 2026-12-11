@@ -13,7 +13,8 @@
     "wifi",
     "battery",
     "controls",
-    "calendar"
+    "calendar",
+    "media"
   ],
-  "hidden": []
+  "hidden": ["media"]
 }
