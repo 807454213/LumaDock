@@ -84,6 +84,15 @@
 .finder .bar-player button{padding-inline:4px}
 .finder .bar-track[aria-expanded=true]{background:#ffffff36}
 .media-details{gap:12px}
+.media-song{display:flex;align-items:center;gap:13px}
+.media-song>div{min-width:0}
+.media-cover{display:grid;place-items:center;flex:none;width:72px;height:72px;border-radius:11px;overflow:hidden;background:#dfebf5;color:#64829e}
+.media-cover img{width:100%;height:100%;object-fit:contain}
+.media-progress input{display:block;width:100%;height:20px;margin:0;accent-color:#275b91;cursor:pointer;touch-action:none}
+.media-progress input:disabled{cursor:default}
+.media-progress input:focus-visible{outline:2px solid #4082df;outline-offset:2px;border-radius:4px}
+.media-times{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.media-times,.media-no-progress{font-size:12px;color:#526982}
 .media-song h2{font-size:19px;font-weight:650;line-height:1.25;overflow-wrap:anywhere}
 .media-song p{margin-top:3px;color:#4e6580;overflow-wrap:anywhere}
 .media-details dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 14px;line-height:18px}

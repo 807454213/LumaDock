@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Cover, Progress } from './MediaTimeline'
 import { Music2, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react'
 
 function titleOf(media) {
@@ -46,18 +47,21 @@ const statuses = { Playing:'正在播放', Paused:'已暂停', Stopped:'已停�
 export function MediaDetails({ media = {}, call }) {
   const [failed, setFailed] = useFailure(media)
   const source = media.source?.split(/[\\/]/).pop()?.replace(/\.exe$/i, '')
-  const seconds = Math.floor(media.duration || 0)
+  const trackKey = JSON.stringify([media.source, media.title, media.artist, media.album])
   return <section className="panel-content media-details" aria-label="播放详情">
     <header className="quick-heading"><Music2 size={17}/><h1>播放详情</h1>
       <button type="button" aria-label="关闭" onClick={() => call('dismiss')}><X size={16}/></button>
     </header>
-    <div className="media-song"><h2>{titleOf(media)}</h2>{media.artist && <p>{media.artist}</p>}</div>
+    <div className="media-song">
+      {media.source && <Cover key={trackKey} media={media} call={call}/>}
+      <div><h2>{titleOf(media)}</h2>{media.artist && <p>{media.artist}</p>}</div>
+    </div>
     {media.source && <>
       <dl>
         {media.album && <><dt>专辑</dt><dd>{media.album}</dd></>}
         <dt>来源</dt><dd title={media.source}>{source}</dd>
-        {seconds > 0 && <><dt>时长</dt><dd>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2,'0')}</dd></>}
       </dl>
+      <Progress key={trackKey} media={media} call={call}/>
       <div className="media-actions">
         <span role="status">{failed ? '操作未完成' : statuses[media.status]}</span>
         <Transport media={media} size={17} call={call} onResult={setFailed}/>

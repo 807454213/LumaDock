@@ -38,25 +38,48 @@ function create({ notify, readonly = false, factory = channel }) {
     timer.unref()
   }
 
-  async function control(action, source) {
+  function trackCommand(action, track) {
+    if (!track?.source || state.source !== track.source) return null
+    const command = { action, source: track.source }
+    for (const field of ['title', 'artist', 'album']) {
+      command[field] = state[field] || ''
+      if (command[field] !== (track[field] || '')) return null
+    }
+    return command
+  }
+
+  async function cover(track) {
+    const command = trackCommand('cover', track)
+    if (!helper || !command) return null
+    const result = await helper.ask(JSON.stringify(command), 12000)
+    return result?.cover || null
+  }
+
+  async function control(action, source, track) {
     const current = helper
-    if (readonly || !current || writing || !['previous', 'play', 'pause', 'next'].includes(action) ||
+    if (readonly || !current || writing || !['previous', 'play', 'pause', 'next', 'seek'].includes(action) ||
         !source || state.source !== source || !state[action]) return false
+    let command = { action, source }
+    if (action === 'seek') {
+      command = trackCommand(action, track)
+      if (!command || !Number.isFinite(track.seconds) || track.seconds < state.seekMin || track.seconds > state.seekMax) return false
+      command.seconds = String(track.seconds)
+    }
     writing = true
     notify()
     try {
-      const result = await current.ask(JSON.stringify({ action, source }), 8000)
+      const result = await current.ask(JSON.stringify(command), 8000)
       return result?.ok === true
     } finally {
       if (helper === current) {
         writing = false
         notify()
-        refresh()
+        await refresh()
       }
     }
   }
 
-  return { enable, control, get state() { return { ...state, busy: writing } } }
+  return { enable, control, cover, get state() { return { ...state, busy: writing } } }
 }
 
 module.exports = { create }

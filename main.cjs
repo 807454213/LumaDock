@@ -228,7 +228,7 @@ function positionQuick() {
       : panelHeights[quickMode]
   if (quickMode === 'media' && media.state.source) {
     const { album, duration } = media.state
-    desired = 232 + (album ? 23 : 0) + (duration >= 1 ? 23 : 0)
+    desired = 263 + (album ? 23 : 0) + (duration > 0 ? 45 : 0)
   }
   if (quickMode === 'folders' && folderPaths.length) desired = 85 + Math.min(6, Math.ceil(folderPaths.length / 2)) * 31
   if (quickMode === 'controls' && (devices.state.error || hotspot.state.error)) desired += 30
@@ -960,9 +960,13 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
   if (closing || ![...winset].some(w => w.webContents === event.sender)) return
   const item = items.find(p => p.path === arg)
   switch (cmd) {
+    case 'media-cover':
+      if (quickOpen && quickMode === 'media' && event.sender === quick?.webContents) return media.cover(arg)
+      return null
     case 'media':
+      if (arg?.action === 'seek' && !(quickOpen && quickMode === 'media' && event.sender === quick?.webContents)) return false
       if (event.sender === topbar?.webContents || (quickOpen && quickMode === 'media' && event.sender === quick?.webContents)) {
-        return media.control(arg?.action, arg?.source)
+        return media.control(arg?.action, arg?.source, arg)
       }
       return false
     case 'folder-shortcut':
