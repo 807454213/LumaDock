@@ -6,9 +6,9 @@
 
 ## 下载和使用
 
-**[下载 v0.11.1 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.11.1/LumaDock-0.11.1-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.11.1/LumaDock-0.11.1-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.13.3 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.13.3/LumaDock-0.13.3-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.13.3/LumaDock-0.13.3-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
 
-v0.11.1 新增可选日期的日历和天气详情。点击顶部栏时间或 Dock 日历图标可浏览日期、星期和农历。选择城市后，点「未来 7 天」可查看从当地今天起的逐日天气、气温和降水信息。
+v0.13.3 可从顶部栏的简易播放器打开播放详情。在「设置 → 顶部栏」启用播放器，点击音符或曲名即可查看曲目、艺人和来源，并控制播放。此版也包含常用文件夹双列菜单、全局快捷键和可关闭吸附的顶部栏图标拖动。
 
 **从 v0.10.3 及以上版本升级**，打开「设置 → 位置与行为 → 检查更新」，点击「下载并更新」。软件会校验发行包、自动解压并重启。
 
