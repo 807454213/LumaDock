@@ -6,9 +6,9 @@
 
 ## 下载和使用
 
-**[下载 v0.13.3 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.13.3/LumaDock-0.13.3-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.13.3/LumaDock-0.13.3-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.13.5 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.13.5/LumaDock-0.13.5-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.13.5/LumaDock-0.13.5-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
 
-v0.13.3 可从顶部栏的简易播放器打开播放详情。在「设置 → 顶部栏」启用播放器，点击音符或曲名即可查看曲目、艺人和来源，并控制播放。此版也包含常用文件夹双列菜单、全局快捷键和可关闭吸附的顶部栏图标拖动。
+v0.13.5 为简易播放器加入点击回弹。点击顶部栏曲名打开详情，可查看应用提供的专辑封面和播放进度；支持跳转的曲目可拖动进度条，松手后跳到所选时间。
 
 **从 v0.10.3 及以上版本升级**，打开「设置 → 位置与行为 → 检查更新」，点击「下载并更新」。软件会校验发行包、自动解压并重启。
 

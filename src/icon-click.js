@@ -14,7 +14,7 @@ function replay(element, keyframes, duration) {
 export function playIconClick(button, enabled) {
   if (!enabled || motionPreference.matches) return
   const ring = button.querySelector('.click-ring')
-  const icon = button.querySelector('.art, svg, time') ?? button
+  const icon = button.querySelector('.art, [data-click-glyph], svg, time') ?? button
   replay(icon, [
     { scale: ring ? '.89' : '.86' },
     { scale: ring ? '1.065' : '1.08', offset: .42 },

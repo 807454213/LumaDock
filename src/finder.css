@@ -101,6 +101,7 @@
 .media-actions{display:flex;align-items:center;gap:5px;margin-top:auto;padding-top:8px;border-top:1px solid #54739129}
 .media-actions span{margin-right:auto}
 .media-actions button{display:grid;place-items:center;width:34px;height:30px;border-radius:9px;background:#dce9f5}
+.finder .bar-player button [data-click-glyph],.media-actions [data-click-glyph]{display:inline-flex;align-items:center;justify-content:center}
 .media-actions button:nth-of-type(2){background:#275b91;color:white}
 .media-actions button:hover:enabled{filter:brightness(.94)}
 .media-actions button:disabled{opacity:.42}

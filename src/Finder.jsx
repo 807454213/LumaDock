@@ -109,7 +109,7 @@ export default function Finder({ active, media, devices: d, call, prefs, quickOp
   }
 
   const entries = {
-    media: <MediaPlayer media={media} size={prefs.barIconSize} moving={preview?.id === 'media'} expanded={quickOpen && quickMode === 'media'} onOpen={e => open(e, 'media')} call={call} />,
+    media: <MediaPlayer clickMotion={prefs.clickMotion} media={media} size={prefs.barIconSize} moving={preview?.id === 'media'} expanded={quickOpen && quickMode === 'media'} onOpen={e => open(e, 'media')} call={call} />,
     active: (
       <strong key="active" data-action="active" title="拖动调整位置" data-moving={preview?.id === "active" || undefined}>
         {active === '桌面' ? '访达' : active || 'Luma Dock'}
@@ -236,7 +236,7 @@ export function QuickPanel({ devices: d, call, quickMode, quickOpen, media, hard
   return (
     <main className={'quick' + (calendar ? ' calendar-panel' : '')}>
       <GlassCard className={`panel-glass bg-[#f2f7ff]/95 ${quickMode === 'folders' ? 'rounded-[15px]' : 'rounded-[25px]'}`} material="tinted" />
-      {quickMode === 'media' ? <MediaDetails media={media} call={call}/> : quickMode === 'folders' ? <FolderPanel shortcut={activeFolderShortcut} paths={folderPaths} call={call}/> : calendar ? <CalendarPanel now={now} city={prefs.weatherCity} call={call}/> : <Connections key={quickMode} mode={quickMode} devices={d} call={call}
+      {quickMode === 'media' ? <MediaDetails clickMotion={prefs.clickMotion} media={media} call={call}/> : quickMode === 'folders' ? <FolderPanel shortcut={activeFolderShortcut} paths={folderPaths} call={call}/> : calendar ? <CalendarPanel now={now} city={prefs.weatherCity} call={call}/> : <Connections key={quickMode} mode={quickMode} devices={d} call={call}
         onBack={onBack} onClose={() => call('dismiss')} />}
     </main>
   )
