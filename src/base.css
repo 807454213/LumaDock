@@ -18,7 +18,10 @@ button{cursor:pointer}
 .shelf:not(.bottom) .slot{height:var(--step);width:var(--thick)}
 .glyph,.art,.art img{width:var(--size);height:var(--size);flex:none;object-fit:contain;pointer-events:none}
 .glyph{transition:transform .21s cubic-bezier(.21,.78,.23,1);filter:drop-shadow(0 2px 2px #04102038)}
-.slot:hover{z-index:2}.slot:active .art{scale:.9}
+.slot:hover{z-index:2}
+.glyph{position:relative}
+.click-ring{position:absolute;inset:1%;border:1.5px solid #e8f8ff;border-radius:27%;box-shadow:0 0 4px #55b9ff94,inset 0 0 3px #55b9ff80;opacity:0;pointer-events:none;z-index:1}
+@media(prefers-reduced-motion:no-preference){.shelf[data-click-motion=true] .slot:active .art{scale:.92}}
 .marker{position:absolute;width:5px;height:5px;border-radius:10px;background:var(--dot);box-shadow:0 0 3px #12345655}
 .bottom .marker{bottom:4px}.left .marker{left:4px}.right .marker{right:4px}
 .split:before{content:"";position:absolute;background:var(--dot);opacity:.29;left:0;width:1px;height:56%}

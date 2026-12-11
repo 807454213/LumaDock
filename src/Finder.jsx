@@ -1,3 +1,4 @@
+import { playIconClick } from './icon-click'
 import React, { useState, useRef } from 'react'
 import {
   BatteryFull,
@@ -83,7 +84,10 @@ export default function Finder({ active, devices: d, call, prefs, quickOpen, qui
         data-action={action}
         aria-label={tooltip}
         title={tooltip + ' · 右键打开' + settingsLinks[action][0] + '设置'}
-        onClick={fn}
+        onClick={event => {
+          fn(event)
+          playIconClick(event.currentTarget, prefs.clickMotion)
+        }}
         onContextMenu={e => {
           e.preventDefault()
           call('settings-link', action)

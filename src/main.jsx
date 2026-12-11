@@ -1,3 +1,4 @@
+import { playIconClick } from './icon-click'
 import React, { useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Settings2, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -124,6 +125,7 @@ function Dock({ items, prefs: p, hidden, geo: g }) {
 
   return (
     <main
+      data-click-motion={p.clickMotion}
       className={'shelf ' + p.position + ' ' + p.theme + (hidden ? ' hidden-dock' : '')}
       style={{
         '--size': g.size + 'px',
@@ -173,7 +175,10 @@ function Dock({ items, prefs: p, hidden, geo: g }) {
               aria-label={it.name}
               className={'slot ' + (it.pinned ? 'fixed-item ' : '') + (i === items.length ? 'split' : '')}
               onMouseEnter={() => enter(i)}
-              onClick={() => click(it)}
+              onClick={event => {
+                playIconClick(event.currentTarget, p.clickMotion)
+                click(it)
+              }}
               onContextMenu={e => {
                 e.preventDefault()
                 e.stopPropagation()
@@ -201,6 +206,7 @@ function Dock({ items, prefs: p, hidden, geo: g }) {
               }}
             >
               <div className="glyph" style={{ transform: `translate(${x}px,${y}px) scale(${scale})` }}>
+                <span className="click-ring" aria-hidden="true" />
                 <div className={jump === key ? 'art jumping' : 'art'}>
                   <DockIcon item={it} pack={p.dockPack}>
                     {it.key === 'calendar' ? (

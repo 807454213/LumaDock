@@ -41,6 +41,7 @@ const toggles = [
   ['preview', '悬停显示窗口预览'],
   ['calendar', '在 Dock 显示日历'],
   ['motion', '悬停时放大图标'],
+  ['clickMotion', '点击图标时回弹'],
   ['bounce', '启动应用时跳动'],
   ['minimize', '从 Dock 最小化时收拢窗口'],
 ]

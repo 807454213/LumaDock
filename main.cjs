@@ -89,6 +89,7 @@ const defaults = {
   hide: false,
   top: true,
   bounce: true,
+  clickMotion: true,
   preview: true,
   volumeFeedback: true,
   autoUpdates: true,
@@ -647,6 +648,7 @@ function change(obj) {
     key === 'devicePack' ||
     key === 'dockPack' ||
     key === 'autoUpdates' ||
+    key === 'clickMotion' ||
     key === 'volumeFeedback' ||
     key === 'autoStart'
 
