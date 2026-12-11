@@ -19,6 +19,7 @@ function Transport({ media, size, call, clickMotion, onResult }) {
   }
   return buttons.map(([action, label, Icon]) =>
     <button key={action === 'pause' ? 'play' : action} type="button" aria-label={label} title={label}
+      data-primary={action === 'play' || action === 'pause' || undefined}
       disabled={media.busy || !media[action]} onClick={event => {
         playIconClick(event.currentTarget, clickMotion)
         control(action)
