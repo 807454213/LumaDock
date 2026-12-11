@@ -6,9 +6,11 @@
 
 ## 下载和使用
 
-**[下载 v0.10.3 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.10.3/LumaDock-0.10.3-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.10.3/LumaDock-0.10.3-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.10.4 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.10.4/LumaDock-0.10.4-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.10.4/LumaDock-0.10.4-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
 
-v0.10.3 支持在软件内下载更新。以后发现新版本时，点击「下载并更新」，Luma Dock 会校验安装包、自动解压并重启。若新版启动失败，更新助手会尝试恢复旧版。
+v0.10.4 新增图标点击动效。底部 Dock 图标会轻轻回弹，边缘泛起一圈淡光，顶部栏图标采用幅度更小的回弹。可在「设置 → 位置与行为 → 点击图标时回弹」关闭。
+
+**从 v0.10.3 升级**，打开「设置 → 位置与行为 → 检查更新」，点击「下载并更新」。软件会校验发行包、自动解压并重启。
 
 **从 v0.10.2 或更早版本升级**，请先从系统托盘退出旧版，再按下列步骤手动升级一次。个人设置会保留。
 
