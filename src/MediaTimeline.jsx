@@ -44,10 +44,14 @@ export function Progress({ media, call }) {
     const timer = setInterval(() => setNow(Date.now()), 250)
     return () => clearInterval(timer)
   }, [playing, duration])
-  if (!(duration > 0)) return <p className="media-no-progress">播放应用未提供进度</p>
+  const extent = media.percent ? 100 : duration
+  const label = media.percent ? n => Math.round(n) + '%' : time
+  if (!(extent > 0)) return <p className="media-no-progress">
+    {media.source?.toLowerCase() === 'cloudmusic.exe' ? '暂未读到进度，请打开网易云音乐主窗口。' : '播放应用未提供进度'}
+  </p>
 
-  const delta = playing && updatedAt > 0 ? Math.max(0, now - updatedAt) / 1000 * (rate ?? 1) : 0
-  const current = Math.min(duration, Math.max(0, position + delta))
+  const delta = !media.percent && playing && updatedAt > 0 ? Math.max(0, now - updatedAt) / 1000 * (rate ?? 1) : 0
+  const current = Math.min(extent, Math.max(0, position + delta))
   const value = draft ?? current
   const limit = n => Math.max(seekMin, Math.min(seekMax, n))
   async function commit(n) {
@@ -55,7 +59,7 @@ export function Progress({ media, call }) {
     const seconds = limit(n)
     pending.current = true
     setDraft(seconds)
-    try { setError(!await call('media', { action:'seek', ...identity(media), seconds })) }
+    try { setError(!await call('media', { action:'seek', ...identity(media), cloudProgress:media.cloudProgress, percent:media.percent, seconds })) }
     catch { setError(true) }
     finally { pending.current = false; setDraft(null); setNow(Date.now()) }
   }
@@ -63,8 +67,8 @@ export function Progress({ media, call }) {
     if (dragging.current) { dragging.current = false; setDraft(null) }
   }
   return <div className="media-progress">
-    <input type="range" aria-label="播放进度" aria-valuetext={time(value) + ' / ' + time(duration)}
-      min={0} max={duration} step={1} value={value} disabled={!seek || media.busy}
+    <input type="range" aria-label="播放进度" aria-valuetext={label(value) + ' / ' + label(extent)}
+      min={0} max={extent} step={1} value={value} disabled={!seek || media.busy}
       title={seek ? '拖动调整播放进度' : '播放应用不支持跳转'}
       onPointerDown={e => {
         if (!e.isPrimary || e.button !== 0) return
@@ -83,7 +87,7 @@ export function Progress({ media, call }) {
         commit(e.currentTarget.valueAsNumber)
       }}
       onPointerCancel={cancel} onLostPointerCapture={cancel} onBlur={cancel}/>
-    <div className="media-times"><span>{time(value)}</span>
-      {error && <span role="status">跳转未完成</span>}<span>{time(duration)}</span></div>
+    <div className="media-times"><span>{label(value)}</span>
+      {error && <span role="status">跳转未完成</span>}<span>{label(extent)}</span></div>
   </div>
 }

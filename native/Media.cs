@@ -78,7 +78,7 @@ internal static class Media
         if (session == null) return new { };
         var info = session.GetPlaybackInfo();
         string source = session.SourceAppUserModelId;
-        if (line != "status") {
+        if (line != "status" && line != "details") {
             var command = Json.Deserialize<Dictionary<string,string>>(line);
             if (command["source"] != source) return new { ok = false };
             if (command["action"] == "cover" || command["action"] == "seek") {
@@ -86,6 +86,11 @@ internal static class Media
                 if (command["title"] != (track.Title ?? "") || command["artist"] != (track.Artist ?? "") ||
                     command["album"] != (track.AlbumTitle ?? "")) return new { ok = false };
                 if (command["action"] == "cover") return new { cover = Cover(track) };
+                if (CloudMusicProgress.IsSource(source) && command.ContainsKey("fraction")) {
+                    double fraction;
+                    return new { ok = Double.TryParse(command["fraction"], NumberStyles.Float, CultureInfo.InvariantCulture, out fraction) &&
+                        CloudMusicProgress.Seek(track.Title, fraction) };
+                }
                 if (!info.Controls.IsPlaybackPositionEnabled) return new { ok = false };
                 double seconds;
                 if (!Double.TryParse(command["seconds"], NumberStyles.Float, CultureInfo.InvariantCulture, out seconds) ||
@@ -118,8 +123,22 @@ internal static class Media
             seekMax = Math.Min(duration, (timeline.MaxSeekTime - timeline.StartTime).TotalSeconds);
             updatedAt = (timeline.LastUpdatedTime.UtcDateTime - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
         } catch { /* Live streams may not expose a timeline. */ }
-        return new { source, title, artist, album, duration, position, seekMin, seekMax, updatedAt, rate,
-            seek = c.IsPlaybackPositionEnabled && seekMax > seekMin, status = info.PlaybackStatus.ToString(), playing, previous = c.IsPreviousEnabled, next = c.IsNextEnabled,
+        bool cloudProgress = false, percent = false;
+        if (line == "details" && CloudMusicProgress.IsSource(source) &&
+            (duration <= 0 || !c.IsPlaybackPositionEnabled || seekMax <= seekMin)) {
+            double length, fraction;
+            if (CloudMusicProgress.Read(title, artist, out length, out fraction)) {
+                cloudProgress = true;
+                if (duration <= 0) duration = length;
+                percent = duration <= 0;
+                seekMin = 0;
+                seekMax = percent ? 100 : duration;
+                position = fraction * seekMax;
+                updatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            }
+        }
+        return new { source, title, artist, album, cloudProgress, percent, duration, position, seekMin, seekMax, updatedAt, rate,
+            seek = cloudProgress || (c.IsPlaybackPositionEnabled && seekMax > seekMin), status = info.PlaybackStatus.ToString(), playing, previous = c.IsPreviousEnabled, next = c.IsNextEnabled,
             play = c.IsPlayEnabled || c.IsPlayPauseToggleEnabled, pause = c.IsPauseEnabled || c.IsPlayPauseToggleEnabled };
     }
 

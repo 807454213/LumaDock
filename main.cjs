@@ -211,6 +211,7 @@ const panelHeights = {
 function closeQuick() {
   if (!quickOpen) return
   quickOpen = false
+  media.showDetails(false)
   fromCenter = false
   hotspot.open(false)
   hardware.open(null)
@@ -227,8 +228,8 @@ function positionQuick() {
       ? Math.min(560, Math.max(208, 102 + rows * 112))
       : panelHeights[quickMode]
   if (quickMode === 'media' && media.state.source) {
-    const { album, duration } = media.state
-    desired = 263 + (album ? 23 : 0) + (duration > 0 ? 45 : 0)
+    const { album, duration, percent } = media.state
+    desired = 263 + (album ? 23 : 0) + (duration > 0 || percent ? 45 : 0)
   }
   if (quickMode === 'folders' && folderPaths.length) desired = 85 + Math.min(6, Math.ceil(folderPaths.length / 2)) * 31
   if (quickMode === 'controls' && (devices.state.error || hotspot.state.error)) desired += 30
@@ -263,6 +264,7 @@ function showQuick({ mode, x }, viaCenter = false, dockCalendar = false) {
   quickX = x
   quickMode = mode
   quickOpen = true
+  media.showDetails(mode === 'media')
   if (!quick || quick.isDestroyed()) {
     quick = create('quick')
     quick.on('blur', () => {
@@ -467,6 +469,7 @@ function create(kind, section) {
       quick = null
       hotspot.open(false)
       quickOpen = false
+      media.showDetails(false)
       hardware.open(null)
     } else if (!closing) {
       app.quit()

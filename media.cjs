@@ -4,6 +4,7 @@ const { channel } = require('./devices.cjs')
 function create({ notify, readonly = false, factory = channel }) {
   let helper = null
   let state = {}
+  let details = false
   let timer, reading, writing = false
 
   function publish(next) {
@@ -16,9 +17,19 @@ function create({ notify, readonly = false, factory = channel }) {
     const current = helper
     if (!current || reading || writing) return
     reading = current
-    const result = await current.ask('status', 8000)
+    const detailRead = details
+    const result = await current.ask(detailRead ? 'details' : 'status', 8000)
     if (reading === current) reading = null
-    if (helper === current && !writing) publish(result || { error: true })
+    if (helper === current && !writing) {
+      if (details !== detailRead) return refresh()
+      publish(result || { error: true })
+    }
+  }
+
+  function showDetails(on) {
+    if (details === on) return
+    details = on
+    refresh()
   }
 
   function enable(on) {
@@ -63,6 +74,10 @@ function create({ notify, readonly = false, factory = channel }) {
     if (action === 'seek') {
       command = trackCommand(action, track)
       if (!command || !Number.isFinite(track.seconds) || track.seconds < state.seekMin || track.seconds > state.seekMax) return false
+      if (state.cloudProgress) {
+        if (!details || !track.cloudProgress || track.percent !== state.percent) return false
+        command.fraction = String(track.seconds / state.seekMax)
+      } else if (track.cloudProgress) return false
       command.seconds = String(track.seconds)
     }
     writing = true
@@ -79,7 +94,7 @@ function create({ notify, readonly = false, factory = channel }) {
     }
   }
 
-  return { enable, control, cover, get state() { return { ...state, busy: writing } } }
+  return { enable, showDetails, control, cover, get state() { return { ...state, busy: writing } } }
 }
 
 module.exports = { create }
