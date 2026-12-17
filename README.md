@@ -6,9 +6,9 @@
 
 ## 下载和使用
 
-**[下载 v0.13.5 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.13.5/LumaDock-0.13.5-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.13.5/LumaDock-0.13.5-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.14.1 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.14.1/LumaDock-0.14.1-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.14.1/LumaDock-0.14.1-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
 
-v0.13.5 为简易播放器加入点击回弹。点击顶部栏曲名打开详情，可查看应用提供的专辑封面和播放进度；支持跳转的曲目可拖动进度条，松手后跳到所选时间。
+**[v0.14.1 更新说明](https://github.com/807454213/LumaDock/releases/tag/v0.14.1)** · 减少面板关闭后的内存占用，优化窗口和播放状态刷新，改善网易云音乐 Windows 3.x 的进度显示和拖动跳转。
 
 **从 v0.10.3 及以上版本升级**，打开「设置 → 位置与行为 → 检查更新」，点击「下载并更新」。软件会校验发行包、自动解压并重启。
 
@@ -23,6 +23,7 @@ v0.13.5 为简易播放器加入点击回弹。点击顶部栏曲名打开详情
 ## 主要功能
 
 - **Dock** 可停靠在底部或侧边，支持固定应用、拖动排序、悬停放大、窗口预览、自动隐藏和开机自启。
+- **简易播放器** 可在「设置 → 顶部栏」中开启。点击顶部栏曲名查看专辑封面和播放进度，支持跳转的曲目可拖动进度条。使用网易云音乐 Windows 3.x 时，请先让主窗口加载播放栏。
 - **快捷控制** 可开关移动热点、保持屏幕常亮、截图、打开计算器或显示桌面，也可切换音频输出、分别调节多台显示器的亮度、连接 Wi-Fi 和蓝牙设备、切换电源模式。在亮度或音量图标上滚动鼠标即可调节，右键打开对应的系统设置。
 
 <p align="center">
@@ -40,7 +41,7 @@ v0.13.5 为简易播放器加入点击回弹。点击顶部栏曲名打开详情
 
 更多细节见 [使用说明](docs/usage.md)。
 
-## 源码版的后台刷新
+## 后台刷新与内存占用
 
 从 v0.14.0 起，窗口切换、位置变化和简易播放器优先使用 Windows 通知。空闲时每 15 秒核对窗口，每 30 秒核对媒体状态。打开播放器详情时仍每 2 秒核对进度。系统通知不可用时会自动恢复定时检查。感谢 [ZhangStudyLife](https://github.com/ZhangStudyLife/LumaDock/tree/6b2e9566b88b4b32b104e16e6c01d6151557eb34/windows) 提供的事件通知方案。
 
