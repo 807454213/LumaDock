@@ -1,5 +1,6 @@
 const {
   app,
+  powerMonitor,
   powerSaveBlocker,
   globalShortcut,
   BrowserWindow,
@@ -138,6 +139,7 @@ let hidden = false
 let hover = false
 let menuOpen = false
 let closing = false
+let windowWatch
 let loaded = false
 
 const tested = []
@@ -216,6 +218,7 @@ function closeQuick() {
   hotspot.open(false)
   hardware.open(null)
   quick?.hide()
+  windowWatch?.frame()
   send()
 }
 
@@ -355,14 +358,13 @@ function geometry() {
   const depth = thick + 208
   const w = side ? depth : Math.min(length, span + 2 * margin)
   const h = side ? Math.min(length, span + 2 * margin) : depth
-  const edge = hidden ? 3 : thick + 8
   const x = side
     ? prefs.position === 'left'
       ? a.x
       : a.x + a.width - w
     : a.x + Math.round((a.width - w) / 2)
   const y = side ? a.y + Math.round((a.height - h) / 2) : a.y + a.height - h
-  return { x, y, w, h, side, step, size, span, thick, edge, depth }
+  return { x, y, w, h, side, step, size, span, thick, depth }
 }
 
 let barRect = null
@@ -386,9 +388,12 @@ function layout() {
   if (!dock || closing) return
   host.request('unpreview')
   if (!smoke) reservation.sync(prefs.top ? monitor() : null)
-  const { x, y, w, h } = geometry()
+  dockArea = geometry()
+  topArea = barBounds()
+  const { x, y, w, h } = dockArea
   dock.setBounds({ x, y, width: w, height: h })
-  topbar.setBounds(barBounds())
+  topbar.setBounds(topArea)
+  windowWatch?.frame()
   if (quickOpen) {
     if (!prefs.top && !calendarFromDock && quickMode !== 'folders') closeQuick()
     else positionQuick()
@@ -663,6 +668,7 @@ function popup(menu) {
     callback: () => {
       menuOpen = false
       hover = false
+      windowWatch?.frame()
     },
   })
 }
@@ -775,11 +781,10 @@ async function rebuild() {
   else if (loaded) send()
 }
 
-async function poll() {
+async function readWindows() {
   if (closing) return
-  const list = await host.request('list')
-  const front = await host.request('foreground')
-  if (Array.isArray(list)) {
+  const [list, front] = await Promise.all([host.request('list'), host.request('foreground')])
+  if (!closing && Array.isArray(list)) {
     const current = list.find(w => w.hwnd === front)
     const name = current?.path ? path.basename(current.path, '.exe') : '桌面'
     const prev = active
@@ -791,7 +796,6 @@ async function poll() {
       send()
     }
   }
-  if (!closing) setTimeout(poll, 1100)
 }
 
 async function open(entry) {
@@ -1138,7 +1142,7 @@ let full = false
 let topTucked = false
 let revealAt = 0
 
-async function watchFrame() {
+async function readFrame() {
   if (closing || smoke) return
   const frame = await host.request('front-frame')
   if (closing) return
@@ -1151,19 +1155,20 @@ async function watchFrame() {
     overlap = false
     full = false
   }
-  setTimeout(watchFrame, 160)
 }
 
 let lastInside = 0
 let ignored = false
+let dockArea, topArea, pointerTimer
 
 function passthrough() {
   if (closing || !loaded) return
-  const g = geometry()
+  // Use the actual layout until the next display, settings or item change.
+  const g = dockArea
   const pos = screen.getCursorScreenPoint()
   const x = pos.x - g.x
   const y = pos.y - g.y
-  const a = barBounds()
+  const a = topArea
   const inBar = pos.x >= a.x && pos.x < a.x + a.width && pos.y >= a.y && pos.y < a.y + a.height
   if (!inBar || !overlap) revealAt = 0
   else if (!revealAt && pos.y < a.y + 2) revealAt = Date.now() + 400
@@ -1182,7 +1187,7 @@ function passthrough() {
   const inside =
     Math.abs(axis - (g.side ? g.h : g.w) / 2) <= g.span / 2 + 2 &&
     distance >= 0 &&
-    distance <= (hover ? g.depth : g.edge)
+    distance <= (hover ? g.depth : hidden ? 3 : g.thick + 8)
 
   if (inside || menuOpen) lastInside = Date.now()
   if (!inside && hover && !menuOpen) {
@@ -1270,9 +1275,10 @@ async function start() {
     })
   }
 
-  setInterval(passthrough, 50)
-  poll()
-  watchFrame()
+  pointerTimer = setInterval(passthrough, 50)
+  windowWatch = host.watch({ readFrame, readList: readWindows })
+  powerMonitor.on('resume', resume)
+  powerMonitor.on('unlock-screen', resume)
 
   if (!smoke && process.argv.includes('--icons')) settings = create('settings', 'icons')
   else if (!smoke && process.argv.includes('--bar')) settings = create('settings', 'bar')
@@ -1293,8 +1299,21 @@ async function start() {
   }
 }
 
+function resume() {
+  if (closing) return
+  windowWatch.refresh()
+  media.refresh()
+  devices.read()
+}
+
 app.on('before-quit', () => {
   closing = true
+  if (windowWatch) {
+    powerMonitor.off('resume', resume)
+    powerMonitor.off('unlock-screen', resume)
+    windowWatch.stop()
+  }
+  clearInterval(pointerTimer)
   if (activeFolderShortcut) globalShortcut.unregister(activeFolderShortcut)
   installing?.abort()
   updates.stop()

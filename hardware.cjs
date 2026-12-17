@@ -1,4 +1,5 @@
 const path = require('node:path')
+const { isDeepStrictEqual } = require('node:util')
 const { channel } = require('./devices.cjs')
 
 const programs = {
@@ -86,6 +87,8 @@ function create({ notify, readonly = false, factory = channel, watchBrightness =
             result.error = '显示器没有应用目标亮度，已显示回读值。'
           }
         }
+        // Keep explicit write confirmations, even if a slider ended where it began.
+        if (req.action === 'list' && isDeepStrictEqual(result, state[mode])) continue
         state[mode] = result
         notify(mode, req.action)
       }

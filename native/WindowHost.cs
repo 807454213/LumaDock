@@ -8,7 +8,7 @@ using System.Windows.Forms;
 using System.Drawing;
 using System.Threading;
 
-// A line-oriented child process. No hooks, window injection, or persistent state.
+// Commands run on the reader thread. Out-of-context WinEvents use the UI thread.
 internal static class WindowHost
 {
     delegate bool EnumCallback(IntPtr w, IntPtr context);
@@ -110,11 +110,13 @@ internal static class WindowHost
     static List<object> ListWindows()
     {
         var windows = new List<object>();
+        var handles = new HashSet<IntPtr>();
         var paths = new Dictionary<uint, string>();
         EnumWindows(delegate(IntPtr w, IntPtr unused) {
             string title = Title(w);
             uint pid;
             if (title != null && GetWindowThreadProcessId(w, out pid) != 0) {
+                handles.Add(w);
                 string path;
                 if (!paths.TryGetValue(pid, out path)) paths[pid] = path = ImagePath(pid);
                 windows.Add(new { hwnd = w.ToInt64().ToString(CultureInfo.InvariantCulture), pid, path, title,
@@ -122,6 +124,7 @@ internal static class WindowHost
             }
             return true;
         }, IntPtr.Zero);
+        listed = handles;
         return windows;
     }
 
@@ -274,18 +277,110 @@ internal static class WindowHost
         } finally { if (!ready) Unpreview(); }
     }
 
+    delegate void WinEventProc(IntPtr hook, uint kind, IntPtr w, int obj, int child, uint thread, uint time);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module,
+        WinEventProc callback, uint pid, uint thread, uint flags);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr w, uint flags);
+    const uint Foreground = 3, MoveEnd = 11, MinStart = 0x16, MinEnd = 0x17,
+        Destroy = 0x8001, Show = 0x8002, Hide = 0x8003, Location = 0x800b,
+        Name = 0x800c, Cloaked = 0x8017, Uncloaked = 0x8018;
+    static readonly List<IntPtr> hooks = new List<IntPtr>();
+    static readonly WinEventProc onWindow = OnWindow;
+    static volatile HashSet<IntPtr> listed = new HashSet<IntPtr>();
+    static System.Windows.Forms.Timer changes;
+    static bool listChanged;
+    const uint OutOfContextSkipOwnProcess = 2;
+    static IntPtr locationHook;
+    static uint locationThread;
+
+    // Location events also cover every moving child control. Receive them only
+    // from the foreground GUI thread, even if background windows are animating.
+    static bool FollowForeground()
+    {
+        uint pid;
+        uint thread = GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+        if (thread == locationThread) return true;
+        if (locationHook != IntPtr.Zero) UnhookWinEvent(locationHook);
+        locationThread = thread;
+        locationHook = thread == 0 ? IntPtr.Zero :
+            SetWinEventHook(Location, Location, IntPtr.Zero, onWindow, 0, thread, OutOfContextSkipOwnProcess);
+        return thread == 0 || locationHook != IntPtr.Zero;
+    }
+
+    static void OnWindow(IntPtr hook, uint kind, IntPtr w, int obj, int child, uint thread, uint time)
+    {
+        if (obj != 0 || child != 0 || w == IntPtr.Zero) return;
+        if (kind == Location) {
+            if (w != GetForegroundWindow()) return;
+        } else {
+            // A destroyed HWND can no longer be queried. Ignore the many child
+            // controls created and discarded by other applications.
+            if (kind == Destroy || kind == Hide || kind == Cloaked) {
+                if (!listed.Contains(w)) return;
+            } else if (kind != Foreground && GetAncestor(w, 2) != w) return;
+            if ((kind == Show || kind == Name) && !listed.Contains(w) && Title(w) == null) return;
+            if (kind == Foreground && !FollowForeground()) {
+                StopWatching();
+                try { Console.WriteLine("{\"event\":\"unavailable\"}"); }
+                catch (System.IO.IOException) {}
+                return;
+            }
+            listChanged = true;
+        }
+        // Don't restart the timer during a continuous drag.
+        if (!changes.Enabled) changes.Start();
+    }
+
+    static void StopWatching()
+    {
+        foreach (var hook in hooks) UnhookWinEvent(hook);
+        hooks.Clear();
+        if (locationHook != IntPtr.Zero) UnhookWinEvent(locationHook);
+        locationHook = IntPtr.Zero;
+        if (changes != null) changes.Dispose();
+    }
+
+    static void Watch()
+    {
+        changes = new System.Windows.Forms.Timer { Interval = 75 };
+        changes.Tick += delegate {
+            changes.Stop();
+            bool list = listChanged;
+            listChanged = false;
+            try { Console.WriteLine(list ? "{\"event\":\"windows\"}" : "{\"event\":\"frame\"}"); }
+            catch (System.IO.IOException) {}
+        };
+        foreach (uint kind in new [] { Foreground, MoveEnd, MinStart, MinEnd, Destroy, Show,
+                                       Hide, Name, Cloaked, Uncloaked }) {
+            IntPtr hook = SetWinEventHook(kind, kind, IntPtr.Zero, onWindow, 0, 0, OutOfContextSkipOwnProcess);
+            if (hook == IntPtr.Zero) {
+                StopWatching();
+                return;
+            }
+            hooks.Add(hook);
+        }
+        if (!FollowForeground()) {
+            StopWatching();
+            return;
+        }
+        Console.WriteLine("{\"event\":\"watching\"}");
+    }
+
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) {}
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
         using (var dispatcher = new Control()) {
             dispatcher.CreateControl();
+            if (Array.IndexOf(args, "--watch") >= 0) Watch();
             ThreadPool.QueueUserWorkItem(delegate {
                 try { ReadCommands(dispatcher); }
                 finally { dispatcher.BeginInvoke(new Action(Application.ExitThread)); }
             });
             Application.Run();
+            StopWatching();
             Unpreview();
         }
     }

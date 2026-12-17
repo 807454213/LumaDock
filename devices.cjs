@@ -2,7 +2,7 @@ const { spawn } = require('node:child_process')
 const { createInterface } = require('node:readline')
 const path = require('node:path')
 
-function channel(exe, args = [], { idleMs = 0 } = {}) {
+function channel(exe, args = [], { idleMs = 0, onEvent, onClose } = {}) {
   let child = null
   let queue = []
   let again = 0
@@ -40,6 +40,7 @@ function channel(exe, args = [], { idleMs = 0 } = {}) {
     try { proc.kill() } catch {}
     again = Date.now() + 1500
     queue.splice(0).forEach(done => done(null))
+    onClose?.()
   }
 
   function ask(line, timeoutMs) {
@@ -54,13 +55,13 @@ function channel(exe, args = [], { idleMs = 0 } = {}) {
       proc.on('exit', () => close(proc)).on('error', () => close(proc))
       createInterface({ input: proc.stdout }).on('line', raw => {
         if (child !== proc) return
-        try {
-          const data = JSON.parse(raw.replace(/^\uFEFF/, ''))
-          queue.shift()?.(data)
-          scheduleIdle(proc)
-        } catch {
-          close(proc)
-        }
+        let data
+        try { data = JSON.parse(raw.replace(/^\uFEFF/, '')) }
+        catch { return close(proc) }
+        // A notification can arrive between any two replies, even during a write.
+        if (onEvent && typeof data?.event === 'string') return onEvent(data.event)
+        queue.shift()?.(data)
+        scheduleIdle(proc)
       })
     }
     const proc = child
@@ -131,6 +132,7 @@ function controller({ powerSaveBlocker, notify, onVolumeChange, readonly = false
         if (stopped) return
         const previousVolume = state.volume
         const keys = slot === 'av' ? ['volume', 'muted'] : ['wifi', 'bluetooth']
+        const changed = keys.some(key => state[key] !== (data?.[key] ?? null))
         for (const key of keys) state[key] = data?.[key] ?? null
         if (cmd !== readCmd) {
           const [key, value] = cmd.split(' ')
@@ -144,7 +146,7 @@ function controller({ powerSaveBlocker, notify, onVolumeChange, readonly = false
             onVolumeChange?.(actual)
           }
         }
-        emit()
+        if (changed || cmd !== readCmd) emit()
         const next = pending.get(slot).entries().next().value
         cmd = next?.[1]
         if (next) pending.get(slot).delete(next[0])

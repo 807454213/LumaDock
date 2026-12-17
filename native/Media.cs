@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
 using System.Globalization;
 using System.IO;
 using System.Drawing;
@@ -13,7 +14,69 @@ using Windows.Media.Control;
 internal static class Media
 {
     static GlobalSystemMediaTransportControlsSessionManager manager;
+    static GlobalSystemMediaTransportControlsSession subscribed;
+    static bool watch, watchingManager;
+    static int pending;
+    static readonly Timer notifications = new Timer(delegate {
+        Interlocked.Exchange(ref pending, 0);
+        Signal("media");
+    }, null, Timeout.Infinite, Timeout.Infinite);
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
+
+    static void Signal(string name)
+    {
+        try { Console.WriteLine("{\"event\":\"" + name + "\"}"); }
+        catch (IOException) {}
+    }
+
+    static void Changed(object sender, object args)
+    {
+        if (Interlocked.Exchange(ref pending, 1) == 0) notifications.Change(120, Timeout.Infinite);
+    }
+
+    static void DetachSession()
+    {
+        if (subscribed == null) return;
+        // The old player might have exited before the session change arrived.
+        try { subscribed.PlaybackInfoChanged -= Changed; } catch (Exception) {}
+        try { subscribed.MediaPropertiesChanged -= Changed; } catch (Exception) {}
+        subscribed = null;
+    }
+
+    static void Detach()
+    {
+        DetachSession();
+        if (watchingManager) {
+            try { manager.CurrentSessionChanged -= Changed; } catch (Exception) {}
+            watchingManager = false;
+        }
+    }
+
+    static void Subscribe()
+    {
+        if (!watch || watchingManager) return;
+        try {
+            manager.CurrentSessionChanged += Changed;
+            watchingManager = true;
+        } catch (Exception) { watch = false; }
+    }
+
+    static void Follow(GlobalSystemMediaTransportControlsSession session)
+    {
+        if (!watch || subscribed == session) return;
+        DetachSession();
+        subscribed = session;
+        if (session == null) return;
+        try {
+            // The detail view samples the timeline separately. Position ticks
+            // must not wake the compact player on every second of playback.
+            session.PlaybackInfoChanged += Changed;
+            session.MediaPropertiesChanged += Changed;
+        } catch (Exception) {
+            Detach();
+            watch = false;
+        }
+    }
 
     static T Wait<T>(IAsyncOperation<T> operation)
     {
@@ -73,8 +136,12 @@ internal static class Media
 
     static object Run(string line)
     {
-        if (manager == null) manager = Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
+        if (manager == null) {
+            manager = Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
+            Subscribe();
+        }
         var session = manager.GetCurrentSession();
+        Follow(session);
         if (session == null) return new { };
         var info = session.GetPlaybackInfo();
         string source = session.SourceAppUserModelId;
@@ -142,15 +209,22 @@ internal static class Media
             play = c.IsPlayEnabled || c.IsPlayPauseToggleEnabled, pause = c.IsPauseEnabled || c.IsPlayPauseToggleEnabled };
     }
 
-    static void Main()
+    static void Main(string[] args)
     {
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+        watch = Array.IndexOf(args, "--watch") >= 0;
+        bool announced = false;
         string line;
         while ((line = Console.ReadLine()) != null) {
             object result;
             try { result = Run(line); }
-            catch (Exception) { manager = null; result = new { error = true }; }
+            catch (Exception) { Detach(); manager = null; result = new { error = true }; }
+            if (announced != watchingManager) {
+                announced = watchingManager;
+                Signal(announced ? "watching" : "unavailable");
+            }
             Console.WriteLine(Json.Serialize(result));
         }
+        Detach();
     }
 }

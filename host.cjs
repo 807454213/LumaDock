@@ -1,47 +1,78 @@
-const { spawn } = require('node:child_process')
-const { createInterface } = require('node:readline')
 const path = require('node:path')
+const { channel } = require('./devices.cjs')
 
-let host = null
-let waiting = []
-let lastStart = 0
-
-function reset(child) {
-  if (child !== host) return
-  host = null
-  try { child.kill() } catch {}
-  for (const done of waiting.splice(0)) done(null)
-}
-
-function request(command) {
-  if (!host) {
-    if (Date.now() - lastStart < 3000) return Promise.resolve(null)
-    lastStart = Date.now()
-    const child = (host = spawn(path.join(__dirname, 'native', 'WindowHost.exe'), [], {
-      windowsHide: true,
-      stdio: ['pipe', 'pipe', 'ignore'],
-    }))
-    for (const event of ['exit', 'error']) child.once(event, () => reset(child))
-    child.stdin.on('error', () => reset(child))
-    createInterface({ input: child.stdout }).on('line', line => {
-      if (child !== host) return
-      try {
-        const value = JSON.parse(line)
-        waiting.shift()?.(value)
-      } catch {
-        reset(child)
-      }
-    })
+// Keep just one trailing read while a slow query (or icon lookup) is in flight.
+function coalesce(read) {
+  let running = false, pending = false
+  return async () => {
+    pending = true
+    if (running) return
+    running = true
+    try {
+      do {
+        pending = false
+        await read()
+      } while (pending)
+    } finally {
+      running = false
+    }
   }
-  const child = host
-  return new Promise(resolve => {
-    const timer = setTimeout(() => reset(child), 3000)
-    waiting.push(value => {
-      clearTimeout(timer)
-      resolve(value)
-    })
-    child.stdin.write(command + '\n')
-  })
 }
 
-module.exports = { request, stop: () => host && reset(host) }
+function create(factory = channel) {
+  let watching = false, recovering = false, observer
+  const helper = factory(path.join(__dirname, 'native', 'WindowHost.exe'), ['--watch'], {
+    onEvent(type) {
+      if (type === 'watching' || type === 'unavailable') {
+        watching = type === 'watching'
+        observer?.schedule()
+        if (recovering) observer?.refresh()
+        recovering = false
+      } else if (type === 'windows') observer?.refresh()
+      else if (type === 'frame') observer?.frame()
+    },
+    onClose() {
+      // Polling restarts the helper after the channel's retry delay.
+      watching = false
+      recovering = true
+      observer?.schedule()
+    },
+  })
+
+  function watch({ readFrame, readList }) {
+    observer?.stop()
+    let frameTimer, listTimer
+    const frame = coalesce(readFrame)
+    const list = coalesce(readList)
+    function refresh() {
+      frame()
+      list()
+    }
+    function clear() {
+      clearInterval(frameTimer)
+      clearInterval(listTimer)
+    }
+    function schedule() {
+      clear()
+      // Default to the original cadence until the helper confirms every hook.
+      if (!watching) {
+        frameTimer = setInterval(frame, 160)
+        frameTimer.unref()
+      }
+      listTimer = setInterval(watching ? refresh : list, watching ? 15000 : 1100)
+      listTimer.unref()
+    }
+    function stop() {
+      clear()
+      observer = null
+    }
+    observer = { refresh, frame, schedule, stop }
+    schedule()
+    refresh()
+    return observer
+  }
+
+  return { request: command => helper.ask(command, 3000), stop: helper.stop, watch }
+}
+
+module.exports = { ...create(), create }

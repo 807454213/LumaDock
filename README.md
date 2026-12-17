@@ -40,6 +40,10 @@ v0.13.5 为简易播放器加入点击回弹。点击顶部栏曲名打开详情
 
 更多细节见 [使用说明](docs/usage.md)。
 
+## 源码版的后台刷新
+
+从 v0.14.0 起，窗口切换、位置变化和简易播放器优先使用 Windows 通知。空闲时每 15 秒核对窗口，每 30 秒核对媒体状态。打开播放器详情时仍每 2 秒核对进度。系统通知不可用时会自动恢复定时检查。感谢 [ZhangStudyLife](https://github.com/ZhangStudyLife/LumaDock/tree/6b2e9566b88b4b32b104e16e6c01d6151557eb34/windows) 提供的事件通知方案。
+
 ## 从源码编译
 
 准备 Windows 10/11 x64、Node.js 24 和 .NET Framework 4.8，在 PowerShell 中运行以下命令。

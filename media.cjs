@@ -6,6 +6,22 @@ function create({ notify, readonly = false, factory = channel }) {
   let state = {}
   let details = false
   let timer, reading, writing = false
+  let watching = false, pending = false
+
+  function schedule() {
+    clearInterval(timer)
+    if (!helper) return
+    // NetEase's accessible seek bar does not send Windows timeline events.
+    timer = setInterval(refresh, watching && !details ? 30000 : 2000)
+    timer.unref()
+  }
+
+  function onEvent(type) {
+    if (type === 'media') return refresh()
+    if (type !== 'watching' && type !== 'unavailable') return
+    watching = type === 'watching'
+    schedule()
+  }
 
   function publish(next) {
     if (JSON.stringify(next) === JSON.stringify(state)) return
@@ -15,20 +31,27 @@ function create({ notify, readonly = false, factory = channel }) {
 
   async function refresh() {
     const current = helper
-    if (!current || reading || writing) return
+    if (!current || writing) return
+    if (reading) {
+      pending = true
+      return
+    }
     reading = current
+    pending = false
     const detailRead = details
     const result = await current.ask(detailRead ? 'details' : 'status', 8000)
-    if (reading === current) reading = null
-    if (helper === current && !writing) {
-      if (details !== detailRead) return refresh()
-      publish(result || { error: true })
-    }
+    if (helper !== current) return
+    reading = null
+    if (writing) return // control() always refreshes after a write.
+    if (details !== detailRead) return refresh()
+    publish(result || { error: true })
+    if (pending) return refresh()
   }
 
   function showDetails(on) {
     if (details === on) return
     details = on
+    schedule()
     refresh()
   }
 
@@ -37,16 +60,18 @@ function create({ notify, readonly = false, factory = channel }) {
     if (!on) {
       const old = helper
       helper = reading = null
-      writing = false
+      writing = pending = watching = false
       clearInterval(timer)
       old.stop()
       state = {}
       return
     }
-    helper = factory(path.join(__dirname, 'native', 'Media.exe'))
+    helper = factory(path.join(__dirname, 'native', 'Media.exe'), ['--watch'], {
+      onEvent,
+      onClose: () => onEvent('unavailable'),
+    })
+    schedule()
     refresh()
-    timer = setInterval(refresh, 2000)
-    timer.unref()
   }
 
   function trackCommand(action, track) {
@@ -94,7 +119,7 @@ function create({ notify, readonly = false, factory = channel }) {
     }
   }
 
-  return { enable, showDetails, control, cover, get state() { return { ...state, busy: writing } } }
+  return { enable, showDetails, refresh, control, cover, get state() { return { ...state, busy: writing } } }
 }
 
 module.exports = { create }

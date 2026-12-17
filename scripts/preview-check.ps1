@@ -3,6 +3,7 @@ Set-Location (Join-Path $PSScriptRoot '..')
 $testDir=Join-Path $env:TEMP ('luma-qa-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory "$testDir/native","$testDir/scripts" |Out-Null
 Copy-Item host.cjs "$testDir/host.cjs"
+Copy-Item devices.cjs "$testDir/devices.cjs"
 Copy-Item scripts/preview-check.cjs "$testDir/scripts/"
 Copy-Item native/build.ps1 "$testDir/native/"
 $probe=@'
