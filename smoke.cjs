@@ -1,6 +1,6 @@
 const fs=require('fs'),path=require('path')
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
-module.exports=async({app,dock,topbar,preferences,getSettings,getQuick,change,host,devices,tested,connections})=>{
+module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick,change,host,devices,tested,connections})=>{
  const dir=path.join(process.cwd(),'checks')
  fs.mkdirSync(dir,{recursive:true})
  const results={}
@@ -306,6 +306,32 @@ module.exports=async({app,dock,topbar,preferences,getSettings,getQuick,change,ho
    change({position:'bottom',theme:'ocean',hide:true})
    await sleep(1000);await take(dock,'hidden')
    host.stop();await sleep(3100);results.recovery=Array.isArray(await host.request('list'))
+   change({top:false})
+   if(getTopbar() || !topbar.isDestroyed() || dock.isDestroyed())throw Error('关闭顶部栏时窗口未正确释放')
+   change({top:true})
+   topbar=getTopbar()
+   for(let i=0;i<80;i++){
+     if(await topbar.webContents.executeJavaScript("!!document.querySelector('[data-action=calendar]')"))break
+     await sleep(100)
+   }
+   if(!topbar.isVisible())throw Error('顶部栏未恢复')
+   results.barRecreated=true
+   for(let i=0;i<230 && getQuick();i++)await sleep(100)
+   if(getQuick() || !cal.isDestroyed())throw Error('闲置面板未释放')
+   await click('calendar')
+   for(let i=0;i<80;i++){
+     if(getQuick()?.isVisible() && await getQuick().webContents.executeJavaScript("!!document.querySelector('.cal-grid')")){
+       results.panelRecreated=true
+       break
+     }
+     await sleep(100)
+   }
+   if(!results.panelRecreated)throw Error('释放后的日历面板未恢复')
+   await click('calendar')
+   const recent=getQuick()
+   await click('controls')
+   if(!recent || getQuick()!==recent || !recent.isVisible())throw Error('短时间切换未复用面板')
+   results.panelReused=true
  }catch(e){results.error=e.stack}
  results.profile=app.getPath('userData')
  fs.writeFileSync(path.join(dir,'result.json'),JSON.stringify(results,null,2));app.quit()

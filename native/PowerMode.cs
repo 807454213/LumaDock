@@ -242,7 +242,7 @@ internal static class PowerMode
 
     private static void Main()
     {
-        Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+        PipeConsole.Connect();
         var json = new JavaScriptSerializer();
         IntPtr registration = Subscribe();
         try {

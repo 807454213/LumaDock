@@ -279,8 +279,7 @@ internal static class Wifi
     }
 
     static void Main() {
-        Console.InputEncoding = new UTF8Encoding(false);
-        Console.OutputEncoding = new UTF8Encoding(false);
+        PipeConsole.Connect();
         string line;
         while ((line = Console.ReadLine()) != null) {
             try {

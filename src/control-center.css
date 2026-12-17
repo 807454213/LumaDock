@@ -3,7 +3,7 @@
 .cc-content>*{flex:none}
 .cc-heading,.cc-heading button,.cc-toggle,.cc-symbol,.cc-detail,.cc-action{display:flex;align-items:center;justify-content:center}
 .cc-heading{padding-inline:3px;gap:7px}
-.cc-heading h1{font-size:19px;margin-right:auto}
+.cc-heading h1{margin-right:auto}
 .cc-heading button{height:29px;min-width:29px;border-radius:20px;background:#ffffffa6;color:#304865}
 .cc-heading .cc-battery{gap:5px;padding:0 10px;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
 .cc-battery svg{color:#13836c}

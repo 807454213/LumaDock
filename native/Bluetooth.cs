@@ -272,7 +272,7 @@ internal static class Bluetooth
     [MTAThread]
     static void Main()
     {
-        Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+        PipeConsole.Connect();
         var json = new JavaScriptSerializer();
         string line;
         while ((line = Console.ReadLine()) != null) {

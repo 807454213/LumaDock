@@ -66,9 +66,12 @@ module.exports = function workspace(screen, update, log) {
     sync(display) {
       desired = display
       if (display) apply()
-      else if (key) {
+      else if (child) {
+        const proc = child
+        child = null
         key = ''
-        child?.stdin.write('off\n')
+        clearTimeout(retry)
+        proc.stdin.end('quit\n')
         update(null)
       }
     },

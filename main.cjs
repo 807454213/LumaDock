@@ -147,6 +147,8 @@ const connections = require('./connections.cjs').create({ readonly: smoke })
 
 let quick = null
 let quickOpen = false
+let quickIdleTimer
+const QUICK_IDLE_MS = 20000
 let quickMode = 'controls'
 let calendarFromDock = false
 let quickX = 0
@@ -210,6 +212,19 @@ const panelHeights = {
   battery: 454,
 }
 
+// Keep fast panel switching, then release the hidden renderer and its GPU surfaces.
+function retireQuickWhenIdle() {
+  clearTimeout(quickIdleTimer)
+  if (!quick || quickOpen || folderPickerOpen || closing) return
+  const panel = quick
+  quickIdleTimer = setTimeout(() => {
+    if (panel === quick && !quickOpen && !folderPickerOpen && !closing && !panel.isDestroyed()) {
+      panel.destroy()
+    }
+  }, QUICK_IDLE_MS)
+  quickIdleTimer.unref()
+}
+
 function closeQuick() {
   if (!quickOpen) return
   quickOpen = false
@@ -218,6 +233,7 @@ function closeQuick() {
   hotspot.open(false)
   hardware.open(null)
   quick?.hide()
+  retireQuickWhenIdle()
   windowWatch?.frame()
   send()
 }
@@ -262,6 +278,7 @@ function showQuick({ mode, x }, viaCenter = false, dockCalendar = false) {
   if (quickOpen && quick && !quick.isDestroyed() && quick.isVisible() && quickMode === mode && calendarFromDock === dockCalendar) {
     return closeQuick()
   }
+  clearTimeout(quickIdleTimer)
   calendarFromDock = dockCalendar
   fromCenter = viaCenter
   quickX = x
@@ -392,14 +409,22 @@ function layout() {
   topArea = barBounds()
   const { x, y, w, h } = dockArea
   dock.setBounds({ x, y, width: w, height: h })
-  topbar.setBounds(topArea)
+  // Only an explicit preference change releases the bar. Moving a window over
+  // it or entering fullscreen still uses the existing instant hide/show path.
+  if (prefs.top) {
+    topbar ??= create('finder')
+    topbar.setBounds(topArea)
+  } else if (topbar) {
+    const old = topbar
+    topbar = null
+    old.destroy()
+  }
   windowWatch?.frame()
   if (quickOpen) {
     if (!prefs.top && !calendarFromDock && quickMode !== 'folders') closeQuick()
     else positionQuick()
   }
-  if (prefs.top && !topTucked && !topbar.isVisible()) topbar.showInactive()
-  if (!prefs.top) topbar.hide()
+  if (topbar && !topTucked && !topbar.isVisible()) topbar.showInactive()
   send()
 }
 
@@ -471,12 +496,13 @@ function create(kind, section) {
     if (normal) {
       settings = null
     } else if (kind === 'quick') {
+      clearTimeout(quickIdleTimer)
       quick = null
       hotspot.open(false)
       quickOpen = false
       media.showDetails(false)
       hardware.open(null)
-    } else if (!closing) {
+    } else if (!closing && (win === dock || win === topbar)) {
       app.quit()
     }
   })
@@ -946,6 +972,7 @@ async function folderAction(arg) {
       return storeFolders(next)
     } finally {
       folderPickerOpen = false
+      if (!quickOpen) retireQuickWhenIdle()
       if (quickOpen && quickMode === 'folders' && !closing) quick?.focus()
     }
   }
@@ -997,7 +1024,7 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       return true
     }
     case 'quick':
-      if (event.sender === topbar.webContents) return showQuick(arg)
+      if (event.sender === topbar?.webContents) return showQuick(arg)
       break
     case 'center-page':
       if (!quickOpen || quick?.webContents !== event.sender) return false
@@ -1040,7 +1067,7 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       if (smoke && arg.action !== 'list') tested.push(arg.mode + ':' + arg.action)
       return hardware.run(arg)
     case 'device':
-      if (event.sender === topbar.webContents || event.sender === quick?.webContents) {
+      if (event.sender === topbar?.webContents || event.sender === quick?.webContents) {
         if (smoke) tested.push(arg.key === 'brightness' && arg.delta !== undefined ? 'brightness:adjust:' + arg.delta : arg.key)
         if (arg.key === 'brightness') {
           if (arg.delta !== undefined) {
@@ -1066,7 +1093,7 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       if (event.sender === dock?.webContents) confirmStartup()
       break
     case 'settings-link':
-      return event.sender === topbar.webContents && openSettingsLink(arg)
+      return event.sender === topbar?.webContents && openSettingsLink(arg)
     case 'system':
       return system(arg)
     case 'cancel-update':
@@ -1178,8 +1205,8 @@ function passthrough() {
   if (tuck !== topTucked) {
     topTucked = tuck
     syncMedia()
-    if (tuck) topbar.hide()
-    else if (prefs.top) topbar.showInactive()
+    if (tuck) topbar?.hide()
+    else topbar?.showInactive()
   }
 
   const distance = g.side ? (prefs.position === 'left' ? x : g.w - x) : g.h - y
@@ -1247,7 +1274,6 @@ async function start() {
 
   await rebuild()
   dock = create('dock')
-  topbar = create('finder')
   if (prefs.folderShortcut !== 'off' && !folderShortcuts.includes(prefs.folderShortcut)) prefs.folderShortcut = defaults.folderShortcut
   registerFolderShortcut()
   loaded = true
@@ -1287,6 +1313,7 @@ async function start() {
       app,
       dock,
       topbar,
+      getTopbar: () => topbar,
       preferences,
       getSettings: () => settings,
       getQuick: () => quick,
@@ -1314,6 +1341,7 @@ app.on('before-quit', () => {
     windowWatch.stop()
   }
   clearInterval(pointerTimer)
+  clearTimeout(quickIdleTimer)
   if (activeFolderShortcut) globalShortcut.unregister(activeFolderShortcut)
   installing?.abort()
   updates.stop()

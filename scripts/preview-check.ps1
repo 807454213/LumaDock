@@ -5,7 +5,7 @@ New-Item -ItemType Directory "$testDir/native","$testDir/scripts" |Out-Null
 Copy-Item host.cjs "$testDir/host.cjs"
 Copy-Item devices.cjs "$testDir/devices.cjs"
 Copy-Item scripts/preview-check.cjs "$testDir/scripts/"
-Copy-Item native/build.ps1 "$testDir/native/"
+Copy-Item native/build.ps1,native/PipeConsole.cs "$testDir/native/"
 $probe=@'
 if(line.StartsWith("qa-pixels ")){
  var p=line.Split(' ');

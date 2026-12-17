@@ -72,7 +72,7 @@ internal static class Hotspot
 
     static void Main()
     {
-        Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+        PipeConsole.Connect();
         var json = new JavaScriptSerializer();
         string command;
         while ((command = Console.ReadLine()) != null) {

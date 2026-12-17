@@ -83,6 +83,7 @@ internal sealed class BarSpace : Form {
         try{Application.Run();}finally{closing=true;timer.Dispose();Remove();}
     }
     [STAThread] static void Main(){
+        PipeConsole.Connect();
         try{SetThreadDpiAwarenessContext(new IntPtr(-4));}catch(EntryPointNotFoundException){}
         using(var bar=new BarSpace())bar.Run();
     }

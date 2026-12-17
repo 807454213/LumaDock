@@ -5,6 +5,14 @@ const { channel, controller } = require('../devices.cjs')
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
+test('windowless helpers flush UTF-8 pipe responses before stdin closes', { skip: process.platform !== 'win32' }, async t => {
+  const helper = channel(path.resolve(__dirname, '../native/Controls.exe'))
+  t.after(helper.stop)
+  const [invalid, audio] = await Promise.all([helper.ask('无效命令'), helper.ask('get')])
+  assert.match(invalid.error, /命令或数值无效/)
+  assert.ok('volume' in audio && 'muted' in audio)
+})
+
 test('volume feedback follows only successful, audible volume changes', async () => {
   const heard = []
   let audio = { volume: 20, muted: false }

@@ -1,10 +1,8 @@
 import useFreeBarPositions from './useFreeBarPositions'
 import useBarDrag from './useBarDrag'
-import MediaPlayer, { MediaDetails } from './MediaPlayer'
-import FolderPanel from './FolderPanel'
+import MediaPlayer from './MediaPlayer'
 import { FolderOpen } from 'lucide-react'
 import { playIconClick } from './icon-click'
-import CalendarPanel from './CalendarPanel'
 import React, { useRef } from 'react'
 import {
   BatteryFull,
@@ -20,12 +18,9 @@ import {
   WifiOff,
   SlidersHorizontal,
 } from './icons/system'
-import { GlassCard } from '@/components/liquid-glass'
-import ControlCenter from './ControlCenter'
+import { GlassCard } from '@/components/liquid-glass/glass-card'
 import './finder.css'
 import settingsLinks from '../settings-links.json'
-import Connections from './Connections'
-import Hardware from './Hardware'
 import useStatus from './useStatus'
 import { formatClock } from './clock.mjs'
 
@@ -219,25 +214,5 @@ export default function Finder({ active, media, devices: d, call, prefs, quickOp
       </nav>
       {preview?.marker != null && <span className="finder-insertion" aria-hidden="true" style={{left:preview.marker}}/>}
     </header>
-  )
-}
-
-export function QuickPanel({ devices: d, call, quickMode, quickOpen, media, hardware, hotspot, fromCenter, prefs, activeFolderShortcut, folderPaths = [] }) {
-  const { now, power } = useStatus()
-  const onBack = fromCenter ? () => call('center-page', 'controls') : undefined
-  if (!quickOpen) return null
-  if (quickMode === 'controls') {
-    return <ControlCenter d={d} power={power} hotspot={hotspot} call={call} />
-  }
-  if (['volume', 'brightness', 'battery'].includes(quickMode)) {
-    return <Hardware key={quickMode} mode={quickMode} data={hardware?.[quickMode]} call={call} d={d} onBack={onBack} />
-  }
-  const calendar = quickMode === 'calendar'
-  return (
-    <main className={'quick' + (calendar ? ' calendar-panel' : '')}>
-      <GlassCard className={`panel-glass bg-[#f2f7ff]/95 ${quickMode === 'folders' ? 'rounded-[15px]' : 'rounded-[25px]'}`} material="tinted" />
-      {quickMode === 'media' ? <MediaDetails clickMotion={prefs.clickMotion} media={media} call={call}/> : quickMode === 'folders' ? <FolderPanel shortcut={activeFolderShortcut} paths={folderPaths} call={call}/> : calendar ? <CalendarPanel now={now} city={prefs.weatherCity} call={call}/> : <Connections key={quickMode} mode={quickMode} devices={d} call={call}
-        onBack={onBack} onClose={() => call('dismiss')} />}
-    </main>
   )
 }

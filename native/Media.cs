@@ -211,7 +211,7 @@ internal static class Media
 
     static void Main(string[] args)
     {
-        Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+        PipeConsole.Connect();
         watch = Array.IndexOf(args, "--watch") >= 0;
         bool announced = false;
         string line;

@@ -371,7 +371,7 @@ internal static class WindowHost
     static void Main(string[] args)
     {
         try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) {}
-        Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+        PipeConsole.Connect();
         using (var dispatcher = new Control()) {
             dispatcher.CreateControl();
             if (Array.IndexOf(args, "--watch") >= 0) Watch();

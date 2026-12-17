@@ -267,7 +267,7 @@ internal static class Displays
 
     [MTAThread]
     static void Main() {
-        Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+        PipeConsole.Connect();
         string line;
         while ((line = Console.ReadLine()) != null) {
             try { Console.WriteLine(Json.Serialize(Execute(Json.Deserialize<Request>(line)))); }

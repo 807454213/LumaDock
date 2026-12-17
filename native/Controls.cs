@@ -183,7 +183,7 @@ internal static class Controls
     [MTAThread]
     static void Main()
     {
-        Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+        PipeConsole.Connect();
         var json = new JavaScriptSerializer();
         string line;
         while ((line = Console.ReadLine()) != null) Console.WriteLine(json.Serialize(Run(line)));

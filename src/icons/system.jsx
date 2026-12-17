@@ -1,6 +1,6 @@
-import React,{createContext,useContext} from 'react'
+import React,{useContext} from 'react'
 import DeviceIcon from './DeviceIcon'
-export const IconPack=createContext('original')
+import { IconPack } from './IconPack'
 function icon(name){
   function SystemGlyph(props){
     const pack=useContext(IconPack)
