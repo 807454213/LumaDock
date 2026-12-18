@@ -132,20 +132,29 @@ test('resume speed excludes cached bytes, updates below one percent and drops th
     t.mock.timers.tick(500)
   }
   const events = []
+  function checkStats(receivedBytes, bytesPerSecond, remainingSeconds) {
+    assert.deepEqual(events.at(-1).stats, { receivedBytes, totalBytes: data.length, bytesPerSecond, remainingSeconds })
+  }
   async function* body() {
+    checkStats(40000, null, null)
     yield data.subarray(40000, 40200)
     tick()
     assert.equal(events.at(-1).pct, 40)
-    assert.deepEqual(events.at(-1).stats, { bytesPerSecond: 400, remainingSeconds: 150 })
+    checkStats(40200, 400, 150)
     yield data.subarray(40200, 40600)
     tick()
-    assert.deepEqual(events.at(-1).stats, { bytesPerSecond: 600, remainingSeconds: 99 })
-    for (let i = 0; i < 6; i++) tick()
-    assert.deepEqual(events.at(-1).stats, { bytesPerSecond: 0, remainingSeconds: null })
-    yield data.subarray(40600, 41600)
+    checkStats(40600, 600, 99)
+    // The byte count still advances when percent, speed and ETA are unchanged.
+    yield data.subarray(40600, 40900)
     tick()
-    assert.deepEqual(events.at(-1).stats, { bytesPerSecond: 2000, remainingSeconds: 30 })
-    yield data.subarray(41600)
+    assert.equal(events.at(-1).pct, 40)
+    checkStats(40900, 600, 99)
+    for (let i = 0; i < 6; i++) tick()
+    checkStats(40900, 0, null)
+    yield data.subarray(40900, 41900)
+    tick()
+    checkStats(41900, 2000, 30)
+    yield data.subarray(41900)
   }
   await download(release, file, (label, pct, _, stats) => events.push({ label, pct, stats }),
     new AbortController().signal, async () => ({ status: 206, headers: headers(40000), body: body() }),
@@ -252,7 +261,9 @@ test('whole ZIP fallback resets the rate and clears old segments on a failed int
     yield Buffer.from('si')
     time += 500
     t.mock.timers.tick(500)
-    assert.deepEqual(events.at(-1), [25, false, { bytesPerSecond: 4, remainingSeconds: 2 }])
+    assert.deepEqual(events.at(-1), [25, false, {
+      receivedBytes: 2, totalBytes: 8, bytesPerSecond: 4, remainingSeconds: 2,
+    }])
     yield Buffer.from('gnal!!')
   }
   await assert.rejects(download(release, file, (_, ...event) => events.push(event),

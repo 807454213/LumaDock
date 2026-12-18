@@ -6,11 +6,11 @@
 
 ## 下载和使用
 
-**[下载 v0.15.5 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.15.5/LumaDock-0.15.5-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.15.5/LumaDock-0.15.5-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.15.6 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.15.6/LumaDock-0.15.6-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.15.6/LumaDock-0.15.6-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
 
-**[v0.15.5 更新说明](https://github.com/807454213/LumaDock/releases/tag/v0.15.5)** · 软件内更新会显示实时下载速度和预计剩余时间。断点续传时，速度只计算本次新下载的数据。
+**[v0.15.6 更新说明](https://github.com/807454213/LumaDock/releases/tag/v0.15.6)** · 更新时可同时查看已下载大小、安装包总大小、下载速度和预计剩余时间。暂停后仍能看到已保存的进度。
 
-**从 v0.10.3 及以上版本升级**，打开「设置 → 位置与行为 → 检查更新」，点击「下载并更新」。软件会校验发行包、自动解压并重启。安装 v0.15.5 后，下次在软件内更新时即可看到速度和剩余时间。
+**从 v0.10.3 及以上版本升级**，打开「设置 → 位置与行为 → 检查更新」，点击「下载并更新」。软件会校验发行包、自动解压并重启。安装 v0.15.6 后，下次在软件内更新时即可看到已下载大小和总大小。
 
 **从 v0.10.2 或更早版本升级**，请先从系统托盘退出旧版，再按下列步骤手动升级一次。个人设置会保留。
 

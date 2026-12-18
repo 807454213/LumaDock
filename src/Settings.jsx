@@ -47,6 +47,19 @@ const toggles = [
   ['minimize', '从 Dock 最小化时收拢窗口'],
 ]
 
+function downloadSize(download, release) {
+  const total = download.stats?.totalBytes ?? release?.size
+  if (!total) return ''
+  const received = download.stats?.receivedBytes ?? (download.percent === 100 ? total : release.savedBytes || 0)
+  const mb = 1024 * 1024
+  const packageSize = Math.ceil(total / mb) + ' MB'
+  let saved = Math.floor(received / mb) + ' MB'
+  if (received >= total) saved = packageSize
+  else if (received > 0 && received < 1024) saved = received + ' B'
+  else if (received >= 1024 && received < mb) saved = Math.floor(received / 1024) + ' KB'
+  return saved + ' / ' + packageSize
+}
+
 function downloadSpeed(bytes) {
   if (bytes == null) return '正在测速…'
   if (bytes < 1024) return bytes + ' B/s'
@@ -102,6 +115,7 @@ export default function Settings({ prefs, call, devices, loginRevision, updateIn
     label: '下载已暂停 · v' + release.version,
     percent: Math.floor(release.savedBytes * 100 / release.size),
   } : progress
+  const sizeText = download && downloadSize(download, release)
   useEffect(() => { if (progress) setPage("behavior") }, [!!progress])
   const { barOpacity = 28, dockOpacity = 48 } = prefs
   const update = key => value => call('pref', { [key]: value })
@@ -164,8 +178,15 @@ export default function Settings({ prefs, call, devices, loginRevision, updateIn
               </button>}
             </div>
             {download && <div className="update-progress">
-              <div className="update-status"><span role="status">{download.label}</span><span>{download.percent}%</span></div>
-              <progress aria-label="更新下载进度" value={download.percent} max="100" />
+              <div className="update-status">
+                <span role="status">{download.label}</span>
+                <span className="update-amount">
+                  {sizeText && <span className="update-size">{sizeText}</span>}
+                  {download.percent}%
+                </span>
+              </div>
+              <progress aria-label="更新下载进度" aria-valuetext={sizeText ? `${download.percent}%，已下载 ${sizeText}` : undefined}
+                value={download.percent} max="100" />
               {download.stats && <div className="update-stats">
                 <span><ArrowDown size={14} aria-hidden="true" /><span className="sr-only">下载速度</span>{downloadSpeed(download.stats.bytesPerSecond)}</span>
                 <span><Clock3 size={13} aria-hidden="true" />预计剩余 {downloadTime(download.stats.remainingSeconds)}</span>

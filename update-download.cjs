@@ -96,10 +96,10 @@ function trackProgress(size, saved, progress, signal, now) {
     const sameStage = previous?.percent === percent && previous.label === label
     if (sameStage && !sampled) return
     const remaining = speed ? Math.ceil((size - received) / speed) : null
-    if (sameStage && previous.speed === speed && previous.remaining === remaining) return
-    previous = { percent, label, speed, remaining }
+    if (sameStage && previous.received === received && previous.speed === speed && previous.remaining === remaining) return
+    previous = { percent, label, received, speed, remaining }
     progress(label, percent, resumable, received < size
-      ? { bytesPerSecond: speed, remainingSeconds: remaining } : undefined)
+      ? { receivedBytes: received, totalBytes: size, bytesPerSecond: speed, remainingSeconds: remaining } : undefined)
   }
 
   function sample() {
