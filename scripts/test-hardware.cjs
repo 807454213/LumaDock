@@ -20,8 +20,12 @@ const factory=file=>({stop(){},ask:async line=>{
  return {items:['external','internal'].map((id,i)=>({id,writable:true,primary:!i,value:id===req.id?req.value:35}))}
 }})
 async function testInputPage(){
- const requests=[]
- const api=create({notify(){},factory:()=>({stop(){},async ask(line){
+ const requests=[],levels=[]
+ const api=create({notify(){},onInputLevel:(id,value)=>levels.push([id,value]),factory:()=>({stop(){},async ask(line){
+   if(line==='peak'||line==='stop-peak'){
+     requests.push(line)
+     return line==='peak'?42:true
+   }
    requests.push(JSON.parse(line))
    await new Promise(resolve=>setImmediate(resolve))
    return {items:[],inputs:[{id:'mic',active:true}]}
@@ -32,17 +36,63 @@ async function testInputPage(){
    api.open('volume','input') // switch before the first output read returns
    await flush()
    assert.deepEqual(requests,[{action:'list'},{action:'list',page:'input'}])
+   assert.equal(api.watchInput('other'),false)
+   assert.equal(api.watchInput('mic'),true)
+   assert.equal(api.watchInput('mic'),true)
+   await flush()
+   assert.deepEqual(levels,[['mic',42]])
+   assert.equal(requests.filter(r=>r==='peak').length,1)
    api.run({mode:'volume',action:'select-input',id:'mic'})
    await flush()
    assert.deepEqual(requests.at(-1),{action:'select-input',id:'mic',page:'input'})
    api.open('volume','output')
    await flush()
+   assert.equal(requests.at(-2),'stop-peak')
+   assert.equal(api.watchInput('mic'),false)
    assert.deepEqual(requests.at(-1),{action:'list'})
+   api.open('volume','input')
+   await flush()
+   assert.ok(api.watchInput('mic'))
    api.open(null)
+   await flush()
+   assert.deepEqual(levels,[['mic',42]])
+   assert.equal(requests.at(-1),'stop-peak')
+   assert.equal(api.watchInput('mic'),false)
    api.run({mode:'volume',page:'input'})
    await flush()
    assert.deepEqual(requests.at(-1),{action:'list'})
  }finally{api.stop()}
+}
+async function testPeakTimeout(){
+ const levels=[]
+ let stopped=0,peak=60
+ const api=create({notify(){},onInputLevel:(_,value)=>levels.push(value),factory:()=>({stop(){},async ask(line){
+   if(line==='peak')return peak
+   if(line==='stop-peak'){stopped++;return true}
+   return {items:[],inputs:[{id:'mic',active:true}]}
+ }})})
+ const flush=()=>new Promise(resolve=>setImmediate(resolve))
+ mock.timers.enable({apis:['setInterval','setTimeout']})
+ try{
+   api.open('volume','input')
+   await flush()
+   assert.ok(api.watchInput('mic'))
+   await flush()
+   mock.timers.tick(50);await flush()
+   assert.deepEqual(levels,[60])
+   peak=0
+   for(let i=0;i<15;i++){mock.timers.tick(50);await flush()}
+   assert.equal(levels.at(-1),0)
+   peak=87
+   mock.timers.tick(50);await flush()
+   assert.equal(levels.at(-1),87)
+   mock.timers.tick(1500);await flush()
+   assert.equal(stopped,1)
+   const count=levels.length
+   peak=20
+   mock.timers.tick(500);await flush()
+   assert.equal(levels.length,count)
+ }finally{api.stop();mock.timers.reset()}
 }
 async function testWheel(){
  let actual=30,watch=true,idleMs
@@ -100,6 +150,7 @@ async function testWheel(){
 }
 async function test(){
  await testInputPage()
+ await testPeakTimeout()
  await testWheel()
  const api=create({factory,notify(){}})
  for(const mode of ['brightness','volume','battery'])api.open(mode)
@@ -130,6 +181,8 @@ async function test(){
  api.stop()
  const safe=create({factory,readonly:true,notify(){}})
  safe.run({mode:'volume'});await wait(25)
+ safe.open('volume','input');await wait(25)
+ assert.equal(safe.watchInput('mic2'),false)
  assert.equal(safe.run({mode:'volume',action:'select',id:'b'}),false)
  assert.equal(safe.run({mode:'volume',action:'select-input',id:'mic2'}),false)
  assert.equal(safe.run({mode:'brightness',action:'adjust',delta:2}),false)

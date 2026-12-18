@@ -248,14 +248,14 @@ module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick
           const active=inputs.querySelector('[aria-pressed=true]')
           const volume=active?.querySelector('.hw-input-volume')
           return {inputs:inputs.querySelectorAll('.hw-input').length,activeInputs:inputs.querySelectorAll('[aria-pressed=true]').length,
-            inputVolume:volume?.textContent,validVolume:!active||!!volume&&/(100|[1-9]?[0-9])%|不可用/.test(volume.textContent),
+            inputLevel:volume?.textContent,validLevel:!active||!!volume&&/电平不可用|已静音/.test(volume.textContent),
             inactiveVolumes:inputs.querySelectorAll('[aria-pressed=false] .hw-input-volume').length,
             inputOnly:!panel.querySelector('.hw-output,.hw-devices[aria-label=播放设备],.hw-meter'),
             first:!active||active===inputs.querySelector('.hw-input'),overflow:panel.scrollWidth>panel.clientWidth,
             visible:inputs.getBoundingClientRect().top<panel.getBoundingClientRect().bottom}
         })()`)
         Object.assign(results.volumeTest,audio)
-        if(!audio.validVolume||audio.inactiveVolumes)throw Error('麦克风音量显示异常')
+        if(!audio.validLevel||audio.inactiveVolumes)throw Error('麦克风电平显示异常')
         if(!audio.inputOnly||!audio.first||audio.activeInputs>1||audio.overflow||!audio.visible)throw Error('麦克风输入列表异常')
         await wc.executeJavaScript("document.querySelector('.hw-input:enabled')?.click()")
         await sleep(100)

@@ -185,6 +185,11 @@ function refreshControls() {
 }
 
 const hardware = require('./hardware.cjs').create({
+  onInputLevel(id, level) {
+    if (!closing && quickOpen && quickMode === 'volume' && soundPage === 'input' && quick?.isVisible()) {
+      quick.webContents.send('input-level', id, level)
+    }
+  },
   watchBrightness: () => prefs.top && !prefs.barLayout.hidden.includes('brightness') && !topTucked,
   readonly: smoke,
   notify(mode, action) {
@@ -528,6 +533,7 @@ function create(kind, section) {
   let crashes = []
   wc.on('render-process-gone', (_, details) => {
     if (closing) return
+    if (win === quick && quickMode === 'volume' && soundPage === 'input') closeQuick()
     if (kind === 'dock') {
       hover = false
       host.request('unpreview')
@@ -1081,6 +1087,10 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       return connections.run(arg)
     case 'dismiss':
       return closeQuick()
+    case 'watch-input':
+      if (!quickOpen || quickMode !== 'volume' || soundPage !== 'input' ||
+          quick?.webContents !== event.sender || !quick.isVisible()) return false
+      return hardware.watchInput(arg)
     case 'hardware':
       if (!quickOpen || quick?.webContents !== event.sender || arg?.mode !== quickMode) {
         return false

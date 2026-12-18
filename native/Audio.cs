@@ -51,6 +51,19 @@ internal static class Audio
         void GetPeakValue(out float value);
     }
 
+    [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioClient {
+        void Initialize(int mode, uint flags, long duration, long period, IntPtr format, IntPtr session);
+        void GetBufferSize(out uint frames);
+        void GetStreamLatency(out long latency);
+        void GetCurrentPadding(out uint frames);
+        void IsFormatSupported(int mode, IntPtr format, IntPtr match);
+        void GetMixFormat(out IntPtr format);
+        void GetDevicePeriod(out long normal, out long minimum);
+        void Start();
+        void Stop();
+    }
+
     // Windows' non-public policy interface. Only SetDefaultEndpoint is invoked.
     [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")]
     class PolicyClient {}
@@ -74,10 +87,77 @@ internal static class Audio
         public bool active, playing;
     }
     sealed class DefaultInput : Item {
-        public int? volume;
         public bool? muted;
     }
     static void Release(object value) { if (value != null) Marshal.ReleaseComObject(value); }
+
+    // The command loop owns these COM references on one thread. An idle capture
+    // endpoint can report zero until a shared stream is running. Only read the
+    // endpoint peak, never request an audio buffer or copy microphone samples.
+    sealed class InputMeter : IDisposable {
+        string target;
+        IAudioClient client;
+        IMeter meter;
+
+        public void Watch(string id) {
+            if (target == id) return;
+            Stop();
+            target = id;
+        }
+
+        void Start() {
+            IDevices devices = null;
+            IDevice device = null;
+            IntPtr format = IntPtr.Zero;
+            try {
+                devices = (IDevices)new Enumerator();
+                devices.GetDefaultAudioEndpoint(Capture, Multimedia, out device);
+                string id;
+                device.GetId(out id);
+                if (id != target) return;
+                object control;
+                Guid iid = typeof(IMeter).GUID;
+                device.Activate(ref iid, AllContexts, IntPtr.Zero, out control);
+                meter = (IMeter)control;
+                iid = typeof(IAudioClient).GUID;
+                device.Activate(ref iid, AllContexts, IntPtr.Zero, out control);
+                client = (IAudioClient)control;
+                client.GetMixFormat(out format);
+                client.Initialize(0, 0, 1000000, 0, format, IntPtr.Zero);
+                client.Start();
+            } finally {
+                if (format != IntPtr.Zero) Marshal.FreeCoTaskMem(format);
+                Release(device);
+                Release(devices);
+            }
+        }
+
+        public int Peak() {
+            if (target == null) return -1;
+            try {
+                if (meter == null) Start();
+                if (meter != null) {
+                    float peak;
+                    meter.GetPeakValue(out peak);
+                    return Math.Min(100, Math.Max(0, (int)Math.Round(peak * 100.0)));
+                }
+            } catch (COMException) { /* Unplugged, exclusive use or microphone permission denied. */ }
+            Stop();
+            return -1;
+        }
+
+        public void Stop() {
+            target = null;
+            if (client != null) {
+                try { client.Stop(); } catch (COMException) {}
+                Release(client);
+                client = null;
+            }
+            Release(meter);
+            meter = null;
+        }
+        public void Dispose() { Stop(); }
+    }
 
     static string GetDefault(IDevices devices, int flow, int role)
     {
@@ -130,13 +210,13 @@ internal static class Audio
                     item.name = FriendlyName(device, flow);
                     item.active = id == current;
                     items.Add(item);
-                    // Read the Windows volume setting only. Never open a capture stream or
-                    // sample a microphone peak meter. Also skip playback meters on this page.
                     var mic = item as DefaultInput;
                     if (mic != null) {
                         var volumeId = typeof(IAudioEndpointVolume).GUID;
                         device.Activate(ref volumeId, AllContexts, IntPtr.Zero, out control);
-                        EndpointVolume.Read((IAudioEndpointVolume)control, out mic.volume, out mic.muted);
+                        bool muted;
+                        ((IAudioEndpointVolume)control).GetMute(out muted);
+                        mic.muted = muted;
                     }
                     if (flow == Capture || inputPage) continue;
                     var guid = typeof(IMeter).GUID;
@@ -217,18 +297,21 @@ internal static class Audio
         }
     }
 
-    static object Run(Dictionary<string, string> request)
+    static object Run(Dictionary<string, string> request, InputMeter input)
     {
         string action, id, page;
         request.TryGetValue("action", out action);
         request.TryGetValue("id", out id);
         bool inputPage = request.TryGetValue("page", out page) && page == "input";
+        if (!inputPage || action == "select-input") input.Stop();
         IDevices devices = null;
         try {
             devices = (IDevices)new Enumerator();
             string error, inputError;
             var items = Endpoints(devices, Render, inputPage, action == "select", id, out error);
             var inputs = Endpoints(devices, Capture, inputPage, action == "select-input", id, out inputError);
+            var active = inputs.Find(item => item.active) as DefaultInput;
+            input.Watch(active != null && active.muted != true ? active.id : null);
             if (action != "list" && action != "select" && action != "select-input") error = "不支持的音频操作。";
             return new { items, inputs, error, inputError };
         } finally { Release(devices); }
@@ -240,10 +323,16 @@ internal static class Audio
         PipeConsole.Connect();
         var json = new JavaScriptSerializer();
         string line;
-        while ((line = Console.ReadLine()) != null) {
-            try { Console.WriteLine(json.Serialize(Run(json.Deserialize<Dictionary<string,string>>(line)))); }
-            catch (Exception) {
-                Console.WriteLine(json.Serialize(new { items = new object[0], error = "无法读取音频设备，请检查 Windows 音频服务。" }));
+        using (var input = new InputMeter()) {
+            while ((line = Console.ReadLine()) != null) {
+                try {
+                    if (line == "peak") Console.WriteLine(input.Peak());
+                    else if (line == "stop-peak") { input.Stop(); Console.WriteLine("true"); }
+                    else Console.WriteLine(json.Serialize(Run(json.Deserialize<Dictionary<string,string>>(line), input)));
+                } catch (Exception) {
+                    input.Stop();
+                    Console.WriteLine(json.Serialize(new { items = new object[0], error = "无法读取音频设备，请检查 Windows 音频服务。" }));
+                }
             }
         }
     }

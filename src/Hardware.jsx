@@ -26,14 +26,57 @@ export function Meter({label,value,icon:Icon,write,disabled=false,action,title})
   {value!=null&&!disabled&&<RangeSlider size="sm" color="#2676ed" theme="light" label="" name={label} min={0} max={100} step={1} value={shown} showValue={false} onChange={change}/>}
  </div>
 }
-function InputVolume({volume,muted}){
- if(volume===undefined)return null
- return <span className="hw-input-volume" data-muted={!!muted} title="Windows 默认麦克风的输入音量">
-  · {muted&&'已静音 · '}音量
-  {volume==null?'不可用':<>
-    <span aria-hidden="true" className="hw-input-track"><span style={{width:volume+'%'}}/></span>
-    <b>{volume}%</b>
-  </>}
+function InputLevel({id,muted,call}){
+ const surface=useRef(null)
+ const [failed,setFailed]=useState(false)
+ useEffect(()=>{
+   const canvas=surface.current
+   const scale=window.devicePixelRatio
+   canvas.width=Math.round(120*scale)
+   canvas.height=Math.round(18*scale)
+   const ctx=canvas.getContext('2d')
+   const color=getComputedStyle(canvas).color
+   ctx.scale(scale,scale)
+   ctx.font='600 12px "Segoe UI", sans-serif'
+   ctx.textBaseline='middle'
+   let alive=true,unavailable=false
+   // Keep the changing pixels in one small surface without animating the glass panel.
+   function display(level){
+     if(!alive)return
+     if(unavailable!==(level===null)){
+       unavailable=level===null
+       setFailed(unavailable)
+     }
+     if(level===null)return
+     ctx.clearRect(0,0,120,18)
+     ctx.fillStyle='#dce6f4'
+     ctx.beginPath()
+     ctx.roundRect(0,6,80,6,3)
+     ctx.fill()
+     ctx.fillStyle=color
+     if(level>0){
+       ctx.beginPath()
+       ctx.roundRect(0,6,level*0.8,6,3)
+       ctx.fill()
+     }
+     ctx.fillText(level===undefined?'—':level+'%',85,9)
+     if(level!==undefined)canvas.setAttribute('aria-valuenow',level)
+   }
+   display(muted?0:undefined)
+   if(muted)return
+   const unsubscribe=window.dock.onInputLevel(id,display)
+   async function renew(){
+     if(!await call('watch-input',id).catch(()=>false))display(null)
+   }
+   renew()
+   const timer=setInterval(renew,1000)
+   return()=>{alive=false;clearInterval(timer);unsubscribe()}
+ },[id,muted,call])
+ const unavailable=!muted&&failed
+ const tooltip=unavailable?'请检查 Windows 麦克风权限和设备连接':'麦克风实时输入电平'
+ return <span className="hw-input-volume" data-muted={!!muted} title={tooltip}>
+  · {muted?'已静音':unavailable?'电平不可用':'实时'}
+  <canvas hidden={unavailable} ref={surface} role="meter" aria-label="实时输入电平" aria-valuemin="0" aria-valuemax="100"/>
  </span>
 }
 function AudioDevices({items=[],error,input=false,call}){
@@ -71,7 +114,7 @@ function AudioDevices({items=[],error,input=false,call}){
        <span title={item.name}>{item.name}
          {(item.active||item.playing||target===item.id)&&<small>
           {target===item.id?'正在切换…':item.active?role:''}
-          {input&&item.active&&<InputVolume volume={item.volume} muted={item.muted}/>}
+          {input&&item.active&&<InputLevel key={String(!!item.muted)} id={item.id} muted={item.muted} call={call}/>}
           {item.playing&&<><AudioLines size={14}/>正在播放</>}
          </small>}
        </span>

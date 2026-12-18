@@ -18,7 +18,7 @@ const BRIGHTNESS_ERRORS = {
   'display-query-failed': '无法读取显示器信息。',
 }
 
-function create({ notify, readonly = false, factory = channel, watchBrightness = () => true }) {
+function create({ notify, onInputLevel = () => {}, readonly = false, factory = channel, watchBrightness = () => true }) {
   const state = {}
   const helpers = {}
   const pending = {}
@@ -29,6 +29,54 @@ function create({ notify, readonly = false, factory = channel, watchBrightness =
   let tick = 0
   let visible = null
   let inputPage = false
+  let peakBusy = false
+  let peakLease = null
+  let peakTimer = null
+  let peakId = null
+  let lastPeak
+
+  function stopPeak(release = true) {
+    if (!peakLease) return
+    clearTimeout(peakLease)
+    clearInterval(peakTimer)
+    peakLease = null
+    peakId = null
+    lastPeak = undefined
+    if (release) helpers.volume.ask('stop-peak', 1500).catch(() => {})
+  }
+
+  function watchInput(id) {
+    if (readonly || closed || !inputPage) return false
+    const current = state.volume?.inputs?.find(item => item.active)
+    if (!current || id !== current.id || current.muted) return false
+    if (peakId !== id) stopPeak()
+    // Release the stream even if the renderer stops responding while still visible.
+    if (peakLease) peakLease.refresh()
+    else {
+      peakId = id
+      peakLease = setTimeout(stopPeak, 2200)
+      peakTimer = setInterval(samplePeak, 50)
+      samplePeak()
+    }
+    return true
+  }
+
+  async function samplePeak() {
+    if (peakBusy || closed || !peakLease || working.has('volume')) return
+    peakBusy = true
+    const lease = peakLease
+    let value
+    try { value = await helpers.volume.ask('peak', 1500) } catch {}
+    peakBusy = false
+    if (lease !== peakLease || closed) return
+    // Fast attack, short decay. Only send a number when the displayed level changes.
+    const next = Number.isInteger(value) && value >= 0 && value <= 100
+      ? Math.max(value, Math.floor((lastPeak || 0) * 0.72)) : null
+    if (next !== lastPeak) {
+      lastPeak = next
+      onInputLevel(peakId, next)
+    }
+  }
 
   function stopPolling() {
     if (timer) {
@@ -79,6 +127,11 @@ function create({ notify, readonly = false, factory = channel, watchBrightness =
         if (mode === 'volume' && !Array.isArray(result.inputs)) {
           result.inputs = []
           result.inputError = result.inputError || result.error || '无法读取输入设备，请刷新重试。'
+        }
+        if (mode === 'volume' && peakLease && !result.inputs.some(i => i.active && !i.muted && i.id === peakId)) {
+          // A normal device list already released the old native stream and may
+          // have armed a different default. Do not clear the new target.
+          stopPeak(!!result.inputError)
         }
         if (mode === 'volume' && req.action !== 'list') {
           const input = req.action === 'select-input'
@@ -162,6 +215,7 @@ function create({ notify, readonly = false, factory = channel, watchBrightness =
   function open(mode, page) {
     visible = mode
     inputPage = mode === 'volume' && page === 'input'
+    if (!inputPage) stopPeak()
     if (mode === 'controls') run({ mode: 'brightness' })
     else if (Object.hasOwn(programs, mode)) run({ mode })
     if (mode) startPolling()
@@ -170,6 +224,7 @@ function create({ notify, readonly = false, factory = channel, watchBrightness =
 
   return {
     run,
+    watchInput,
     primary,
     state,
     open,
@@ -186,6 +241,9 @@ function create({ notify, readonly = false, factory = channel, watchBrightness =
     },
     stop() {
       closed = true
+      clearTimeout(peakLease)
+      clearInterval(peakTimer)
+      peakLease = null
       clearInterval(backgroundRead)
       stopPolling()
       for (const helper of Object.values(helpers)) helper.stop()
