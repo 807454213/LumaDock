@@ -1,6 +1,7 @@
 import useFreeBarPositions from './useFreeBarPositions'
 import useBarDrag from './useBarDrag'
 import MediaPlayer from './MediaPlayer'
+import StatusClock from './StatusClock'
 import { FolderOpen, Bell, Layers } from 'lucide-react'
 import { playIconClick } from './icon-click'
 import React, { useRef } from 'react'
@@ -64,6 +65,7 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
 
   const { left, right, hidden } = prefs.barLayout
   const centered = prefs.centerClock && !hidden.includes('calendar')
+  const statusClock = centered && prefs.clockStatus
   const { preview, handlers } = useBarDrag(prefs.barLayout, centered, prefs.barDragSnap, change => call('pref',change))
 
   function button(action, tooltip, Icon, fn, children, extra = {}) {
@@ -158,13 +160,16 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
     controls: button('controls', '控制中心', SlidersHorizontal, e => open(e), null, selected('controls')),
     calendar: button(
       'calendar',
-      '月历',
+      statusClock ? [clock.date, clock.time, '打开月历'].filter(Boolean).join(' · ') : '月历',
       null,
       e => open(e, 'calendar'),
-      <>
+      statusClock ? <StatusClock clock={clock} now={now} prefs={prefs} devices={d} power={power}
+        media={media} shelfCount={shelfCount} moving={!!preview} light={skin === 'light'}
+        opened={quickOpen && quickMode === 'calendar'} /> : <>
         {clock.date && <span>{clock.date}</span>}
         <time>{clock.time}</time>
       </>,
+      statusClock ? { className: 'status-clock', ...selected('calendar'), title: '点击打开月历 · 拖动调整位置 · 右键打开日期和时间设置' } : {},
     ),
   }
 

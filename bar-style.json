@@ -9,5 +9,6 @@
   "timeFormat": "24",
   "showWeekday": true,
   "showSeconds": false,
-  "centerClock": false
+  "centerClock": true,
+  "clockStatus": true
 }

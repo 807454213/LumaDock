@@ -50,7 +50,7 @@ export function BarPreview({prefs,devices}){
   useFreeBarPositions(preview, !prefs.barDragSnap, layout, centered, 11)
   return <div ref={preview} className="sample-bar" data-free={!prefs.barDragSnap || undefined}>
     <GlassCard material="tinted" className="sample-surface rounded-[11px]" style={{opacity:prefs.barOpacity/100}}/>
-    {centered&&<span className="sample-clock bar-example" data-action="calendar"><time data-clock-preview>{[clock.date,clock.time].filter(Boolean).join(' ')}</time></span>}
+    {centered&&<span className={'sample-clock bar-example'+(prefs.clockStatus?' sample-status':'')} data-action="calendar"><time data-clock-preview>{[clock.date,clock.time].filter(Boolean).join(' ')}</time></span>}
     {sides.map(side=><span className="sample-group" data-side={side} key={side} style={{gap:prefs.barGap*.42}}>
       {layout[side].filter(id=>!layout.hidden.includes(id)&&!(centered&&id==='calendar')).map(id=>{
         const [label,Icon]=entries[id]
@@ -78,9 +78,9 @@ function ClockSettings({prefs,call}){
       </select>
     </label>
     <div className="clock-options">
-    {[['showWeekday','星期'],['showSeconds','秒'],['centerClock','日期时间居中']].map(([key,label])=>
+    {[['showWeekday','星期'],['showSeconds','秒'],['centerClock','居中'],['clockStatus','动态状态']].map(([key,label])=>
       <div key={key} data-clock={key}>
-        <Switch label={label} labelSide="left" name={key} size="sm" theme="light" color="#2676ed"
+        <Switch label={label} disabled={key==='clockStatus'&&!prefs.centerClock} labelSide="left" name={key} size="sm" theme="light" color="#2676ed"
           checked={prefs[key]} onChange={value=>call('pref',{[key]:value})}/>
       </div>)}
     </div>

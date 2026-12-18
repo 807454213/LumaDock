@@ -1,0 +1,74 @@
+.finder.clock-centered button.status-clock,
+.finder.clock-centered button.status-clock:hover,
+.finder.clock-centered button.status-clock[aria-pressed=true] {
+  padding:0;
+  background:transparent;
+  border-radius:999px;
+  filter:none;
+}
+.finder.clock-centered button.status-clock:focus-visible {outline:2px solid #81bfff;outline-offset:1px}
+.status-clock .clock-shell {
+  position:relative;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  isolation:isolate;
+  height:29px;
+  padding:0 15px;
+  color:#f7fbff;
+  font-weight:550;
+  letter-spacing:.005em;
+  --clock-accent:#93ddff;
+}
+.clock-shell[data-kind=brightness] {--clock-accent:#ffdb89}
+.clock-shell[data-kind=mute] {--clock-accent:#ffada6}
+.clock-shell[data-kind=music] {--clock-accent:#d2bcff}
+.clock-shell[data-kind=battery] {--clock-accent:#8ff3ca}
+.light .status-clock .clock-shell {color:#142e49;--clock-accent:#186ec4}
+.status-clock .clock-lens,.status-clock .clock-glass {
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+}
+.status-clock .clock-lens {z-index:-1}
+/* Keep the hit target stable while the date and notification replace each other. */
+.status-clock .clock-shell>* {pointer-events:none}
+.status-clock .clock-date,.status-clock .clock-note {
+  display:flex;
+  align-items:center;
+  gap:7px;
+  min-width:0;
+  color:inherit;
+}
+.status-clock .clock-date {opacity:.9}
+.status-clock .clock-shell time {line-height:1;display:flex;align-items:center;letter-spacing:.015em;font-weight:650}
+.status-clock .clock-shell :is(.clock-date,.clock-note)+time::before {
+  content:'';
+  height:12px;
+  width:1px;
+  background:currentColor;
+  opacity:.26;
+  margin:0 10px;
+}
+.status-clock .clock-note {width:clamp(162px,13vw,196px);font-size:12px;justify-content:center}
+.status-clock .clock-note svg,.status-clock .clock-date svg {color:var(--clock-accent)}
+.status-clock .clock-note-text {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.status-clock .clock-track {position:relative;flex:1;height:4px;border-radius:8px;background:#ffffff35;overflow:hidden}
+.light .status-clock .clock-track {background:#25598527}
+.status-clock .clock-track>span {display:block;height:100%;border-radius:inherit;background:var(--clock-accent);transform-origin:left}
+.status-clock .clock-value {min-width:34px;text-align:right;font-weight:650}
+@media (prefers-reduced-motion: no-preference) {
+  .clock-shell[data-motion=true] :is(.clock-date,.clock-note) {animation:clock-appear .24s cubic-bezier(.25,.72,.3,1)}
+  .clock-shell[data-motion=true] .clock-track>span {transition:transform .12s ease-out}
+}
+@keyframes clock-appear {from{opacity:0;translate:0 3px}}
+@media(max-width:800px) {
+  .status-clock .clock-shell {padding:0 10px}
+  .status-clock .clock-note {width:128px;gap:4px}
+  .status-clock .clock-shell[data-kind=idle] .clock-date {display:none}
+  .status-clock .clock-shell[data-kind=idle] time::before {content:none}
+}
+@media(max-width:600px) {
+  .status-clock .clock-shell time {font-size:12px}
+  .status-clock .clock-shell[data-kind=date] .clock-date {font-size:11px}
+}

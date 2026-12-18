@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {formatDate,formatClock} from '../src/clock.mjs'
+import {clockChange} from '../src/clock-status.mjs'
 
 test('Chinese, numeric and hidden dates use the local calendar',()=>{
   const day=new Date(2026,1,3,0,5,9)
@@ -19,4 +20,24 @@ test('AM, noon, PM, seconds and local day rollover',()=>{
   assert.equal(formatClock(at(13),style).time,'下午 1:05:09')
   assert.equal(formatClock(at(23,59,59),{showSeconds:true}).time,'23:59:59')
   assert.deepEqual(formatClock(at(24,0,0),{dateFormat:'iso'}),{date:'2027-01-01 周五',time:'00:00'})
+})
+
+const idle={volume:42,muted:false,brightness:30,charging:true,shelfCount:2,playing:true,title:'曲目一',artist:'音乐家'}
+const update=patch=>clockChange(idle,{...idle,...patch})
+test('status clock ignores initialization, disconnected sensors, timeline ticks and removals',()=>{
+  assert.equal(clockChange(null,idle),null)
+  assert.equal(clockChange({},idle),null)
+  assert.equal(update({volume:null,brightness:null,charging:undefined}),null)
+  assert.equal(update({shelfCount:1,position:400,playing:false}),null)
+  assert.equal(update({title:'曲目二',playing:false}),null)
+  assert.equal(update({title:''}),null)
+})
+test('status clock represents zero levels, changes, mute and connected devices',()=>{
+  assert.deepEqual(update({volume:0}),{kind:'volume',text:'音量',level:0})
+  assert.deepEqual(update({brightness:0}),{kind:'brightness',text:'亮度',level:0})
+  assert.equal(update({muted:true,volume:0}).kind,'mute')
+  assert.equal(clockChange({...idle,muted:true},idle).level,42)
+  assert.equal(update({charging:false}).kind,'battery')
+  assert.equal(update({shelfCount:5}).text,'已暂存 3 项')
+  assert.deepEqual(update({title:'曲目二'}),{kind:'music',text:'曲目二 · 音乐家'})
 })

@@ -67,13 +67,14 @@ module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick
    }
    const original=require('./bar-layout.json')
    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
-   const matches=async()=>same(await barOrder(),[layout().left,layout().right].map(keys=>keys.filter(k=>!layout().hidden.includes(k))))
+   const matches=async()=>same(await barOrder(),[layout().left,layout().right].map(keys=>keys.filter(k=>!layout().hidden.includes(k)&&!(k==='calendar'&&savedPrefs().centerClock))))
    const savedPrefs=()=>JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'dock.json'),'utf8')).prefs
    const barStyle=require('./bar-style.json')
    async function selectClock(selector,value){
      await sc.executeJavaScript("(()=>{const el=document.querySelector('"+selector+"');el.value='"+value+"';el.dispatchEvent(new Event('change',{bubbles:true}))})()")
      await sleep(250)
    }
+   if(savedPrefs().centerClock)await barClick('[data-clock=centerClock] [role=switch]')
    const clockText=()=>topbar.webContents.executeJavaScript("document.querySelector('[data-action=calendar]').textContent")
    await selectClock('[data-date-format]','iso')
    await selectClock('[data-time-format]','12')
@@ -89,6 +90,21 @@ module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick
    if(!results.centerClock.center||!results.centerClock.clear||!savedPrefs().centerClock)throw Error('时钟未居中')
    await sleep(500);await take(settings,'clock-format')
    await take(topbar,'centered')
+   const clockState=()=>topbar.webContents.executeJavaScript("(()=>{const n=document.querySelector('.clock-shell');return n&&{kind:n.dataset.kind,width:n.offsetWidth,glass:!!n.querySelector('[data-glass-host]'),time:!!n.querySelector('time')}})()")
+   const idleClock=await clockState()
+   if(!idleClock?.glass||!idleClock.time)throw Error('动态时钟未加载')
+   await topbar.webContents.executeJavaScript("window.dock.call('shelf-drop',['C:/Demo/设计方案.pdf'])")
+   await sleep(550)
+   const expandedClock=await clockState()
+   if(expandedClock?.kind!=='shelf'||expandedClock.width<=idleClock.width||!expandedClock.time||!(await clockPlacement()).center)throw Error('动态状态未展开')
+   await take(topbar,'clock-status')
+   for(let n=0;n<35&&(await clockState())?.kind!=='idle';n++)await sleep(100)
+   if((await clockState())?.width!==idleClock.width)throw Error('动态状态未收起')
+   await barClick('[data-clock=clockStatus] [role=switch]')
+   if(await clockState()||!savedPrefs().centerClock||!(await clockPlacement()).center)throw Error('关闭动态状态异常')
+   await barClick('[data-clock=clockStatus] [role=switch]')
+   if(!(await clockState())?.glass)throw Error('重新启用动态状态失败')
+   results.clockStatus={idle:idleClock.width,expanded:expandedClock.width}
    await barClick('[data-item=calendar] [role=switch]')
    if(await topbar.webContents.executeJavaScript("!!document.querySelector('[data-action=calendar]')"))throw Error('居中时钟未隐藏')
    await barClick('[data-item=calendar] [role=switch]')
@@ -123,9 +139,9 @@ module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick
    results.barStyle={size,gap,baseline}
    for(const [barIconSize,barGap] of [[12,4],[26,32]]){
      change({barIconSize,barGap});await sleep(550)
-     const dimensions=await topbar.webContents.executeJavaScript("Array.from(document.querySelectorAll('.finder button svg'),svg=>svg.getBoundingClientRect().width)")
+     const dimensions=await topbar.webContents.executeJavaScript("Array.from(document.querySelectorAll('.finder button:not(.status-clock) svg'),svg=>svg.getBoundingClientRect().width)")
      if(!dimensions.length||dimensions.some(w=>w!==barIconSize))throw Error('图标尺寸不一致 '+dimensions)
-     const overflow=await sc.executeJavaScript("(()=>{const n=document.querySelector('.bar-demo .sample-bar');const bounds=n.getBoundingClientRect(),items=[...n.querySelectorAll('.bar-example')].map(el=>el.getBoundingClientRect());return items.some((r,i)=>r.right>bounds.right||r.left<bounds.left||(i&&r.left<items[i-1].right-1))})()")
+     const overflow=await sc.executeJavaScript("(()=>{const n=document.querySelector('.bar-demo .sample-bar');const bounds=n.getBoundingClientRect(),items=[...n.querySelectorAll('.bar-example')].map(el=>el.getBoundingClientRect()).sort((a,b)=>a.left-b.left);return items.some((r,i)=>r.right>bounds.right||r.left<bounds.left||(i&&r.left<items[i-1].right-1))})()")
      if(barIconSize===26||overflow)await take(settings,'bar-large');if(overflow)throw Error('顶部栏预览超出边界 '+barIconSize)
    }
    change({barGap:33,barIconSize:-1})

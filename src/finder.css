@@ -19,8 +19,8 @@
 
 .finder [data-action=volume] span,.finder [data-action=brightness] span{min-width:30px}
 @media(max-width:1040px){.finder button{padding-inline:min(9px,calc(var(--bar-gap)/2))}}
-@media(max-width:800px){.finder [data-action=desktop] span,.finder [data-action=calendar] span{display:none}.finder button{padding-inline:min(5px,calc(var(--bar-gap)/2))}}
-@media(max-width:560px){.finder button span,.finder strong,.finder i{display:none}}
+@media(max-width:800px){.finder [data-action=desktop] span,.finder [data-action=calendar]:not(.status-clock) span{display:none}.finder button{padding-inline:min(5px,calc(var(--bar-gap)/2))}}
+@media(max-width:560px){.finder button:not(.status-clock) span,.finder strong,.finder i{display:none}}
 .finder.clock-centered{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);column-gap:8px}
 .finder.clock-centered nav{width:max-content;justify-self:start;transform-origin:left center;transform:scale(var(--side-scale,1))}
 .finder.clock-centered nav.right-tools{justify-self:end;transform-origin:right center}
