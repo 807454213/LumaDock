@@ -6,11 +6,11 @@
 
 ## 下载和使用
 
-**[下载 v0.15.3 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.15.3/LumaDock-0.15.3-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.15.3/LumaDock-0.15.3-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.15.4 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.15.4/LumaDock-0.15.4-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.15.4/LumaDock-0.15.4-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
 
-**[v0.15.3 更新说明](https://github.com/807454213/LumaDock/releases/tag/v0.15.3)** · 声音输出和麦克风输入分开显示，支持切换默认麦克风、查看实时输入电平。控制中心新增 Windows 设置入口。
+**[v0.15.4 更新说明](https://github.com/807454213/LumaDock/releases/tag/v0.15.4)** · 软件内更新支持分段下载和断点续传。可随时暂停，重启后继续下载。网络短暂中断时会自动重试。
 
-**从 v0.10.3 及以上版本升级**，打开「设置 → 位置与行为 → 检查更新」，点击「下载并更新」。软件会校验发行包、自动解压并重启。
+**从 v0.10.3 及以上版本升级**，打开「设置 → 位置与行为 → 检查更新」，点击「下载并更新」。软件会校验发行包、自动解压并重启。首次从旧版升级到 v0.15.4 仍使用原有下载方式，安装后再更新即可使用断点续传。
 
 **从 v0.10.2 或更早版本升级**，请先从系统托盘退出旧版，再按下列步骤手动升级一次。个人设置会保留。
 
