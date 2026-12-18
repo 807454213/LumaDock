@@ -3,11 +3,19 @@ const { mock }=require('node:test')
 const {create}=require('../hardware.cjs')
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const sent=[]
+let input='mic1',output='a'
 const factory=file=>({stop(){},ask:async line=>{
  const req=JSON.parse(line)
  sent.push(req)
  await wait(8)
- if(file.endsWith('Audio.exe'))return {items:['a','b'].map(id=>({id,active:id===(req.id||'a')}))}
+ if(file.endsWith('Audio.exe')){
+   if(req.action==='select')output=req.id
+   if(req.action==='select-input'&&req.id!=='unresponsive')input=req.id
+   return {
+     items:['a','b'].map(id=>({id,active:id===output})),
+     inputs:['mic1','mic2','unresponsive'].map(id=>({id,active:id===input})),
+   }
+ }
  if(file.endsWith('PowerMode.exe'))return {mode:'最佳性能',scheme:'平衡'}
  return {items:['external','internal'].map((id,i)=>({id,writable:true,primary:!i,value:id===req.id?req.value:35}))}
 }})
@@ -69,20 +77,35 @@ async function test(){
  await testWheel()
  const api=create({factory,notify(){}})
  for(const mode of ['brightness','volume','battery'])api.open(mode)
+ api.open(null)
  await wait(50)
  assert.equal(api.primary().id,'external')
  assert.equal(api.state.battery.mode,'最佳性能')
  assert.equal(api.run({mode:'volume',action:'select',id:'gone'}),false)
+ assert.equal(api.run({mode:'volume',action:'select',id:'mic2'}),false)
+ assert.equal(api.run({mode:'volume',action:'select-input',id:'b'}),false)
+ assert.equal(api.run({mode:'volume',action:'select-input',id:'gone'}),false)
+ assert.ok(api.run({mode:'volume',action:'select-input',id:'mic2'}))
+ await wait(25)
+ assert.equal(api.state.volume.inputs.find(i=>i.active).id,'mic2')
+ assert.equal(api.state.volume.items.find(i=>i.active).id,'a')
+ assert.equal(api.state.volume.inputError,undefined)
+ assert.ok(api.run({mode:'volume',action:'select-input',id:'unresponsive'}))
+ await wait(25)
+ assert.match(api.state.volume.inputError,/输入/)
+ assert.equal(api.state.volume.error,undefined)
  assert.ok(api.run({mode:'volume',action:'select',id:'b'}))
  for(let value=30;value<=60;value++)api.run({mode:'brightness',action:'set',id:'external',value})
  await wait(70)
  assert.equal(api.state.volume.items.find(i=>i.active).id,'b')
+ assert.equal(api.state.volume.inputs.find(i=>i.active).id,'mic2')
  assert.equal(api.primary().value,60)
  assert.deepEqual(sent.filter(i=>i.action==='set').map(i=>i.value),[30,60])
  api.stop()
  const safe=create({factory,readonly:true,notify(){}})
- safe.open('volume');await wait(25)
+ safe.run({mode:'volume'});await wait(25)
  assert.equal(safe.run({mode:'volume',action:'select',id:'b'}),false)
+ assert.equal(safe.run({mode:'volume',action:'select-input',id:'mic2'}),false)
  assert.equal(safe.run({mode:'brightness',action:'adjust',delta:2}),false)
  safe.stop()
  console.log('Audio routing, stale IDs, display targeting, write coalescing, power state and smoke guards passed.')

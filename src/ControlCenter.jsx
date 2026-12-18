@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Calculator, ScanLine, Radio, MonitorCheck, Monitor, ChevronRight } from 'lucide-react'
+import { Calculator, ScanLine, Radio, MonitorCheck, Monitor, ChevronRight, Settings } from 'lucide-react'
 import { BatteryFull, BatteryCharging, Wifi, WifiOff, Bluetooth, BluetoothOff,
   Settings2, X, Sun, Volume2, VolumeX } from './icons/system'
 import { GlassButton, GlassCard } from '@/components/liquid-glass'
@@ -50,6 +50,7 @@ export default function ControlCenter({ d, power, hotspot: hot = {}, call }) {
   const shortcuts = [
     ['mute', d.muted ? '取消静音' : '静音', d.muted ? VolumeX : Volume2],
     ['screenshot', '截图', ScanLine], ['calculator', '计算器', Calculator], ['desktop', '显示桌面', Monitor],
+    ['windows-settings', '电脑设置', Settings],
   ]
   return <main className="quick cc">
     <GlassCard className="panel-glass rounded-[27px] bg-[#edf4ff]/95" material="tinted"/>
@@ -59,7 +60,7 @@ export default function ControlCenter({ d, power, hotspot: hot = {}, call }) {
         <button className="cc-battery" aria-label="电池与电源" onClick={() => go('battery')}>
           <Battery size={19}/>{power ? power.value + '%' : '电源'}
         </button>
-        <button aria-label="偏好设置" onClick={() => action('settings')}><Settings2 size={16}/></button>
+        <button aria-label="偏好设置" title="Luma Dock 偏好设置" onClick={() => action('settings')}><Settings2 size={16}/></button>
         <button aria-label="关闭" onClick={() => call('dismiss')}><X size={16}/></button>
       </div>
       <div className="cc-grid">
@@ -79,8 +80,8 @@ export default function ControlCenter({ d, power, hotspot: hot = {}, call }) {
       <section className="cc-levels">
         <Meter label="主屏亮度" value={d.brightness} icon={Sun} disabled={!d.brightnessWritable}
           title="查看所有显示器" action={() => go('brightness')} write={v => write('brightness', v)}/>
-        <Meter label={d.muted ? '音量 · 已静音' : '音量'} value={d.volume} icon={d.muted ? VolumeX : Volume2}
-          title="选择声音输出" action={() => go('volume')} write={v => write('volume', v)}/>
+        <Meter label={d.muted ? '声音与麦克风 · 输出已静音' : '声音与麦克风'} value={d.volume} icon={d.muted ? VolumeX : Volume2}
+          title="选择播放设备和麦克风" action={() => go('volume')} write={v => write('volume', v)}/>
       </section>
       <div className="cc-actions">
         {shortcuts.map(([key, label, Icon]) => <GlassButton key={key} material="tinted" size="lg"

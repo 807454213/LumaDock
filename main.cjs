@@ -194,7 +194,7 @@ const hardware = require('./hardware.cjs').create({
       devices.state.brightnessWritable = !!current?.writable
       if (quickOpen && quickMode === 'brightness') positionQuick()
     }
-    if (mode === 'battery' && quickOpen && quickMode === 'battery') positionQuick()
+    if ((mode === 'battery' || mode === 'volume') && quickOpen && quickMode === mode) positionQuick()
     if (mode === 'volume' && action === 'select') devices.read()
     send()
   },
@@ -207,7 +207,7 @@ const panelHeights = {
   calendar: 484,
   wifi: 524,
   bluetooth: 524,
-  volume: 512,
+  volume: 360,
   brightness: 415,
   battery: 454,
 }
@@ -252,6 +252,12 @@ function positionQuick() {
   }
   if (quickMode === 'folders' && folderPaths.length) desired = 85 + Math.min(6, Math.ceil(folderPaths.length / 2)) * 31
   if (quickMode === 'controls' && (devices.state.error || hotspot.state.error)) desired += 30
+  if (quickMode === 'volume' && hardware.state.volume) {
+    const { items, inputs } = hardware.state.volume
+    // Each list always has one row for the default device or the empty state.
+    const extraRows = devices => Math.min(2, Math.max(0, (devices?.length || 0) - 1))
+    desired += (extraRows(items) + extraRows(inputs)) * 50
+  }
   const power = hardware.state.battery
   if (quickMode === 'battery' && power) {
     if (!power.ac && power.minutes > 0) desired += 40
@@ -1037,7 +1043,7 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       return hotspot.set(arg)
     case 'center-action':
       if (!quickOpen || quickMode !== 'controls' || quick?.webContents !== event.sender) return false
-      if (!['screenshot', 'calculator', 'desktop', 'settings', 'hotspot-settings'].includes(arg)) return false
+      if (!['screenshot', 'calculator', 'desktop', 'settings', 'windows-settings', 'hotspot-settings'].includes(arg)) return false
       if (smoke) { tested.push('shortcut:' + arg); return true }
       closeQuick()
       try {
@@ -1046,6 +1052,7 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
           await new Promise(resolve => setTimeout(resolve, 160))
           return await shell.openExternal('ms-screenclip:')
         }
+        if (arg === 'windows-settings') return await shell.openExternal('ms-settings:')
         if (arg === 'hotspot-settings') return await shell.openExternal('ms-settings:network-mobilehotspot')
         return await system(arg)
       } catch (err) {

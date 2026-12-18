@@ -1,11 +1,12 @@
 import React,{useState,useEffect,useRef} from 'react'
+import {Mic} from 'lucide-react'
 import {AudioLines,Check,Headphones,Speaker,Monitor,Sun,Laptop,Volume2,VolumeX,BatteryCharging,BatteryFull,Gauge,Leaf,RefreshCw,X,ChevronLeft} from './icons/system'
 import {GlassCard} from '@/components/liquid-glass/glass-card'
 import {RangeSlider} from '@/components/liquid-glass/controls/RangeSlider'
 import {Switch} from '@/components/liquid-glass/controls/Switch'
 import './hardware.css'
 
-const names={volume:'声音输出',brightness:'显示器亮度',battery:'电池与电源'}
+const names={volume:'声音',brightness:'显示器亮度',battery:'电池与电源'}
 export function Meter({label,value,icon:Icon,write,disabled=false,action,title}){
  const [draft,setDraft]=useState(null)
  const expiry=useRef()
@@ -24,28 +25,55 @@ export function Meter({label,value,icon:Icon,write,disabled=false,action,title})
   {value!=null&&!disabled&&<RangeSlider size="sm" color="#2676ed" theme="light" label="" name={label} min={0} max={100} step={1} value={shown} showValue={false} onChange={change}/>}
  </div>
 }
-function Outputs({data,call,d}){
+function AudioDevices({items=[],error,input=false,call}){
  const [target,select]=useState(null)
- useEffect(()=>{if(target&&(data?.error||data?.items?.some(i=>i.active&&i.id===target)))select(null)},[data,target])
+ const [notice,setNotice]=useState(null)
+ const list=useRef(null)
+ const active=items.find(i=>i.active)?.id
+ const label=input?'麦克风输入':'播放设备'
+ const role=input?'默认输入':'默认输出'
+ const problem=error||notice
+ useEffect(()=>{if(list.current)list.current.scrollTop=0},[active,problem])
+ useEffect(()=>{
+   if(!target)return
+   // A successful background refresh can follow a failed switch almost immediately.
+   if(error)setNotice(error)
+   if(error||active===target||!items.some(i=>i.id===target))select(null)
+ },[items,active,error,target])
+ useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(null),4000);return()=>clearTimeout(t)},[notice])
  useEffect(()=>{if(!target)return;const t=setTimeout(()=>select(null),9000);return()=>clearTimeout(t)},[target])
+ async function choose(id){
+   setNotice(null)
+   select(id)
+   const action=input?'select-input':'select'
+   if(!await call('hardware',{mode:'volume',action,id}))select(null)
+ }
  return <>
-  <div className="hw-card"><Meter label={d.muted?'已静音':'输出音量'} value={d.volume} icon={d.muted?VolumeX:Volume2}
-   action={()=>call('device',{key:'muted',value:!d.muted})} title="切换静音" write={value=>call('device',{key:'volume',value})}/></div>
-  <div className="hw-caption">播放设备<span>选择设备切换默认输出</span></div>
-  <div className="hw-card hw-outputs">
-    {data.items?.map(item=>{
-      const Icon=/耳机|head(set|phone)|buds|airpods/i.test(item.name)?Headphones:/HDMI|显示器|Display Audio/i.test(item.name)?Monitor:Speaker
-      return <button className="hw-output" key={item.id} disabled={item.active||!!target} aria-pressed={item.active}
-       onClick={async()=>{select(item.id);if(!await call('hardware',{mode:'volume',action:'select',id:item.id}))select(null)}}>
+  <div className="hw-caption"><b>{label}</b>{items.length>1&&<span>点击切换{role}</span>}</div>
+  <div className="hw-card hw-devices" ref={list} role="group" aria-label={label} aria-busy={!!target}
+   style={{flexGrow:Math.min(3,items.length)||1}}>
+    {problem&&<p className="problem" role="alert">{problem}</p>}
+    {items.map(item=>{
+      const Icon=input?Mic:/耳机|head(set|phone)|buds|airpods/i.test(item.name)?Headphones:/HDMI|显示器|Display Audio/i.test(item.name)?Monitor:Speaker
+      return <button className={input?'hw-input':'hw-output'} key={item.id} disabled={item.active||!!target} aria-pressed={item.active}
+       onClick={()=>choose(item.id)}>
        <i><Icon size={18}/></i>
        <span title={item.name}>{item.name}
-         {(item.active||item.playing||target===item.id)&&<small>{target===item.id?'正在切换…':item.active?'默认输出':''}{item.playing&&<><AudioLines size={14}/>正在播放</>}</small>}
+         {(item.active||item.playing||target===item.id)&&<small>{target===item.id?'正在切换…':item.active?role:''}{item.playing&&<><AudioLines size={14}/>正在播放</>}</small>}
        </span>
        {item.active&&<Check size={17}/>}
       </button>
     })}
-    {!data.items?.length&&!data.error&&<p>未检测到可用的播放设备</p>}
+    {!items.length&&!problem&&<p>{input?'未检测到麦克风，请连接后刷新':'未检测到可用的播放设备'}</p>}
   </div>
+ </>
+}
+function Sound({data,call,d}){
+ return <>
+  <div className="hw-card"><Meter label={d.muted?'输出已静音':'输出音量'} value={d.volume} icon={d.muted?VolumeX:Volume2}
+   action={()=>call('device',{key:'muted',value:!d.muted})} title="切换输出静音" write={value=>call('device',{key:'volume',value})}/></div>
+  <AudioDevices items={data.items} error={data.error} call={call}/>
+  <AudioDevices input items={data.inputs} error={data.inputError} call={call}/>
  </>
 }
 function Displays({data,call}){
@@ -112,7 +140,7 @@ function Power({data,d,call}){
  </>
 }
 export default function Hardware({mode,data,call,d,onBack}){
- const View={volume:Outputs,brightness:Displays,battery:Power}[mode]
+ const View={volume:Sound,brightness:Displays,battery:Power}[mode]
  return <main className="quick">
   <GlassCard className="panel-glass rounded-[25px] bg-[#f2f7ff]/95" material="tinted"/>
   <div className="panel-content hw" data-panel={mode}>
@@ -120,7 +148,7 @@ export default function Hardware({mode,data,call,d,onBack}){
     <button aria-label="刷新" onClick={()=>call('hardware',{mode,action:'list'})}><RefreshCw size={15}/></button>
     <button aria-label="关闭" onClick={()=>call('dismiss')}><X size={17}/></button>
    </div>
-   {data?.error&&<p className="problem" role="alert">{data.error}</p>}
+   {mode!=='volume'&&data?.error&&<p className="problem" role="alert">{data.error}</p>}
    {data?<View data={data} d={d} call={call}/>:<p className="hw-loading">正在读取…</p>}
   </div>
  </main>

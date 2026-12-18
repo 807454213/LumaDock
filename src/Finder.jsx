@@ -124,7 +124,7 @@ export default function Finder({ active, media, devices: d, call, prefs, quickOp
     ),
     volume: button(
       'volume',
-      '选择声音输出，滚轮调节音量',
+      '选择播放设备和麦克风，滚轮调节输出音量',
       muted ? VolumeX : Volume2,
       e => open(e, 'volume'),
       prefs.volumePercent && <span>{d.muted ? '静音' : (d.volume ?? '–') + '%'}</span>,

@@ -74,16 +74,22 @@ function create({ notify, readonly = false, factory = channel, watchBrightness =
           result.error =
             BRIGHTNESS_ERRORS[result.error] || '未能确认目标亮度，已重新读取显示器。'
         }
-        // Relative changes are verified in Displays.exe against its fresh reading.
-        if (mode !== 'battery' && req.action !== 'list' && req.action !== 'adjust' && !result.error) {
-          const target = result.items.find(item => item.id === req.id)
-          if (mode === 'volume' && !target?.active) {
-            result.error = '默认输出没有切换，请确认设备仍然在线。'
+        if (mode === 'volume' && !Array.isArray(result.inputs)) {
+          result.inputs = []
+          result.inputError = result.inputError || result.error || '无法读取输入设备，请刷新重试。'
+        }
+        if (mode === 'volume' && req.action !== 'list') {
+          const input = req.action === 'select-input'
+          const items = input ? result.inputs : result.items
+          const error = input ? 'inputError' : 'error'
+          if (!result[error] && !items.some(item => item.id === req.id && item.active)) {
+            result[error] = input ? '默认输入没有切换，请确认设备仍然在线。' : '默认输出没有切换，请确认设备仍然在线。'
           }
-          if (
-            mode === 'brightness' &&
-            (target?.value == null || Math.abs(target.value - req.value) > 2)
-          ) {
+        }
+        // Relative changes are verified in Displays.exe against its fresh reading.
+        if (mode === 'brightness' && req.action === 'set' && !result.error) {
+          const target = result.items.find(item => item.id === req.id)
+          if (target?.value == null || Math.abs(target.value - req.value) > 2) {
             result.error = '显示器没有应用目标亮度，已显示回读值。'
           }
         }
@@ -127,15 +133,15 @@ function create({ notify, readonly = false, factory = channel, watchBrightness =
           return false
         }
         req.scheme = data.schemeId
+      } else if (mode === 'volume') {
+        if (action !== 'select' && action !== 'select-input') return false
+        const items = action === 'select-input' ? state.volume?.inputs : state.volume?.items
+        if (!items?.some(item => item.id === id)) return false
       } else {
-        const target = state[mode]?.items?.find(item => item.id === id)
-        if (!target) return false
-        if (mode === 'brightness' && action === 'set' && target.writable && Number.isFinite(value)) {
-          req.value = Math.max(0, Math.min(100, Math.round(value)))
-          if (target.primary) queue.delete('adjust')
-        } else if (mode !== 'volume' || action !== 'select') {
-          return false
-        }
+        const target = state.brightness?.items?.find(item => item.id === id)
+        if (action !== 'set' || !target?.writable || !Number.isFinite(value)) return false
+        req.value = Math.max(0, Math.min(100, Math.round(value)))
+        if (target.primary) queue.delete('adjust')
       }
       req.id = id
     }

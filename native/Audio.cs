@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 
 internal static class Audio
 {
-    const int Render = 0, ConsoleRole = 0, Multimedia = 1, Communications = 2;
+    const int Render = 0, Capture = 1, ConsoleRole = 0, Multimedia = 1, Communications = 2;
     const uint Active = 1, AllContexts = 23;
 
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
@@ -75,11 +75,11 @@ internal static class Audio
     }
     static void Release(object value) { if (value != null) Marshal.ReleaseComObject(value); }
 
-    static string GetDefault(IDevices devices, int role)
+    static string GetDefault(IDevices devices, int flow, int role)
     {
         IDevice device = null;
         try {
-            devices.GetDefaultAudioEndpoint(Render, role, out device);
+            devices.GetDefaultAudioEndpoint(flow, role, out device);
             string id;
             device.GetId(out id);
             return id;
@@ -89,7 +89,7 @@ internal static class Audio
         } finally { Release(device); }
     }
 
-    static string FriendlyName(IDevice device)
+    static string FriendlyName(IDevice device, int flow)
     {
         IPropertyStore store = null;
         var key = new PropertyKey { format = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), index = 14 };
@@ -101,17 +101,17 @@ internal static class Audio
             if (!string.IsNullOrWhiteSpace(name)) return name.Trim();
         } catch (COMException) { /* Retain the endpoint even if it has no display name. */ }
         finally { PropVariantClear(ref value); Release(store); }
-        return "音频输出";
+        return flow == Capture ? "麦克风" : "音频输出";
     }
 
-    static List<Item> Read(IDevices devices)
+    static List<Item> Read(IDevices devices, int flow)
     {
-        string current = GetDefault(devices, Multimedia);
+        string current = GetDefault(devices, flow, Multimedia);
         var items = new List<Item>();
         var meters = new Dictionary<Item, IMeter>();
         IEndpoints endpoints = null;
         try {
-            devices.EnumAudioEndpoints(Render, Active, out endpoints);
+            devices.EnumAudioEndpoints(flow, Active, out endpoints);
             uint count;
             endpoints.GetCount(out count);
             for (uint i = 0; i < count; ++i) {
@@ -121,8 +121,10 @@ internal static class Audio
                     endpoints.Item(i, out device);
                     string id;
                     device.GetId(out id);
-                    var item = new Item { id = id, name = FriendlyName(device), active = id == current };
+                    var item = new Item { id = id, name = FriendlyName(device, flow), active = id == current };
                     items.Add(item);
+                    // Only read metadata for inputs. Never activate a microphone or sample its level.
+                    if (flow == Capture) continue;
                     var guid = typeof(IMeter).GUID;
                     device.Activate(ref guid, AllContexts, IntPtr.Zero, out meter);
                     meters.Add(item, (IMeter)meter);
@@ -155,30 +157,50 @@ internal static class Audio
         return items.OrderByDescending(x => x.active).ThenBy(x => x.name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    static string Select(IDevices devices, string id)
+    static string Select(IDevices devices, int flow, string id)
     {
         IPolicyConfig policy = null;
+        string label = flow == Capture ? "默认输入设备" : "默认播放设备";
         try {
-            string previousComm = GetDefault(devices, Communications);
+            string previousComm = GetDefault(devices, flow, Communications);
             policy = (IPolicyConfig)new PolicyClient();
-            if (GetDefault(devices, ConsoleRole) != id) policy.SetDefaultEndpoint(id, ConsoleRole);
-            if (GetDefault(devices, Multimedia) != id) policy.SetDefaultEndpoint(id, Multimedia);
+            if (GetDefault(devices, flow, ConsoleRole) != id) policy.SetDefaultEndpoint(id, ConsoleRole);
+            if (GetDefault(devices, flow, Multimedia) != id) policy.SetDefaultEndpoint(id, Multimedia);
             for (int i = 0; i < 10; ++i) {
-                if (GetDefault(devices, Multimedia) == id && GetDefault(devices, ConsoleRole) == id) break;
+                if (GetDefault(devices, flow, Multimedia) == id && GetDefault(devices, flow, ConsoleRole) == id) break;
                 Thread.Sleep(50);
             }
-            // If Windows followed the new playback endpoint automatically, preserve the
+            // If Windows followed the new endpoint automatically, preserve the
             // old communications route. Don't override unrelated external changes.
-            if (previousComm != null && previousComm != id && GetDefault(devices, Communications) == id)
+            if (previousComm != null && previousComm != id && GetDefault(devices, flow, Communications) == id)
                 policy.SetDefaultEndpoint(previousComm, Communications);
-            if (GetDefault(devices, Communications) != previousComm)
+            if (GetDefault(devices, flow, Communications) != previousComm)
                 return "通信设备发生变化，请在 Windows 声音设置中核对。";
-            if (GetDefault(devices, Multimedia) != id || GetDefault(devices, ConsoleRole) != id)
-                return "未能确认新的默认播放设备，请检查设备连接。";
+            if (GetDefault(devices, flow, Multimedia) != id || GetDefault(devices, flow, ConsoleRole) != id)
+                return "未能确认新的" + label + "，请检查设备连接。";
             return null;
         } catch (Exception) {
-            return "Windows 未能切换默认播放设备，请在系统声音设置中选择。";
+            return "Windows 未能切换" + label + "，请在系统声音设置中选择。";
         } finally { Release(policy); }
+    }
+
+    static List<Item> Endpoints(IDevices devices, int flow, bool select, string id, out string error)
+    {
+        error = null;
+        try {
+            var items = Read(devices, flow);
+            if (!select) return items;
+            // SetDefaultEndpoint infers direction from the ID. Re-check it after hot-plug.
+            if (!items.Exists(x => x.id == id)) {
+                error = "所选设备已不可用，请刷新列表。";
+                return items;
+            }
+            error = Select(devices, flow, id);
+            return Read(devices, flow);
+        } catch (COMException) {
+            error = flow == Capture ? "无法读取输入设备，请检查设备连接。" : "无法读取播放设备，请检查设备连接。";
+            return new List<Item>();
+        }
     }
 
     static object Run(Dictionary<string, string> request)
@@ -189,14 +211,11 @@ internal static class Audio
         IDevices devices = null;
         try {
             devices = (IDevices)new Enumerator();
-            var items = Read(devices);
-            if (action == "list") return new { items };
-            if (action != "select") return new { items, error = "不支持的音频操作。" };
-            if (!items.Exists(x => x.id == id)) return new { items, error = "所选设备已不可用，请刷新列表。" };
-            string error = Select(devices, id);
-            items = Read(devices);
-            if (error == null && !items.Exists(x => x.id == id && x.active)) error = "未能确认新的默认播放设备。";
-            return new { items, error };
+            string error, inputError;
+            var items = Endpoints(devices, Render, action == "select", id, out error);
+            var inputs = Endpoints(devices, Capture, action == "select-input", id, out inputError);
+            if (action != "list" && action != "select" && action != "select-input") error = "不支持的音频操作。";
+            return new { items, inputs, error, inputError };
         } finally { Release(devices); }
     }
 
@@ -209,7 +228,7 @@ internal static class Audio
         while ((line = Console.ReadLine()) != null) {
             try { Console.WriteLine(json.Serialize(Run(json.Deserialize<Dictionary<string,string>>(line)))); }
             catch (Exception) {
-                Console.WriteLine(json.Serialize(new { items = new object[0], error = "无法读取音频输出，请检查 Windows 音频服务。" }));
+                Console.WriteLine(json.Serialize(new { items = new object[0], error = "无法读取音频设备，请检查 Windows 音频服务。" }));
             }
         }
     }
