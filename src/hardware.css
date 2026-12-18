@@ -12,7 +12,10 @@
 .hw-caption,.hw-screen-type,.hw-card p,.hw-loading{font-size:12px;color:#516887}
 .hw-caption{padding:0 4px}
 .hw-caption b{font-size:13px;color:#304865;font-weight:600}
-.hw-devices{flex-basis:0;min-height:58px;overflow:auto;scrollbar-width:thin;padding:3px 8px}
+.hw-sound-tabs{background:#dfeaf8}
+.hw-sound-tabs [role=radio]{flex:1;min-width:0;color:#506688}
+.hw-sound-tabs [role=radio][aria-checked=true]{color:#1564ce}
+.hw-devices{flex:1;min-height:58px;overflow:auto;scrollbar-width:thin;padding:3px 8px}
 .hw-devices button{width:100%;gap:10px;text-align:left;height:50px;border-radius:12px;padding:6px 7px;color:#273a53}
 .hw-devices button:disabled{cursor:default}
 .hw-devices button:enabled:hover{background:#2676ed12}

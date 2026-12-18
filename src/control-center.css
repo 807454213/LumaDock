@@ -28,7 +28,7 @@
 .cc-levels .hw-title button:after{content:"";width:6px;height:6px;border-top:1.5px solid #69819b;border-right:1.5px solid #69819b;transform:rotate(45deg);margin-left:-2px}
 .cc-levels .hw-title button:hover{color:#146ad9}
 .cc-levels .hw-title button svg{color:#246bd3}
-.cc-actions{overflow:clip;overflow-clip-margin:14px;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.cc-actions{overflow:clip;overflow-clip-margin:14px;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .cc-actions button{height:64px;padding:0;min-width:0}
 .cc-action{flex-direction:column;gap:6px;white-space:nowrap;font:550 12px/1.2 "Microsoft YaHei UI",sans-serif}
 .cc-action svg{width:20px;height:20px}

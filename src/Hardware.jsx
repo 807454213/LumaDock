@@ -2,6 +2,7 @@ import React,{useState,useEffect,useRef} from 'react'
 import {Mic} from 'lucide-react'
 import {AudioLines,Check,Headphones,Speaker,Monitor,Sun,Laptop,Volume2,VolumeX,BatteryCharging,BatteryFull,Gauge,Leaf,RefreshCw,X,ChevronLeft} from './icons/system'
 import {GlassCard} from '@/components/liquid-glass/glass-card'
+import {GlassTabs} from '@/components/liquid-glass/glass-tabs'
 import {RangeSlider} from '@/components/liquid-glass/controls/RangeSlider'
 import {Switch} from '@/components/liquid-glass/controls/Switch'
 import './hardware.css'
@@ -30,7 +31,7 @@ function AudioDevices({items=[],error,input=false,call}){
  const [notice,setNotice]=useState(null)
  const list=useRef(null)
  const active=items.find(i=>i.active)?.id
- const label=input?'麦克风输入':'播放设备'
+ const label=input?'录音设备':'播放设备'
  const role=input?'默认输入':'默认输出'
  const problem=error||notice
  useEffect(()=>{if(list.current)list.current.scrollTop=0},[active,problem])
@@ -50,8 +51,7 @@ function AudioDevices({items=[],error,input=false,call}){
  }
  return <>
   <div className="hw-caption"><b>{label}</b>{items.length>1&&<span>点击切换{role}</span>}</div>
-  <div className="hw-card hw-devices" ref={list} role="group" aria-label={label} aria-busy={!!target}
-   style={{flexGrow:Math.min(3,items.length)||1}}>
+  <div className="hw-card hw-devices" ref={list} role="group" aria-label={label} aria-busy={!!target}>
     {problem&&<p className="problem" role="alert">{problem}</p>}
     {items.map(item=>{
       const Icon=input?Mic:/耳机|head(set|phone)|buds|airpods/i.test(item.name)?Headphones:/HDMI|显示器|Display Audio/i.test(item.name)?Monitor:Speaker
@@ -68,12 +68,19 @@ function AudioDevices({items=[],error,input=false,call}){
   </div>
  </>
 }
-function Sound({data,call,d}){
+const soundPages=[
+ {value:'output',label:'声音输出',icon:<Volume2 size={16}/>},
+ {value:'input',label:'麦克风输入',icon:<Mic size={16}/>},
+]
+function Sound({data,call,d,soundPage}){
+ const input=soundPage==='input'
  return <>
-  <div className="hw-card"><Meter label={d.muted?'输出已静音':'输出音量'} value={d.volume} icon={d.muted?VolumeX:Volume2}
-   action={()=>call('device',{key:'muted',value:!d.muted})} title="切换输出静音" write={value=>call('device',{key:'volume',value})}/></div>
-  <AudioDevices items={data.items} error={data.error} call={call}/>
-  <AudioDevices input items={data.inputs} error={data.inputError} call={call}/>
+  <GlassTabs className="hw-sound-tabs w-full shrink-0" aria-label="声音设备类型" options={soundPages}
+   value={soundPage} onValueChange={page=>call('sound-page',page)} highlightClassName="bg-white"/>
+  {!input&&<div className="hw-card"><Meter label={d.muted?'输出已静音':'输出音量'} value={d.volume} icon={d.muted?VolumeX:Volume2}
+   action={()=>call('device',{key:'muted',value:!d.muted})} title="切换输出静音" write={value=>call('device',{key:'volume',value})}/></div>}
+  <AudioDevices key={soundPage} input={input} items={input?data.inputs:data.items}
+   error={input?data.inputError:data.error} call={call}/>
  </>
 }
 function Displays({data,call}){
@@ -139,7 +146,7 @@ function Power({data,d,call}){
   <section className="mini-switches"><Switch label="保持屏幕常亮" checked={!!d.awake} onChange={value=>call('device',{key:'awake',value})} name="keep-awake" theme="light" size="sm" labelSide="left"/></section>
  </>
 }
-export default function Hardware({mode,data,call,d,onBack}){
+export default function Hardware({mode,data,call,d,onBack,soundPage}){
  const View={volume:Sound,brightness:Displays,battery:Power}[mode]
  return <main className="quick">
   <GlassCard className="panel-glass rounded-[25px] bg-[#f2f7ff]/95" material="tinted"/>
@@ -149,7 +156,7 @@ export default function Hardware({mode,data,call,d,onBack}){
     <button aria-label="关闭" onClick={()=>call('dismiss')}><X size={17}/></button>
    </div>
    {mode!=='volume'&&data?.error&&<p className="problem" role="alert">{data.error}</p>}
-   {data?<View data={data} d={d} call={call}/>:<p className="hw-loading">正在读取…</p>}
+   {data?<View data={data} d={d} call={call} soundPage={soundPage}/>:<p className="hw-loading">正在读取…</p>}
   </div>
  </main>
 }

@@ -189,11 +189,11 @@ module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick
    }
    await sleep(900)
    results.center=await center.executeJavaScript("(()=>{const n=document.querySelector('.cc-content');return {tiles:n.querySelectorAll('[data-tile]').length,actions:n.querySelectorAll('[data-shortcut]').length,hotspot:n.querySelector('[data-tile=hotspot] small').textContent,overflow:n.scrollWidth>n.clientWidth||n.scrollHeight>n.clientHeight+1,size:[n.scrollWidth,n.clientWidth,n.scrollHeight,n.clientHeight]}})()")
-   if(results.center.tiles!==4||results.center.actions!==5)throw Error('控制中心功能缺失')
-   for(const key of ['calculator','desktop','screenshot','mute','windows-settings'])await tap('[data-shortcut='+key+']')
+   if(results.center.tiles!==4||results.center.actions!==4||await center.executeJavaScript("!!document.querySelector('[data-shortcut=mute]')"))throw Error('控制中心快捷按钮异常')
+   for(const key of ['calculator','desktop','screenshot','windows-settings'])await tap('[data-shortcut='+key+']')
    await tap('[data-tile=hotspot] .cc-detail')
    if(await center.executeJavaScript("!!document.querySelector('[data-tile=hotspot] .cc-toggle:enabled')"))await tap('[data-tile=hotspot] .cc-toggle')
-   for(const key of ['shortcut:calculator','shortcut:desktop','shortcut:screenshot','shortcut:hotspot-settings','shortcut:windows-settings','muted'])if(!tested.includes(key))throw Error('快捷操作异常 '+key)
+   for(const key of ['shortcut:calculator','shortcut:desktop','shortcut:screenshot','shortcut:hotspot-settings','shortcut:windows-settings'])if(!tested.includes(key))throw Error('快捷操作异常 '+key)
    for(const selector of ['[data-tile=wifi] .cc-detail','[data-tile=bluetooth] .cc-detail','.cc-levels .hw-meter:first-child button','.cc-levels .hw-meter:last-child button','.cc-battery']){
      await tap(selector)
      await tap('[aria-label=返回控制中心]')
@@ -233,20 +233,34 @@ module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick
      await sleep(400)
      results[mode+'Test']=await wc.executeJavaScript("({title:document.querySelector('h1')?.textContent,outputs:document.querySelectorAll('.hw-output').length,screens:document.querySelectorAll('.hw-screens section').length,sliders:document.querySelectorAll('.hw-meter canvas').length,active:document.querySelectorAll('.hw-output[aria-pressed=true]').length})")
      if(mode==='volume'){
+        const soundPage=async index=>{
+          await wc.executeJavaScript("document.querySelectorAll('.hw-sound-tabs [role=radio]')["+index+"].click()")
+          await sleep(350)
+        }
+        const outputReady=()=>wc.executeJavaScript("!!document.querySelector('.hw-devices[aria-label=播放设备]')&&!!document.querySelector('.hw-meter')&&!document.querySelector('.hw-input,.hw-devices[aria-label=录音设备]')")
+        if(!await outputReady())throw Error('声音面板未默认显示输出页')
+        await wc.executeJavaScript("document.querySelector('.hw-output:enabled')?.click();document.querySelector('.hw-meter button').click()")
+        await soundPage(1)
+        if(!tested.includes('muted'))throw Error('输出静音请求未送达')
         const audio=await wc.executeJavaScript(`(()=>{
           const panel=document.querySelector('[data-panel=volume]')
-          const inputs=panel.querySelector('[aria-label=麦克风输入]')
+          const inputs=panel.querySelector('.hw-devices[aria-label=录音设备]')
           const active=inputs.querySelector('[aria-pressed=true]')
           return {inputs:inputs.querySelectorAll('.hw-input').length,activeInputs:inputs.querySelectorAll('[aria-pressed=true]').length,
+            inputOnly:!panel.querySelector('.hw-output,.hw-devices[aria-label=播放设备],.hw-meter'),
             first:!active||active===inputs.querySelector('.hw-input'),overflow:panel.scrollWidth>panel.clientWidth,
             visible:inputs.getBoundingClientRect().top<panel.getBoundingClientRect().bottom}
         })()`)
         Object.assign(results.volumeTest,audio)
-        if(!audio.first||audio.activeInputs>1||audio.overflow||!audio.visible)throw Error('麦克风输入列表异常')
-        await wc.executeJavaScript("document.querySelector('.hw-output:enabled')?.click();document.querySelector('.hw-input:enabled')?.click()")
+        if(!audio.inputOnly||!audio.first||audio.activeInputs>1||audio.overflow||!audio.visible)throw Error('麦克风输入列表异常')
+        await wc.executeJavaScript("document.querySelector('.hw-input:enabled')?.click()")
         await sleep(100)
         if(audio.inputs>1&&!tested.includes('volume:select-input'))throw Error('麦克风切换请求未送达')
-        await wc.executeJavaScript("document.querySelectorAll('.hw-output span').forEach((s,i)=>s.firstChild.textContent='音频输出 '+(i+1));document.querySelectorAll('.hw-input span').forEach((s,i)=>s.firstChild.textContent='麦克风 '+(i+1))")
+        await wc.executeJavaScript("document.querySelectorAll('.hw-input span').forEach((s,i)=>s.firstChild.textContent='麦克风 '+(i+1))")
+        await take(w,'microphone-panel')
+        await soundPage(0)
+        if(!await outputReady())throw Error('无法返回声音输出页')
+        await wc.executeJavaScript("document.querySelectorAll('.hw-output span').forEach((s,i)=>s.firstChild.textContent='音频输出 '+(i+1))")
      }
      await take(w,mode+'-panel')
      if(mode==='battery'){

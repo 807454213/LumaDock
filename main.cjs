@@ -150,6 +150,7 @@ let quickOpen = false
 let quickIdleTimer
 const QUICK_IDLE_MS = 20000
 let quickMode = 'controls'
+let soundPage = 'output'
 let calendarFromDock = false
 let quickX = 0
 let fromCenter = false
@@ -207,7 +208,7 @@ const panelHeights = {
   calendar: 484,
   wifi: 524,
   bluetooth: 524,
-  volume: 360,
+  volume: 312,
   brightness: 415,
   battery: 454,
 }
@@ -252,11 +253,12 @@ function positionQuick() {
   }
   if (quickMode === 'folders' && folderPaths.length) desired = 85 + Math.min(6, Math.ceil(folderPaths.length / 2)) * 31
   if (quickMode === 'controls' && (devices.state.error || hotspot.state.error)) desired += 30
-  if (quickMode === 'volume' && hardware.state.volume) {
-    const { items, inputs } = hardware.state.volume
-    // Each list always has one row for the default device or the empty state.
-    const extraRows = devices => Math.min(2, Math.max(0, (devices?.length || 0) - 1))
-    desired += (extraRows(items) + extraRows(inputs)) * 50
+  if (quickMode === 'volume') {
+    const audio = hardware.state.volume
+    const list = soundPage === 'input' ? audio?.inputs : audio?.items
+    // The output page includes a volume control. Keep one to five device rows visible.
+    if (soundPage === 'input') desired -= 82
+    desired += (Math.min(5, list?.length || 1) - 1) * 50
   }
   const power = hardware.state.battery
   if (quickMode === 'battery' && power) {
@@ -289,6 +291,7 @@ function showQuick({ mode, x }, viaCenter = false, dockCalendar = false) {
   fromCenter = viaCenter
   quickX = x
   quickMode = mode
+  if (mode === 'volume') soundPage = 'output'
   quickOpen = true
   media.showDetails(mode === 'media')
   if (!quick || quick.isDestroyed()) {
@@ -455,6 +458,7 @@ function send() {
       hardware: win === quick ? hardware.state : undefined,
       quickOpen,
       quickMode,
+      soundPage: win === quick && quickMode === 'volume' ? soundPage : undefined,
       media: win === topbar || (win === quick && quickOpen && quickMode === 'media') ? media.state : undefined,
       activeFolderShortcut,
       folderPaths: win === quick && quickMode === 'folders' ? folderPaths : undefined,
@@ -1037,6 +1041,15 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       if (arg === 'controls' && fromCenter) return showQuick({ mode: arg, x: quickX })
       if (quickMode !== 'controls' || !['wifi', 'bluetooth', 'brightness', 'volume', 'battery'].includes(arg)) return false
       return showQuick({ mode: arg, x: quickX }, true)
+    case 'sound-page':
+      if (!quickOpen || quickMode !== 'volume' || quick?.webContents !== event.sender) return false
+      if (arg !== 'output' && arg !== 'input') return false
+      if (arg !== soundPage) {
+        soundPage = arg
+        positionQuick()
+        send()
+      }
+      return true
     case 'hotspot':
       if (!quickOpen || quickMode !== 'controls' || quick?.webContents !== event.sender || typeof arg !== 'boolean') return false
       if (smoke) { tested.push('hotspot:' + arg); return false }

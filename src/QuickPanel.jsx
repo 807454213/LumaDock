@@ -8,7 +8,7 @@ import Connections from './Connections'
 import Hardware from './Hardware'
 import useStatus from './useStatus'
 
-export default function QuickPanel({ devices: d, call, quickMode, quickOpen, media, hardware, hotspot, fromCenter, prefs, activeFolderShortcut, folderPaths = [] }) {
+export default function QuickPanel({ devices: d, call, quickMode, quickOpen, media, hardware, soundPage, hotspot, fromCenter, prefs, activeFolderShortcut, folderPaths = [] }) {
   const { now, power } = useStatus()
   const onBack = fromCenter ? () => call('center-page', 'controls') : undefined
   if (!quickOpen) return null
@@ -16,7 +16,7 @@ export default function QuickPanel({ devices: d, call, quickMode, quickOpen, med
     return <ControlCenter d={d} power={power} hotspot={hotspot} call={call} />
   }
   if (['volume', 'brightness', 'battery'].includes(quickMode)) {
-    return <Hardware key={quickMode} mode={quickMode} data={hardware?.[quickMode]} call={call} d={d} onBack={onBack} />
+    return <Hardware key={quickMode} mode={quickMode} data={hardware?.[quickMode]} soundPage={soundPage} call={call} d={d} onBack={onBack} />
   }
   const calendar = quickMode === 'calendar'
   return (

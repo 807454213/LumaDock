@@ -48,7 +48,6 @@ export default function ControlCenter({ d, power, hotspot: hot = {}, call }) {
     : hot.available ? '已关闭' : hot.error ? '暂不可用' : '正在检测'
   const Battery = power?.charging ? BatteryCharging : BatteryFull
   const shortcuts = [
-    ['mute', d.muted ? '取消静音' : '静音', d.muted ? VolumeX : Volume2],
     ['screenshot', '截图', ScanLine], ['calculator', '计算器', Calculator], ['desktop', '显示桌面', Monitor],
     ['windows-settings', '电脑设置', Settings],
   ]
@@ -85,9 +84,8 @@ export default function ControlCenter({ d, power, hotspot: hot = {}, call }) {
       </section>
       <div className="cc-actions">
         {shortcuts.map(([key, label, Icon]) => <GlassButton key={key} material="tinted" size="lg"
-          data-shortcut={key} className={'rounded-[17px] ' + (key === 'mute' && d.muted ? 'bg-blue-600 text-white' : 'bg-white/85 text-[#294364]')}
-          disabled={key === 'mute' && d.muted == null}
-          onClick={() => key === 'mute' ? write('muted', !d.muted) : action(key)}>
+          data-shortcut={key} className="rounded-[17px] bg-white/85 text-[#294364]"
+          onClick={() => action(key)}>
           <span className="cc-action"><Icon size={19}/>{label}</span>
         </GlassButton>)}
       </div>
