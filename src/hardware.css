@@ -25,6 +25,11 @@
 .hw-devices [aria-pressed=true]>svg{margin-left:auto;color:#2376ee}
 .hw-devices small{margin-top:2px;gap:4px;color:#2068c9;font-size:11px}
 .hw-devices small svg{margin-left:3px}
+.hw-input-volume{display:inline-flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
+.hw-input-volume[data-muted=true]{color:#93500d}
+.hw-input-track{width:54px;height:4px;background:#dce6f4;border-radius:4px;overflow:hidden}
+.hw-input-track>span{display:block;height:100%;background:currentColor;border-radius:inherit}
+.hw-input-volume b{font-weight:650;font-size:12px}
 .hw-card.hw-devices p{padding:7px;display:flex;align-items:center;min-height:50px}
 .hw-devices p.problem{color:#99510f}
 .hw-screens{display:grid;gap:10px}

@@ -1,5 +1,5 @@
 import React,{useState,useEffect,useRef} from 'react'
-import {Mic} from 'lucide-react'
+import {Mic,MicOff} from 'lucide-react'
 import {AudioLines,Check,Headphones,Speaker,Monitor,Sun,Laptop,Volume2,VolumeX,BatteryCharging,BatteryFull,Gauge,Leaf,RefreshCw,X,ChevronLeft} from './icons/system'
 import {GlassCard} from '@/components/liquid-glass/glass-card'
 import {GlassTabs} from '@/components/liquid-glass/glass-tabs'
@@ -25,6 +25,16 @@ export function Meter({label,value,icon:Icon,write,disabled=false,action,title})
    <output>{shown==null?'无法读取':shown+'%'}</output></div>
   {value!=null&&!disabled&&<RangeSlider size="sm" color="#2676ed" theme="light" label="" name={label} min={0} max={100} step={1} value={shown} showValue={false} onChange={change}/>}
  </div>
+}
+function InputVolume({volume,muted}){
+ if(volume===undefined)return null
+ return <span className="hw-input-volume" data-muted={!!muted} title="Windows 默认麦克风的输入音量">
+  · {muted&&'已静音 · '}音量
+  {volume==null?'不可用':<>
+    <span aria-hidden="true" className="hw-input-track"><span style={{width:volume+'%'}}/></span>
+    <b>{volume}%</b>
+  </>}
+ </span>
 }
 function AudioDevices({items=[],error,input=false,call}){
  const [target,select]=useState(null)
@@ -54,12 +64,16 @@ function AudioDevices({items=[],error,input=false,call}){
   <div className="hw-card hw-devices" ref={list} role="group" aria-label={label} aria-busy={!!target}>
     {problem&&<p className="problem" role="alert">{problem}</p>}
     {items.map(item=>{
-      const Icon=input?Mic:/耳机|head(set|phone)|buds|airpods/i.test(item.name)?Headphones:/HDMI|显示器|Display Audio/i.test(item.name)?Monitor:Speaker
+      const Icon=input?(item.muted?MicOff:Mic):/耳机|head(set|phone)|buds|airpods/i.test(item.name)?Headphones:/HDMI|显示器|Display Audio/i.test(item.name)?Monitor:Speaker
       return <button className={input?'hw-input':'hw-output'} key={item.id} disabled={item.active||!!target} aria-pressed={item.active}
        onClick={()=>choose(item.id)}>
        <i><Icon size={18}/></i>
        <span title={item.name}>{item.name}
-         {(item.active||item.playing||target===item.id)&&<small>{target===item.id?'正在切换…':item.active?role:''}{item.playing&&<><AudioLines size={14}/>正在播放</>}</small>}
+         {(item.active||item.playing||target===item.id)&&<small>
+          {target===item.id?'正在切换…':item.active?role:''}
+          {input&&item.active&&<InputVolume volume={item.volume} muted={item.muted}/>}
+          {item.playing&&<><AudioLines size={14}/>正在播放</>}
+         </small>}
        </span>
        {item.active&&<Check size={17}/>}
       </button>

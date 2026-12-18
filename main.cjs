@@ -1046,6 +1046,7 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       if (arg !== 'output' && arg !== 'input') return false
       if (arg !== soundPage) {
         soundPage = arg
+        hardware.open(quickMode, soundPage)
         positionQuick()
         send()
       }

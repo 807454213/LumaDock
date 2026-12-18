@@ -246,21 +246,25 @@ module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick
           const panel=document.querySelector('[data-panel=volume]')
           const inputs=panel.querySelector('.hw-devices[aria-label=录音设备]')
           const active=inputs.querySelector('[aria-pressed=true]')
+          const volume=active?.querySelector('.hw-input-volume')
           return {inputs:inputs.querySelectorAll('.hw-input').length,activeInputs:inputs.querySelectorAll('[aria-pressed=true]').length,
+            inputVolume:volume?.textContent,validVolume:!active||!!volume&&/(100|[1-9]?[0-9])%|不可用/.test(volume.textContent),
+            inactiveVolumes:inputs.querySelectorAll('[aria-pressed=false] .hw-input-volume').length,
             inputOnly:!panel.querySelector('.hw-output,.hw-devices[aria-label=播放设备],.hw-meter'),
             first:!active||active===inputs.querySelector('.hw-input'),overflow:panel.scrollWidth>panel.clientWidth,
             visible:inputs.getBoundingClientRect().top<panel.getBoundingClientRect().bottom}
         })()`)
         Object.assign(results.volumeTest,audio)
+        if(!audio.validVolume||audio.inactiveVolumes)throw Error('麦克风音量显示异常')
         if(!audio.inputOnly||!audio.first||audio.activeInputs>1||audio.overflow||!audio.visible)throw Error('麦克风输入列表异常')
         await wc.executeJavaScript("document.querySelector('.hw-input:enabled')?.click()")
         await sleep(100)
         if(audio.inputs>1&&!tested.includes('volume:select-input'))throw Error('麦克风切换请求未送达')
-        await wc.executeJavaScript("document.querySelectorAll('.hw-input span').forEach((s,i)=>s.firstChild.textContent='麦克风 '+(i+1))")
+        await wc.executeJavaScript("document.querySelectorAll('.hw-input > span[title]').forEach((s,i)=>s.firstChild.textContent='麦克风 '+(i+1))")
         await take(w,'microphone-panel')
         await soundPage(0)
         if(!await outputReady())throw Error('无法返回声音输出页')
-        await wc.executeJavaScript("document.querySelectorAll('.hw-output span').forEach((s,i)=>s.firstChild.textContent='音频输出 '+(i+1))")
+        await wc.executeJavaScript("document.querySelectorAll('.hw-output > span[title]').forEach((s,i)=>s.firstChild.textContent='音频输出 '+(i+1))")
      }
      await take(w,mode+'-panel')
      if(mode==='battery'){

@@ -69,9 +69,13 @@ internal static class Audio
         void SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
     }
 
-    sealed class Item {
+    class Item {
         public string id, name;
         public bool active, playing;
+    }
+    sealed class DefaultInput : Item {
+        public int? volume;
+        public bool? muted;
     }
     static void Release(object value) { if (value != null) Marshal.ReleaseComObject(value); }
 
@@ -104,7 +108,7 @@ internal static class Audio
         return flow == Capture ? "麦克风" : "音频输出";
     }
 
-    static List<Item> Read(IDevices devices, int flow)
+    static List<Item> Read(IDevices devices, int flow, bool inputPage)
     {
         string current = GetDefault(devices, flow, Multimedia);
         var items = new List<Item>();
@@ -116,21 +120,31 @@ internal static class Audio
             endpoints.GetCount(out count);
             for (uint i = 0; i < count; ++i) {
                 IDevice device = null;
-                object meter = null;
+                object control = null;
                 try {
                     endpoints.Item(i, out device);
                     string id;
                     device.GetId(out id);
-                    var item = new Item { id = id, name = FriendlyName(device, flow), active = id == current };
+                    Item item = inputPage && flow == Capture && id == current ? new DefaultInput() : new Item();
+                    item.id = id;
+                    item.name = FriendlyName(device, flow);
+                    item.active = id == current;
                     items.Add(item);
-                    // Only read metadata for inputs. Never activate a microphone or sample its level.
-                    if (flow == Capture) continue;
+                    // Read the Windows volume setting only. Never open a capture stream or
+                    // sample a microphone peak meter. Also skip playback meters on this page.
+                    var mic = item as DefaultInput;
+                    if (mic != null) {
+                        var volumeId = typeof(IAudioEndpointVolume).GUID;
+                        device.Activate(ref volumeId, AllContexts, IntPtr.Zero, out control);
+                        EndpointVolume.Read((IAudioEndpointVolume)control, out mic.volume, out mic.muted);
+                    }
+                    if (flow == Capture || inputPage) continue;
                     var guid = typeof(IMeter).GUID;
-                    device.Activate(ref guid, AllContexts, IntPtr.Zero, out meter);
-                    meters.Add(item, (IMeter)meter);
-                    meter = null; // The dictionary now owns this reference.
-                } catch (COMException) { /* Device removed or driver does not expose a peak meter. */ }
-                finally { Release(meter); Release(device); }
+                    device.Activate(ref guid, AllContexts, IntPtr.Zero, out control);
+                    meters.Add(item, (IMeter)control);
+                    control = null; // The dictionary now owns this reference.
+                } catch (COMException) { /* Device removed or driver does not expose this control. */ }
+                finally { Release(control); Release(device); }
             }
             // Sample all outputs together over several audio periods.
             for (int sample = 0; sample < 5 && meters.Count > 0; ++sample) {
@@ -184,11 +198,11 @@ internal static class Audio
         } finally { Release(policy); }
     }
 
-    static List<Item> Endpoints(IDevices devices, int flow, bool select, string id, out string error)
+    static List<Item> Endpoints(IDevices devices, int flow, bool inputPage, bool select, string id, out string error)
     {
         error = null;
         try {
-            var items = Read(devices, flow);
+            var items = Read(devices, flow, inputPage);
             if (!select) return items;
             // SetDefaultEndpoint infers direction from the ID. Re-check it after hot-plug.
             if (!items.Exists(x => x.id == id)) {
@@ -196,7 +210,7 @@ internal static class Audio
                 return items;
             }
             error = Select(devices, flow, id);
-            return Read(devices, flow);
+            return Read(devices, flow, inputPage);
         } catch (COMException) {
             error = flow == Capture ? "无法读取输入设备，请检查设备连接。" : "无法读取播放设备，请检查设备连接。";
             return new List<Item>();
@@ -205,15 +219,16 @@ internal static class Audio
 
     static object Run(Dictionary<string, string> request)
     {
-        string action, id;
+        string action, id, page;
         request.TryGetValue("action", out action);
         request.TryGetValue("id", out id);
+        bool inputPage = request.TryGetValue("page", out page) && page == "input";
         IDevices devices = null;
         try {
             devices = (IDevices)new Enumerator();
             string error, inputError;
-            var items = Endpoints(devices, Render, action == "select", id, out error);
-            var inputs = Endpoints(devices, Capture, action == "select-input", id, out inputError);
+            var items = Endpoints(devices, Render, inputPage, action == "select", id, out error);
+            var inputs = Endpoints(devices, Capture, inputPage, action == "select-input", id, out inputError);
             if (action != "list" && action != "select" && action != "select-input") error = "不支持的音频操作。";
             return new { items, inputs, error, inputError };
         } finally { Release(devices); }

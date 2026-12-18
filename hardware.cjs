@@ -28,6 +28,7 @@ function create({ notify, readonly = false, factory = channel, watchBrightness =
   let backgroundRead = null
   let tick = 0
   let visible = null
+  let inputPage = false
 
   function stopPolling() {
     if (timer) {
@@ -62,6 +63,7 @@ function create({ notify, readonly = false, factory = channel, watchBrightness =
       while (pending[mode].size && !closed) {
         const [key, req] = pending[mode].entries().next().value
         pending[mode].delete(key)
+        if (mode === 'volume' && inputPage) req.page = 'input'
         let result
         try {
           result = await helper.ask(JSON.stringify(req), mode === 'brightness' ? 15000 : 8000)
@@ -145,7 +147,8 @@ function create({ notify, readonly = false, factory = channel, watchBrightness =
       }
       req.id = id
     }
-    if (action === 'list' && working.has(mode)) return true
+    // A page switch may arrive during the previous audio query. Keep one fresh read queued.
+    if (action === 'list' && working.has(mode) && mode !== 'volume') return true
     queue.set(action === 'list' ? 'list' : mode === 'battery' ? action : id, req)
     drain(mode)
     return true
@@ -156,8 +159,9 @@ function create({ notify, readonly = false, factory = channel, watchBrightness =
     return items.find(item => item.primary) || items[0]
   }
 
-  function open(mode) {
+  function open(mode, page) {
     visible = mode
+    inputPage = mode === 'volume' && page === 'input'
     if (mode === 'controls') run({ mode: 'brightness' })
     else if (Object.hasOwn(programs, mode)) run({ mode })
     if (mode) startPolling()

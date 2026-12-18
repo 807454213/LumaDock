@@ -19,6 +19,31 @@ const factory=file=>({stop(){},ask:async line=>{
  if(file.endsWith('PowerMode.exe'))return {mode:'最佳性能',scheme:'平衡'}
  return {items:['external','internal'].map((id,i)=>({id,writable:true,primary:!i,value:id===req.id?req.value:35}))}
 }})
+async function testInputPage(){
+ const requests=[]
+ const api=create({notify(){},factory:()=>({stop(){},async ask(line){
+   requests.push(JSON.parse(line))
+   await new Promise(resolve=>setImmediate(resolve))
+   return {items:[],inputs:[{id:'mic',active:true}]}
+ }})})
+ const flush=async()=>{for(let i=0;i<3;i++)await new Promise(resolve=>setImmediate(resolve))}
+ try{
+   api.open('volume')
+   api.open('volume','input') // switch before the first output read returns
+   await flush()
+   assert.deepEqual(requests,[{action:'list'},{action:'list',page:'input'}])
+   api.run({mode:'volume',action:'select-input',id:'mic'})
+   await flush()
+   assert.deepEqual(requests.at(-1),{action:'select-input',id:'mic',page:'input'})
+   api.open('volume','output')
+   await flush()
+   assert.deepEqual(requests.at(-1),{action:'list'})
+   api.open(null)
+   api.run({mode:'volume',page:'input'})
+   await flush()
+   assert.deepEqual(requests.at(-1),{action:'list'})
+ }finally{api.stop()}
+}
 async function testWheel(){
  let actual=30,watch=true,idleMs
  const calls=[]
@@ -74,6 +99,7 @@ async function testWheel(){
  }finally{api.stop();mock.timers.reset()}
 }
 async function test(){
+ await testInputPage()
  await testWheel()
  const api=create({factory,notify(){}})
  for(const mode of ['brightness','volume','battery'])api.open(mode)
