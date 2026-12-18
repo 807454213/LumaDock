@@ -6,9 +6,9 @@
 
 ## 下载和使用
 
-**[下载 v0.14.1 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.14.1/LumaDock-0.14.1-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.14.1/LumaDock-0.14.1-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.15.3 免安装版 · Windows x64 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.15.3/LumaDock-0.15.3-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.15.3/LumaDock-0.15.3-win-x64.zip.sha256) · [全部版本](https://github.com/807454213/LumaDock/releases)
 
-**[v0.14.1 更新说明](https://github.com/807454213/LumaDock/releases/tag/v0.14.1)** · 减少面板关闭后的内存占用，优化窗口和播放状态刷新，改善网易云音乐 Windows 3.x 的进度显示和拖动跳转。
+**[v0.15.3 更新说明](https://github.com/807454213/LumaDock/releases/tag/v0.15.3)** · 声音输出和麦克风输入分开显示，支持切换默认麦克风、查看实时输入电平。控制中心新增 Windows 设置入口。
 
 **从 v0.10.3 及以上版本升级**，打开「设置 → 位置与行为 → 检查更新」，点击「下载并更新」。软件会校验发行包、自动解压并重启。
 
