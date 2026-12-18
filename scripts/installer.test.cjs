@@ -113,6 +113,49 @@ test('pausing inside a part preserves exact bytes across staging directories, ev
   assert.equal(await savedBytes(release, dir), 0)
 })
 
+test('resume speed excludes cached bytes, updates below one percent and drops the estimate during a stall', async t => {
+  const dir = await temp(t)
+  const data = Buffer.alloc(100000)
+  const release = asset(data)
+  const file = path.join(dir, 'release.zip')
+  const pause = new AbortController()
+  const headers = start => new Headers({ 'Content-Range': 'bytes ' + start + '-99999/100000' })
+  await assert.rejects(download(release, file, (_, pct) => {
+    if (pct === 40) pause.abort()
+  }, pause.signal, async () => new Response(data.subarray(0, 40000), { status: 206, headers: headers(0) })),
+  { name: 'AbortError' })
+
+  let time = 0
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  function tick() {
+    time += 500
+    t.mock.timers.tick(500)
+  }
+  const events = []
+  async function* body() {
+    yield data.subarray(40000, 40200)
+    tick()
+    assert.equal(events.at(-1).pct, 40)
+    assert.deepEqual(events.at(-1).stats, { bytesPerSecond: 400, remainingSeconds: 150 })
+    yield data.subarray(40200, 40600)
+    tick()
+    assert.deepEqual(events.at(-1).stats, { bytesPerSecond: 600, remainingSeconds: 99 })
+    for (let i = 0; i < 6; i++) tick()
+    assert.deepEqual(events.at(-1).stats, { bytesPerSecond: 0, remainingSeconds: null })
+    yield data.subarray(40600, 41600)
+    tick()
+    assert.deepEqual(events.at(-1).stats, { bytesPerSecond: 2000, remainingSeconds: 30 })
+    yield data.subarray(41600)
+  }
+  await download(release, file, (label, pct, _, stats) => events.push({ label, pct, stats }),
+    new AbortController().signal, async () => ({ status: 206, headers: headers(40000), body: body() }),
+    { now: () => time })
+  const count = events.length
+  for (let i = 0; i < 6; i++) tick()
+  assert.equal(events.length, count)
+  assert.deepEqual(events.at(-1), { label: '正在校验', pct: 100, stats: undefined })
+})
+
 test('transient HTTP failure and a stalled body retry at the last byte, but slow active traffic continues', { timeout: 8000 }, async t => {
   const dir = await temp(t)
   const data = Buffer.from('0123456789')
@@ -188,6 +231,33 @@ test('a proxy ignoring Range returns one complete ZIP instead of appending to sa
   assert.equal(calls, 1)
   assert.deepEqual(await fs.readFile(file), data)
   assert.equal(await savedBytes(myRelease, dir), 0)
+})
+
+test('whole ZIP fallback resets the rate and clears old segments on a failed integrity check', async t => {
+  const dir = await temp(t)
+  const data = Buffer.from('portable')
+  const file = path.join(dir, 'release.zip')
+  const release = asset(data)
+  const ctl = new AbortController()
+  await assert.rejects(download(release, file, (_, percent) => {
+    if (percent) ctl.abort()
+  }, ctl.signal, async () => new Response('por', {
+    status: 206, headers: { 'Content-Range': 'bytes 0-7/8' },
+  })), { name: 'AbortError' })
+  assert.equal(await savedBytes(release, dir), 3)
+  let time = 0
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const events = []
+  async function* body() {
+    yield Buffer.from('si')
+    time += 500
+    t.mock.timers.tick(500)
+    assert.deepEqual(events.at(-1), [25, false, { bytesPerSecond: 4, remainingSeconds: 2 }])
+    yield Buffer.from('gnal!!')
+  }
+  await assert.rejects(download(release, file, (_, ...event) => events.push(event),
+    new AbortController().signal, async () => ({ status: 200, body: body() }), { now: () => time }), /校验/)
+  assert.equal(await savedBytes(release, dir), 0)
 })
 
 test('wrong ranges, oversized segments and bad hashes never produce a ZIP or poison the next attempt', async t => {

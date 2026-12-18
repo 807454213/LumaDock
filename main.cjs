@@ -442,13 +442,13 @@ function layout() {
   send()
 }
 
-function send() {
+function send(windows = winset) {
   const displays = screen.getAllDisplays().map((d, i) => ({
     id: String(d.id),
     name: d.label || '显示器 ' + (i + 1),
   }))
   const geo = geometry()
-  for (const win of winset) {
+  for (const win of windows) {
     if (win.isDestroyed()) continue
     win.webContents.send('state', {
       prefs,
@@ -611,11 +611,12 @@ async function installUpdate(next) {
   if (installing || closing || smoke || !app.isPackaged || path.basename(process.execPath).toLowerCase() !== 'lumadock.exe') return
   const installer = require('./installer.cjs')
   installing = new AbortController()
-  function progress(label, percent, resumable = false) {
-    updates.state.progress = { label, percent, resumable }
-    if (!closing) {
-      settings?.setProgressBar(percent / 100)
-      send()
+  function progress(label, percent, resumable = false, stats) {
+    const previous = updates.state.progress
+    updates.state.progress = { label, percent, resumable, stats }
+    if (!closing && settings && !settings.isDestroyed()) {
+      if (previous?.percent !== percent) settings.setProgressBar(percent / 100)
+      send([settings])
     }
   }
   try {

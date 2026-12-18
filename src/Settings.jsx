@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { PanelTop, Palette, Plus, SlidersHorizontal, PanelBottom, PanelLeft, PanelRight, Shapes } from 'lucide-react'
+import { ArrowDown, Clock3, PanelTop, Palette, Plus, SlidersHorizontal, PanelBottom, PanelLeft, PanelRight, Shapes } from 'lucide-react'
 
 import DockIcon from './icons/DockIcon'
 import BarSettings,{BarPreview} from './BarSettings'
@@ -46,6 +46,25 @@ const toggles = [
   ['bounce', '启动应用时跳动'],
   ['minimize', '从 Dock 最小化时收拢窗口'],
 ]
+
+function downloadSpeed(bytes) {
+  if (bytes == null) return '正在测速…'
+  if (bytes < 1024) return bytes + ' B/s'
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB/s'
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB/s'
+}
+
+function downloadTime(seconds) {
+  if (seconds == null) return '—'
+  if (seconds < 60) return seconds + ' 秒'
+  if (seconds < 3600) {
+    const rest = seconds % 60
+    return Math.floor(seconds / 60) + ' 分' + (rest ? ' ' + rest + ' 秒' : '钟')
+  }
+  const minutes = Math.ceil(seconds / 60)
+  const rest = minutes % 60
+  return Math.floor(minutes / 60) + ' 小时' + (rest ? ' ' + rest + ' 分' : '')
+}
 
 function Preview({ prefs, dockOpacity, devices }) {
   const [hovered, hover] = useState(null)
@@ -144,9 +163,13 @@ export default function Settings({ prefs, call, devices, loginRevision, updateIn
                 {updateInfo?.checking ? '正在检查…' : paused ? '继续下载' : release ? '更新至 v' + release.version : '检查更新'}
               </button>}
             </div>
-            {download && <div className="update-progress" role="status">
-              <div className="update-status"><span>{download.label}</span><span>{download.percent}%</span></div>
+            {download && <div className="update-progress">
+              <div className="update-status"><span role="status">{download.label}</span><span>{download.percent}%</span></div>
               <progress aria-label="更新下载进度" value={download.percent} max="100" />
+              {download.stats && <div className="update-stats">
+                <span><ArrowDown size={14} aria-hidden="true" /><span className="sr-only">下载速度</span>{downloadSpeed(download.stats.bytesPerSecond)}</span>
+                <span><Clock3 size={13} aria-hidden="true" />预计剩余 {downloadTime(download.stats.remainingSeconds)}</span>
+              </div>}
             </div>}
             <div className="toggle-row">
               <Switch labelSide="left" label="自动检查并提醒新版本" name="autoUpdates" checked={prefs.autoUpdates} size="sm"

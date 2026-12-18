@@ -83,22 +83,69 @@ async function verify(next, file, chunks, signal, onBytes) {
   }
 }
 
+// Sample the combined byte count, starting at the saved offset. A clock also
+// updates the estimate when the percentage is unchanged or the network stalls.
+function trackProgress(size, saved, progress, signal, now) {
+  let received = saved, label, previous, resumable = true
+  let lastData = now(), speed = null
+  const samples = [{ at: lastData, bytes: saved }]
+
+  function publish(sampled = false) {
+    if (signal.aborted) return
+    const percent = Math.floor(received * 100 / size)
+    const sameStage = previous?.percent === percent && previous.label === label
+    if (sameStage && !sampled) return
+    const remaining = speed ? Math.ceil((size - received) / speed) : null
+    if (sameStage && previous.speed === speed && previous.remaining === remaining) return
+    previous = { percent, label, speed, remaining }
+    progress(label, percent, resumable, received < size
+      ? { bytesPerSecond: speed, remainingSeconds: remaining } : undefined)
+  }
+
+  function sample() {
+    const at = now()
+    if (at - lastData >= 3000) {
+      speed = 0
+      samples.length = 0
+    } else {
+      while (samples.length > 1 && samples[1].at <= at - 5000) samples.shift()
+      const elapsed = at - samples[0].at
+      const bytes = received - samples[0].bytes
+      if (elapsed > 0 && bytes > 0) speed = Math.max(1, Math.round(bytes * 1000 / elapsed))
+    }
+    samples.push({ at, bytes: received })
+    publish(true)
+  }
+
+  function report(text, bytes = received, canResume = resumable) {
+    if (bytes < received || canResume !== resumable) {
+      // Switching to a whole ZIP or restarting it discards the previous baseline.
+      lastData = now()
+      samples.length = 0
+      samples.push({ at: lastData, bytes })
+      speed = null
+    }
+    if (bytes > received) lastData = now()
+    received = bytes
+    label = text
+    resumable = canResume
+    publish()
+  }
+
+  const timer = setInterval(sample, 500)
+  return { report, stop: () => clearInterval(timer) }
+}
+
 async function download(next, file, progress, signal, request = fetch, {
-  root = path.dirname(file), idleMs = 30000, retryMs = 1000,
+  root = path.dirname(file), idleMs = 30000, retryMs = 1000, now = () => performance.now(),
 } = {}) {
   signal.throwIfAborted()
   const parts = await plan(next, root, true)
   const stop = new AbortController()
   const running = AbortSignal.any([signal, stop.signal])
-  const label = totalBytes(parts) ? '正在续传' : '正在分段下载'
-  let previous = -1, previousLabel
-  function report(text = label, received = totalBytes(parts), resumable = true) {
-    const percent = Math.floor(received * 100 / next.size)
-    if (previous === percent && previousLabel === text) return
-    previous = percent
-    previousLabel = text
-    progress(text, percent, resumable)
-  }
+  const saved = totalBytes(parts)
+  const label = saved ? '正在续传' : '正在分段下载'
+  const { report, stop: stopProgress } = trackProgress(next.size, saved, progress, running, now)
 
   let parallel
   async function transfer(part, attempt, timer) {
@@ -114,7 +161,6 @@ async function download(next, file, progress, signal, request = fetch, {
         timer.refresh()
         report('正在整包下载', bytes, false)
       })
-      progress('正在校验', 100)
       return true
     }
     if (response.status !== 206 || !response.body || response.headers.get('content-range') !== range) {
@@ -136,7 +182,7 @@ async function download(next, file, progress, signal, request = fetch, {
         if (offset > end + 1) throw Error('下载分段长度异常')
         await out.writeFile(chunk)
         part.bytes += chunk.length
-        report()
+        report(label, totalBytes(parts), true)
       }
       if (offset !== end + 1) throw Object.assign(Error('下载分段不完整'), { retryable: true })
     } finally { await out.close() }
@@ -173,16 +219,22 @@ async function download(next, file, progress, signal, request = fetch, {
       }
     } catch (err) { stop.abort(err) }
   }
-  report()
+  async function transferAll() {
+    try {
+      report(label)
+      const whole = await worker()
+      await parallel
+      running.throwIfAborted()
+      return whole
+    } finally {
+      stopProgress()
+    }
+  }
   let discard = false
   try {
-    const whole = await worker()
-    await parallel
-    running.throwIfAborted()
-    if (!whole) {
-      progress('正在校验', 100)
-      await verify(next, file, joinParts(parts), signal)
-    }
+    const whole = await transferAll()
+    progress('正在校验', 100)
+    if (!whole) await verify(next, file, joinParts(parts), signal)
     discard = true
   } catch (err) {
     discard = err.code === 'ERR_INTEGRITY'
