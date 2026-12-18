@@ -58,15 +58,29 @@ function editPins(pins, { action, source, target, name }) {
   return normalize(rows.flat())
 }
 
-function mergePaths(existing, additions) {
+const SHELF_LIMIT = 200
+
+function mergePaths(existing, additions, limit = Infinity) {
   const unique = new Map()
-  for (const value of [...existing, ...additions]) {
-    if (typeof value !== 'string' || !path.isAbsolute(value) || value.includes('\0')) continue
-    const normalized = path.normalize(value)
-    const key = normalized.replace(/[\\/]+$/, '').toLowerCase()
-    if (!unique.has(key)) unique.set(key, normalized)
+  for (const paths of [existing, additions]) {
+    for (const value of paths) {
+      if (typeof value !== 'string' || !path.isAbsolute(value) || value.includes('\0')) continue
+      const normalized = path.normalize(value)
+      const key = normalized.replace(/[\\/]+$/, '').toLowerCase()
+      if (!unique.has(key)) unique.set(key, normalized)
+      if (unique.size >= limit) return [...unique.values()]
+    }
   }
   return [...unique.values()]
+}
+
+async function dragPaths(shelf, requested, access) {
+  const selected = new Set(requested)
+  const paths = shelf.filter(file => selected.has(file))
+  const checked = await Promise.all(paths.map(async file => {
+    try { await access(file); return file } catch { return null }
+  }))
+  return checked.filter(Boolean)
 }
 
 function migrateBar(layout) {
@@ -83,4 +97,4 @@ function migrateBar(layout) {
   }
 }
 
-module.exports = { normalize, dockItems, editPins, mergePaths, migrateBar }
+module.exports = { normalize, dockItems, editPins, mergePaths, migrateBar, SHELF_LIMIT, dragPaths }

@@ -169,7 +169,7 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
         {clock.date && <span>{clock.date}</span>}
         <time>{clock.time}</time>
       </>,
-      statusClock ? { className: 'status-clock', ...selected('calendar'), title: '点击打开月历 · 拖动调整位置 · 右键打开日期和时间设置' } : {},
+      statusClock ? { className: 'status-clock', ...selected('calendar'), title: '点击打开月历 · 拖动调整位置 · 右键打开日期和时间设置' } : selected('calendar'),
     ),
   }
 

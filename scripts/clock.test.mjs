@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {formatDate,formatClock} from '../src/clock.mjs'
-import {clockChange} from '../src/clock-status.mjs'
+import {clockChange, rememberClock} from '../src/clock-status.mjs'
 
 test('Chinese, numeric and hidden dates use the local calendar',()=>{
   const day=new Date(2026,1,3,0,5,9)
@@ -40,4 +40,23 @@ test('status clock represents zero levels, changes, mute and connected devices',
   assert.equal(update({charging:false}).kind,'battery')
   assert.equal(update({shelfCount:5}).text,'已暂存 3 项')
   assert.deepEqual(update({title:'曲目二'}),{kind:'music',text:'曲目二 · 音乐家'})
+})
+
+test('track gaps preserve the last title and artist without replaying an unchanged song',()=>{
+  let previous
+  const step=patch=>{
+    const next={...idle,...patch}
+    const change=clockChange(previous,next)
+    previous=rememberClock(previous,next)
+    return change
+  }
+  assert.equal(step({title:''}),null)
+  assert.equal(step({}),null)
+  assert.equal(step({title:'',artist:'',playing:false}),null)
+  assert.equal(step({title:'  ',artist:''}),null)
+  assert.equal(step({}),null)
+  assert.equal(step({title:'',artist:'',brightness:75}).kind,'brightness')
+  assert.equal(step({title:undefined,artist:undefined,brightness:75}),null)
+  assert.deepEqual(step({title:'曲目二',brightness:75}),{kind:'music',text:'曲目二 · 音乐家'})
+  assert.equal(step({title:'曲目二',brightness:75}),null)
 })

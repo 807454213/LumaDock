@@ -75,6 +75,9 @@ module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick
      await sleep(250)
    }
    if(savedPrefs().centerClock)await barClick('[data-clock=centerClock] [role=switch]')
+   const clockHint=await sc.executeJavaScript("document.querySelector('.clock-status-hint')?.innerText")
+   if(!clockHint?.includes('居中')||await sc.executeJavaScript("document.querySelector('[data-clock=clockStatus] [role=switch]').getAttribute('aria-checked')==='true'"))throw Error('旧版非居中时钟提示异常')
+   await take(settings,'clock-disabled')
    const clockText=()=>topbar.webContents.executeJavaScript("document.querySelector('[data-action=calendar]').textContent")
    await selectClock('[data-date-format]','iso')
    await selectClock('[data-time-format]','12')
@@ -111,6 +114,14 @@ module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick
    if(!(await clockPlacement()).center)throw Error('时钟恢复失败')
    await barClick('[data-clock=centerClock] [role=switch]')
    if(!await matches()||savedPrefs().centerClock)throw Error('时钟未回到原位')
+   const plainCalendar=()=>topbar.webContents.executeJavaScript("document.querySelector('[data-action=calendar]').click()")
+   await plainCalendar()
+   await sleep(650)
+   if(!await topbar.webContents.executeJavaScript("!!document.querySelector('[data-action=calendar][aria-pressed=true]')"))throw Error('普通时钟未显示选中状态')
+   await plainCalendar()
+   await sleep(220)
+   if(!await topbar.webContents.executeJavaScript("!!document.querySelector('[data-action=calendar][aria-pressed=false]')"))throw Error('普通时钟收起后仍被选中')
+   results.clockUpgrade=true
    await selectClock('[data-date-format]','none')
    if(!/^(上午|下午)/.test(await clockText())||savedPrefs().dateFormat!=='none'||!savedPrefs().showSeconds)throw Error('隐藏日期失败')
    results.clock=true
@@ -208,19 +219,88 @@ module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick
    await hit('.timer-actions .primary')
    if(!await panelJS("document.querySelector('.timer-actions b')?.textContent.includes('关机')"))throw Error('未显示定时关机')
    await hit('.timer-actions button')
+   const {dialog,Menu}=require('electron')
+   const profile=path.join(app.getPath('userData'),'dock.json')
+   const saved=()=>JSON.parse(fs.readFileSync(profile,'utf8'))
+   const scratch=path.join(app.getPath('userData'),'测试文件夹')
+   fs.mkdirSync(scratch,{recursive:true})
+   // Only intercept this isolated profile's atomic rename. No write failure
+   // should mutate the live list, even if another preference is saved next.
+   async function withFailedSave(action){
+     const rename=fs.renameSync,box=dialog.showErrorBox
+     let failed=false
+     try{
+       fs.renameSync=(from,to)=>{
+         if(to!==profile)return rename(from,to)
+         failed=true
+         throw Error('simulated profile write failure')
+       }
+       dialog.showErrorBox=(title,message)=>{if(title!=='保存设置失败')box(title,message)}
+       await action()
+       if(!failed)throw Error('保存失败场景未触发')
+     } finally {fs.renameSync=rename;dialog.showErrorBox=box}
+   }
+   await click('folders')
+   await sleep(350)
+   const picker=dialog.showOpenDialog
+   try{
+     dialog.showOpenDialog=async()=>({canceled:false,filePaths:[scratch,scratch.toLowerCase(),scratch+path.sep]})
+     await hit('.folder-add')
+     if(!same(saved().folderPaths,[scratch])||1!==await panelJS("document.querySelectorAll('.folder-open').length"))throw Error('常用文件夹添加失败')
+     await hit('.folder-add')
+     if(!await panelJS("document.querySelector('.folder-message')?.textContent.includes('已在列表')"))throw Error('常用文件夹去重失败')
+     await take(getQuick(),'folder-duplicate')
+     await withFailedSave(()=>hit('.folder-remove'))
+     if(!await panelJS("document.querySelector('.folder-message')?.textContent.includes('保存失败')"))throw Error('未提示文件夹保存失败')
+     await hit('.folder-add')
+     if(!await panelJS("document.querySelector('.folder-message')?.textContent.includes('已在列表')"))throw Error('常用文件夹未回滚')
+     await hit('.folder-remove')
+     if(saved().folderPaths.length||!await panelJS("!!document.querySelector('.folder-empty')"))throw Error('常用文件夹移除失败')
+     dialog.showOpenDialog=async()=>({canceled:true,filePaths:[]})
+     await hit('.folder-add')
+     if(saved().folderPaths.length)throw Error('取消选择后列表意外改变')
+     results.folders=true
+   } finally {dialog.showOpenDialog=picker}
    await click('shelf')
    await sleep(350)
+   await panelJS("window.dock.call('shelf',{action:'clear'})")
+   await sleep(200)
    await take(getQuick(),'shelf-empty')
-   const sample=['C:/Demo/设计方案.pdf','C:/Demo/图片','c:/demo/设计方案.pdf']
-   await panelJS("window.dock.call('shelf-drop',"+JSON.stringify(sample)+")")
+   const documentPath=path.join(scratch,'示例.txt')
+   fs.writeFileSync(documentPath,'temporary test file')
+   const sample=[documentPath,scratch,documentPath.toLowerCase()]
+   const drop=paths=>panelJS("window.dock.call('shelf-drop',"+JSON.stringify(paths)+")")
+   await drop(sample)
    await sleep(180)
    if(2!==await panelJS("document.querySelectorAll('.shelf-row').length"))throw Error('暂存架去重或添加失败')
+   fs.utimesSync(profile,1000,1000)
+   const stamp=fs.statSync(profile).mtimeMs
+   await drop(sample)
+   await drop([])
+   await panelJS("document.querySelector('.file-shelf').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:new DataTransfer()}))")
+   await sleep(100)
+   if(fs.statSync(profile).mtimeMs!==stamp)throw Error('未改变暂存架时仍写入配置')
    await hit('.utility-actions button:last-child')
    await take(getQuick(),'shelf-files')
-   await panelJS("document.querySelector('.shelf-row').dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true}))")
-   await hit('.shelf-row .tiny:last-child')
+   const exportSelection=()=>panelJS("document.querySelector('.shelf-row').dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true}))")
+   await exportSelection()
+   await sleep(200)
+   fs.renameSync(documentPath,documentPath+'.moved')
+   await exportSelection()
+   await sleep(200)
+   if(!tested.includes('shelf:drag:1'))throw Error('未过滤已移动的文件')
+   await hit('.shelf-row:last-child .tiny:last-child')
+   await exportSelection()
+   await sleep(200)
+   if(!await panelJS("document.querySelector('.utility-bottom').textContent.includes('移除')"))throw Error('失效文件未提示清理')
+   await take(getQuick(),'shelf-invalid')
    await hit('.utility-bottom button')
-   if(await panelJS("!!document.querySelector('.shelf-row')"))throw Error('暂存架未清空')
+   const overflow=await drop(Array.from({length:205},(_,i)=>path.join(scratch,'文件'+i)))
+   if(saved().shelfPaths.length!==200||!overflow?.includes('200'))throw Error('暂存架超出上限')
+   await sleep(280)
+   await hit('.utility-bottom button')
+   if(await panelJS("!!document.querySelector('.shelf-row')")||saved().shelfPaths.length)throw Error('暂存架未清空')
+   results.shelf=true
    await dockJS("document.querySelector('[aria-label=回收站]').click()")
    await sleep(800)
    await take(getQuick(),'trash')
@@ -243,6 +323,20 @@ module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick
    await dockJS("document.querySelector('.dock-stack').closest('button').click()")
    await sleep(360)
    if(3!==await panelJS("document.querySelectorAll('.group-app').length"))throw Error('拖放分组失败')
+   const beforeRemoval=saved().pins
+   const popup=Menu.prototype.popup
+   try{
+     Menu.prototype.popup=function({callback}){
+       try{this.items.find(item=>item.label==='从 Dock 移除').click()}finally{callback()}
+     }
+     await withFailedSave(async()=>{
+       await panelJS("document.querySelector('.group-app').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}))")
+       await sleep(200)
+     })
+   }finally{Menu.prototype.popup=popup}
+   change({barOpacity:saved().prefs.barOpacity})
+   if(!same(beforeRemoval,saved().pins)||!getQuick().isVisible())throw Error('Dock 移除失败未回滚')
+   results.pinRollback=true
    await hit('.group-app')
    await hit('.utility-bottom button:first-child')
    await panelJS("(()=>{const el=document.querySelector('.rename-group input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'常用工具');el.dispatchEvent(new Event('input',{bubbles:true}))})()")

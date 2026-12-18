@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { editPins, normalize, dockItems, mergePaths, migrateBar } = require('../dock-model.cjs')
+const { editPins, normalize, dockItems, mergePaths, migrateBar, SHELF_LIMIT, dragPaths } = require('../dock-model.cjs')
 const { create } = require('../utilities.cjs')
 const initial = ['A', 'B', 'C', 'D'].map(path => ({ path, name: path, args: ['--profile', path], wins: [path] }))
 const form = pins => editPins(pins, { action: 'combine', target: 'B', source: 'A' })
@@ -26,6 +26,41 @@ test('combine, move, rename and split preserve shortcuts, running windows and ar
 test('shelf merges only distinct path references, including network files', () => {
   assert.deepEqual(mergePaths(['C:\\Demo\\File.txt'], ['C:/demo/./FILE.txt','relative',null,'bad\0file','\\\\host\\share\\dir']),
     ['C:\\Demo\\File.txt', '\\\\host\\share\\dir'])
+})
+
+test('favorites deduplicate normalized Windows paths without inheriting the shelf limit', () => {
+  const existing = ['D:\\常用\\文档']
+  const paths = mergePaths(existing, ['d:/常用/文档/', 'D:/图片', 'D:/图片/../图片'])
+  assert.deepEqual(paths, [...existing, 'D:\\图片'])
+  assert.deepEqual(mergePaths(paths, ['D:/图片']), paths)
+  assert.equal(mergePaths([], Array.from({length: 210}, (_, i) => 'D:/folder/' + i)).length, 210)
+})
+
+test('shelf bounds unique entries and stops processing a large drag at the limit', () => {
+  assert.equal(SHELF_LIMIT, 200)
+  function *many() {
+    yield 'D:/KEEP'
+    yield 'relative'
+    for (let i=1;i<200;i++) yield 'D:/file-' + i
+    throw Error('continued past the limit')
+  }
+  const paths = mergePaths(['D:\\keep'], many(), SHELF_LIMIT)
+  assert.equal(paths.length, 200)
+  assert.equal(paths[0], 'D:\\keep')
+  assert.equal(paths.at(-1), 'D:\\file-199')
+  assert.deepEqual(mergePaths(paths, ['D:/next'], SHELF_LIMIT), paths)
+})
+
+test('shelf export verifies only requested members and skips missing or inaccessible references', async () => {
+  const checked=[]
+  const check = async value => {
+    checked.push(value)
+    if (value === 'missing') throw Error('not found')
+  }
+  const shelf=['A','missing','B','untouched']
+  assert.deepEqual(await dragPaths(shelf,['B','missing','A','A','outside'],check),['A','B'])
+  assert.deepEqual(checked,['A','missing','B'])
+  assert.deepEqual(await dragPaths(shelf,['missing'],check),[])
 })
 
 test('old custom layout keeps hidden, side and free positions', () => {

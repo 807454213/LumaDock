@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BatteryCharging, CalendarDays, Layers, Music2, Sun, Volume2, VolumeX } from 'lucide-react'
 import { GlassCard } from '@/components/liquid-glass/glass-card'
-import { clockChange } from './clock-status.mjs'
+import { clockChange, rememberClock } from './clock-status.mjs'
 import { formatClock } from './clock.mjs'
 import './status-clock.css'
 
@@ -20,7 +20,7 @@ function useClockNotice({ volume, muted, brightness }, media, charging, shelfCou
   useEffect(() => {
     const next = { volume, muted, brightness, charging, shelfCount, title, artist, playing }
     const change = clockChange(last.current, next)
-    last.current = next
+    last.current = rememberClock(last.current, next)
     if (!change) return
     clearTimeout(timeout.current)
     show(change)
@@ -45,6 +45,7 @@ function Notice({ notice }) {
 
 export default function StatusClock({ clock, now, prefs, devices, power, media, shelfCount, moving, opened, light }) {
   const [hover, setHover] = useState(false)
+  useEffect(() => { if (moving) setHover(false) }, [moving])
   const notice = useClockNotice(devices, media, power?.charging, shelfCount)
   const kind = moving ? 'idle' : notice?.kind || (hover || opened ? 'date' : 'idle')
   const detail = kind === 'date'
@@ -70,7 +71,7 @@ export default function StatusClock({ clock, now, prefs, devices, power, media, 
   }, [kind, date, motion, prefs.timeFormat, prefs.showSeconds])
 
   return <span className="clock-shell" data-kind={kind} data-motion={motion}
-    onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+    onMouseEnter={() => { if (!moving) setHover(true) }} onMouseLeave={() => setHover(false)}>
     <span ref={lens} className="clock-lens" aria-hidden="true">
       <GlassCard material="tinted" optics={optics}
         className={'clock-glass rounded-full ' + (light ? 'bg-[#f9fdff]/75' : 'bg-[#101b2e]/70')} />

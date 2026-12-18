@@ -1,3 +1,10 @@
+// Some players publish a blank title between tracks. Retain only the last
+// media identity while still advancing volume, brightness and other readings.
+export function rememberClock(before, next) {
+  if (next.title?.trim()) return next
+  return { ...next, title: before?.title, artist: before?.artist }
+}
+
 // Compare already-published snapshots. A first read, a reconnect, a progress tick
 // or a change in the current window must not interrupt the clock.
 export function clockChange(before, next) {
@@ -13,7 +20,7 @@ export function clockChange(before, next) {
     return { kind: 'shelf', text: '已暂存 ' + (next.shelfCount - before.shelfCount) + ' 项' }
   }
   if (switched('charging')) return { kind: 'battery', text: next.charging ? '已接入电源' : '正在使用电池' }
-  if (next.playing && next.title && before.title && (next.title !== before.title || next.artist !== before.artist)) {
+  if (next.playing && next.title?.trim() && before.title && (next.title !== before.title || next.artist !== before.artist)) {
     return { kind: 'music', text: [next.title, next.artist].filter(Boolean).join(' · ') }
   }
   return null

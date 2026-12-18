@@ -16,7 +16,7 @@ const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const model = require('./dock-model.cjs')
-const { mergePaths } = model
+const { mergePaths, SHELF_LIMIT } = model
 const host = require('./host.cjs')
 const workspace = require('./workspace.cjs')
 const weatherService = require('./weather.cjs')
@@ -117,6 +117,7 @@ const defaults = {
 
 let prefs = { ...defaults }
 let shelfPaths = []
+let shelfDragIcon
 let launchers = []
 let currentGroup
 let folderPaths = []
@@ -316,7 +317,7 @@ function showQuick({ mode, x }, viaCenter = false, viaDock = false, switching = 
   if (!quick || quick.isDestroyed()) {
     quick = create('quick')
     quick.on('blur', () => {
-      if (quickOpen && !smoke && !modalOpen) closeQuick()
+      if (quickOpen && !smoke && !modalOpen && !menuOpen) closeQuick()
     })
     quick.on('close', event => {
       if (!closing) {
@@ -967,12 +968,7 @@ function context(item) {
       item.pinned
         ? {
             label: '从 Dock 移除',
-            click: () => {
-              pins = model.normalize(pins.filter(v => v.path !== item.path))
-              if (quickOpen && quickMode === 'group') closeQuick()
-              save()
-              rebuild()
-            },
+            click: () => storePins(model.normalize(pins.filter(v => v.path !== item.path))),
           }
         : { label: '固定到 Dock', click: () => pin([item.path]) },
       { type: 'separator' },
@@ -1031,9 +1027,18 @@ async function modal(operation) {
   try { return await operation() }
   finally {
     modalOpen = false
-    if (quickOpen && !closing) quick?.focus()
+    if (quickOpen && !closing && quick && !quick.isDestroyed()) quick.focus()
     else retireQuickWhenIdle()
   }
+}
+
+async function pickPaths(title, type) {
+  if (!quick || quick.isDestroyed() || closing) return
+  const panel = quick
+  const result = await modal(() => dialog.showOpenDialog(panel, {
+    title, properties: [type, 'multiSelections'],
+  }))
+  if (!closing && quick === panel && !panel.isDestroyed() && result && !result.canceled) return result.filePaths
 }
 
 const utilities = require('./utilities.cjs').create({
@@ -1049,20 +1054,31 @@ const utilities = require('./utilities.cjs').create({
 })
 
 function changeShelf(next) {
+  if (next.length === shelfPaths.length && next.every((file, i) => file === shelfPaths[i])) return
   const previous = shelfPaths
   shelfPaths = next
-  if (!save()) shelfPaths = previous
+  if (!save()) {
+    shelfPaths = previous
+    return '暂存架保存失败。'
+  }
   send()
 }
 
+function addShelfPaths(paths) {
+  if (!paths.length) return
+  // Keep one extra entry to distinguish overflow from an exact fit.
+  const next = mergePaths(shelfPaths, paths, SHELF_LIMIT + 1)
+  const overflow = next.length > SHELF_LIMIT
+  if (overflow) next.length = SHELF_LIMIT
+  return changeShelf(next) || (overflow ? '暂存架最多容纳 ' + SHELF_LIMIT + ' 项，超出部分未添加。' : undefined)
+}
+
 async function shelfAction({ action, value }) {
-  if (action === 'clear') changeShelf([])
-  if (action === 'remove') changeShelf(shelfPaths.filter(p => p !== value))
+  if (action === 'clear') return changeShelf([])
+  if (action === 'remove') return changeShelf(shelfPaths.filter(p => p !== value))
   if (action === 'add' || action === 'folder') {
-    const result = await modal(() => dialog.showOpenDialog(quick, {
-      title: '添加到暂存架', properties: [action === 'folder' ? 'openDirectory' : 'openFile', 'multiSelections'],
-    }))
-    if (result && !result.canceled) changeShelf(mergePaths(shelfPaths, result.filePaths))
+    const paths = await pickPaths('添加到暂存架', action === 'folder' ? 'openDirectory' : 'openFile')
+    if (paths) return addShelfPaths(paths)
   }
   if (action === 'locate' && shelfPaths.includes(value)) {
     try {
@@ -1072,17 +1088,21 @@ async function shelfAction({ action, value }) {
   }
 }
 
-ipcMain.on('shelf-drag', (event, paths) => {
-  if (closing || !quickOpen || quickMode !== 'shelf' || event.sender !== quick?.webContents || !Array.isArray(paths)) return
-  const requested = new Set(paths)
-  const files = shelfPaths.filter(p => requested.has(p))
-  if (!files.length || intercept('shelf:drag:' + files.length)) return
+ipcMain.handle('shelf-drag', async (event, paths) => {
+  const active = () => !closing && quickOpen && quickMode === 'shelf' && quick &&
+    !quick.isDestroyed() && event.sender === quick.webContents
+  if (!active() || !Array.isArray(paths) || !paths.length || paths.length > SHELF_LIMIT) return
+  const snapshot = shelfPaths
+  const files = await model.dragPaths(snapshot, paths, fs.promises.access)
+  if (!active() || snapshot !== shelfPaths) return
+  if (!files.length) return '所选项目已移动、删除或无法访问，请从暂存架移除。'
+  if (intercept('shelf:drag:' + files.length)) return
   try {
-    const icon = nativeImage.createFromPath(path.join(__dirname, 'luma.png')).resize({ width: 36, height: 36 })
-    event.sender.startDrag({ files, file: files[0], icon })
+    shelfDragIcon ??= nativeImage.createFromPath(path.join(__dirname, 'luma.png')).resize({ width: 36, height: 36 })
+    event.sender.startDrag({ files, file: files[0], icon: shelfDragIcon })
   } catch (err) {
     log(err)
-    dialog.showErrorBox('文件暂存架', '无法拖出文件，请检查原文件是否仍然可用。')
+    return '无法拖出文件，请检查原文件是否仍然可用。'
   }
 })
 
@@ -1093,7 +1113,10 @@ function dockPanel(mode, id) {
 }
 
 async function editDock(change) {
-  const next = model.editPins(pins, change)
+  return storePins(model.editPins(pins, change))
+}
+
+async function storePins(next) {
   if (next === pins) return false
   const previous = pins
   pins = next
@@ -1110,22 +1133,25 @@ function setSoundPage(page) {
   send()
 }
 
+function storeFolders(next) {
+  const previous = folderPaths
+  folderPaths = next
+  if (!save()) {
+    folderPaths = previous
+    return { message: '文件夹列表保存失败。' }
+  }
+  positionQuick()
+  send()
+  return {}
+}
+
 async function folderAction(arg) {
-  if (arg?.action === 'add' && !modalOpen) {
-    modalOpen = true
-    try {
-      const result = await dialog.showOpenDialog(quick, {
-        title:'添加常用文件夹', properties:['openDirectory','multiSelections'],
-      })
-      if (result.canceled) return {}
-      const next = mergePaths(folderPaths, result.filePaths)
-      if (next.length === folderPaths.length) return { message:'所选文件夹已在列表中。' }
-      return storeFolders(next)
-    } finally {
-      modalOpen = false
-      if (!quickOpen) retireQuickWhenIdle()
-      if (quickOpen && quickMode === 'folders' && !closing) quick?.focus()
-    }
+  if (arg?.action === 'add') {
+    const paths = await pickPaths('添加常用文件夹', 'openDirectory')
+    if (!paths) return {}
+    const next = mergePaths(folderPaths, paths)
+    if (next.length === folderPaths.length) return { message: '所选文件夹已在列表中。' }
+    return storeFolders(next)
   }
   if (!folderPaths.includes(arg?.path)) return {}
   if (arg.action === 'remove') return storeFolders(folderPaths.filter(p => p !== arg.path))
@@ -1151,7 +1177,11 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       break
     case 'shelf-drop':
       if (Array.isArray(arg) && (event.sender === topbar?.webContents || inPanel('shelf'))) {
-        changeShelf(mergePaths(shelfPaths, arg))
+        const message = addShelfPaths(arg)
+        if (message && event.sender === topbar?.webContents && !smoke) {
+          await modal(() => dialog.showMessageBox({ type: 'info', title: '文件暂存架', message }))
+        }
+        return message
       }
       break
     case 'shelf':
@@ -1434,7 +1464,7 @@ async function start() {
         pins = model.normalize(saved.pins)
       }
       prefs = { ...defaults, ...saved.prefs }
-      if (Array.isArray(saved.shelfPaths)) shelfPaths = mergePaths([], saved.shelfPaths)
+      if (Array.isArray(saved.shelfPaths)) shelfPaths = mergePaths([], saved.shelfPaths, SHELF_LIMIT)
       if (Array.isArray(saved.folderPaths)) folderPaths = mergePaths([], saved.folderPaths)
       if (!validBar(prefs.barLayout)) {
         const layout = prefs.barLayout

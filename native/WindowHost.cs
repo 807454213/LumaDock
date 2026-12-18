@@ -379,21 +379,85 @@ internal static class WindowHost
     [return: MarshalAs(UnmanagedType.U1)]
     static extern bool SetSuspendState([MarshalAs(UnmanagedType.U1)] bool hibernate,
         [MarshalAs(UnmanagedType.U1)] bool force, [MarshalAs(UnmanagedType.U1)] bool disableWake);
-    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    // INPUT's union must also fit MOUSEINPUT, even for keyboard-only batches.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MouseInput {
+        public int x, y;
+        public uint data, flags, time;
+        public UIntPtr extra;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct KeyboardInput {
+        public ushort key, scan;
+        public uint flags, time;
+        public UIntPtr extra;
+    }
+    [StructLayout(LayoutKind.Explicit)]
+    internal struct InputData {
+        [FieldOffset(0)] public MouseInput mouse;
+        [FieldOffset(0)] public KeyboardInput keyboard;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Input { public uint type; public InputData data; }
 
-    static object TrashInfo()
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern uint SendInput(uint count, [In] Input[] inputs, int size);
+
+    static BinInfo? QueryBin()
     {
         var info = new BinInfo { size = (uint)Marshal.SizeOf(typeof(BinInfo)) };
         if (SHQueryRecycleBinW(null, ref info) < 0) return null;
-        return new { bytes = info.bytes, count = info.count };
+        return info;
     }
 
-    static void Notifications(byte key)
+    static object TrashInfo()
     {
-        keybd_event(0x5B, 0, 0, UIntPtr.Zero);
-        keybd_event(key, 0, 0, UIntPtr.Zero);
-        keybd_event(key, 0, 2, UIntPtr.Zero);
-        keybd_event(0x5B, 0, 2, UIntPtr.Zero);
+        var info = QueryBin();
+        if (!info.HasValue) return null;
+        return new { bytes = info.Value.bytes, count = info.Value.count };
+    }
+
+    internal static int EmptyTrash(long? count, Func<int> empty)
+    {
+        if (count == 0) return 0;
+        const int Unexpected = unchecked((int)0x8000FFFF);
+        int result = empty();
+        // Explorer can empty the bin between the query and the shell call.
+        return result >= 0 || result == Unexpected ? 0 : 1;
+    }
+
+    internal static bool ModifierHeld(Func<int, short> read)
+    {
+        return read(0x10) < 0 || read(0x11) < 0 || read(0x12) < 0 || // Shift, Ctrl, Alt
+               read(0x5B) < 0 || read(0x5C) < 0;                  // Left or right Win
+    }
+
+    static Input Key(ushort key, uint flags)
+    {
+        return new Input { type = 1, data = new InputData {
+            keyboard = new KeyboardInput { key = key, flags = flags }
+        }};
+    }
+
+    internal static Input[] NotificationKeys(byte key)
+    {
+        const uint extended = 1, up = 2;
+        return new[] { Key(0x5B, extended), Key(key, 0), Key(key, up), Key(0x5B, extended | up) };
+    }
+
+    static bool Notifications(byte key)
+    {
+        var keys = NotificationKeys(key);
+        int size = Marshal.SizeOf(typeof(Input));
+        if (ModifierHeld(GetAsyncKeyState) || GetAsyncKeyState(key) < 0) return false;
+        uint sent = SendInput((uint)keys.Length, keys, size);
+        if (sent == keys.Length) return true;
+        if (sent > 0) {
+            // Release only keys pressed by a partially accepted batch.
+            var release = sent == 2 ? new[] { keys[2], keys[3] } : new[] { keys[3] };
+            SendInput((uint)release.Length, release, size);
+        }
+        return false;
     }
 
     [STAThread]
@@ -405,7 +469,9 @@ internal static class WindowHost
         }
         if (args.Length == 1 && args[0] == "--empty-trash") {
             // The parent has already requested explicit confirmation.
-            Environment.ExitCode = SHEmptyRecycleBinW(IntPtr.Zero, null, 1 | 2 | 4) < 0 ? 1 : 0;
+            var info = QueryBin();
+            Environment.ExitCode = EmptyTrash(info.HasValue ? (long?)info.Value.count : null,
+                () => SHEmptyRecycleBinW(IntPtr.Zero, null, 1 | 2 | 4));
             return;
         }
         try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) {}
@@ -456,8 +522,7 @@ internal static class WindowHost
                 else if (line == "trash-info") Console.WriteLine(json.Serialize(TrashInfo()));
                 else if (line == "lock") Console.WriteLine(LockWorkStation() ? "true" : "false");
                 else if (line == "notifications11" || line == "notifications10") {
-                    Notifications((byte)(line == "notifications11" ? 'N' : 'A'));
-                    Console.WriteLine("true");
+                    Console.WriteLine(Notifications((byte)(line == "notifications11" ? 'N' : 'A')) ? "true" : "false");
                 }
                 else if (line == "minimize-all") Console.WriteLine(MinimizeAll() ? "true" : "false");
                 else if (line.StartsWith("animate ", StringComparison.Ordinal))

@@ -29,11 +29,11 @@ function Shelf({ paths, call }) {
       if (e.dataTransfer.types.includes('Files')) { e.dataTransfer.dropEffect = 'copy'; setHover(true) }
     }}
     onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setHover(false) }}
-    onDrop={e => {
+    onDrop={async e => {
       e.preventDefault()
       setHover(false)
-      setMessage('')
-      window.dock.storeFiles(Array.from(e.dataTransfer.files))
+      if (!e.dataTransfer.files.length) return
+      setMessage(await window.dock.storeFiles(Array.from(e.dataTransfer.files)) || '')
     }}>
     <div className="utility-actions">
       <button onClick={() => act('add')}><FilePlus2/>添加文件</button>
@@ -50,9 +50,9 @@ function Shelf({ paths, call }) {
         const name = p.split(/[\\/]/).filter(Boolean).pop()
         const checked = selected.includes(p)
         return <div className="shelf-row" key={p} data-selected={checked} draggable
-          onDragStart={e => {
+          onDragStart={async e => {
             e.preventDefault()
-            window.dock.dragFiles(checked ? selected : [p])
+            setMessage(await window.dock.dragFiles(checked ? selected : [p]) || '')
           }}>
           <button className="file-path" aria-pressed={checked} onClick={() => toggle(p)} title={p}>
             {checked ? <Check size={17}/> : <File size={17}/>}

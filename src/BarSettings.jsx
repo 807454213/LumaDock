@@ -81,9 +81,10 @@ function ClockSettings({prefs,call}){
     {[['showWeekday','星期'],['showSeconds','秒'],['centerClock','居中'],['clockStatus','动态状态']].map(([key,label])=>
       <div key={key} data-clock={key}>
         <Switch label={label} disabled={key==='clockStatus'&&!prefs.centerClock} labelSide="left" name={key} size="sm" theme="light" color="#2676ed"
-          checked={prefs[key]} onChange={value=>call('pref',{[key]:value})}/>
+          checked={prefs[key]&&(key!=='clockStatus'||prefs.centerClock)} onChange={value=>call('pref',{[key]:value})}/>
       </div>)}
     </div>
+    {!prefs.centerClock&&<p className="clock-status-hint" role="note">开启「居中」后可使用「动态状态」，调节音量或亮度时，时钟会短暂展开。</p>}
   </div>
 }
 export default function BarSettings({prefs,call,devices}){

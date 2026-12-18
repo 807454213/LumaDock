@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('dock', {
   },
   onVolumeFeedback: fn => { ipcRenderer.on('volume-feedback', (_, volume) => fn(volume)) },
   storeFiles: files => ipcRenderer.invoke('dock', 'shelf-drop', files.map(f => webUtils.getPathForFile(f))),
-  dragFiles: paths => ipcRenderer.send('shelf-drag', paths),
+  dragFiles: paths => ipcRenderer.invoke('shelf-drag', paths),
   recycle: files => ipcRenderer.invoke('dock', 'recycle', files.map(f => webUtils.getPathForFile(f))),
   drop: files => ipcRenderer.invoke('dock', 'drop', files.map(f => webUtils.getPathForFile(f))),
 })

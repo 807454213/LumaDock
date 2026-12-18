@@ -45,6 +45,7 @@ internal static partial class Audio
         public string id, name;
         public int value;
         public bool muted, active;
+        internal bool defaultOutput; // Used only to break ties, not sent to the renderer.
     }
 
     static string SetInputMute(IDevices devices, string id, string value)
@@ -65,8 +66,24 @@ internal static partial class Audio
         finally { Release(instance); Release(device); }
     }
 
-    static AppLevel Session(object session, string action, string target, string value)
+    static AppLevel ChooseSession(AppLevel previous, AppLevel current)
     {
+        if (previous == null) return current;
+        if (previous.active != current.active) return current.active ? current : previous;
+        return current.defaultOutput && !previous.defaultOutput ? current : previous;
+    }
+
+    static string MixerError(bool readable, bool writing, bool found, bool targetFailed)
+    {
+        if (!readable) return "无法读取播放设备，请检查连接后刷新。";
+        if (writing && targetFailed) return "部分目标会话无法调节，请重试。";
+        if (writing && !found) return "应用已退出或音频会话已变更。";
+        return null;
+    }
+
+    static AppLevel Session(object session, string action, string target, string value, out string sessionId)
+    {
+        sessionId = null;
         var control = (ISessionControl)session;
         var volume = (ISimpleVolume)session;
         int state;
@@ -76,10 +93,12 @@ internal static partial class Audio
         if (control.IsSystemSoundsSession() != 0) {
             uint pid;
             control.GetProcessId(out pid);
-            string key;
-            control.GetSessionIdentifier(out key);
-            if (pid == 0) { id = "session:" + key; name = "音频应用"; }
-            else {
+            if (pid == 0) {
+                string key;
+                control.GetSessionIdentifier(out key);
+                id = "session:" + key;
+                name = "音频应用";
+            } else {
                 using (var process = Process.GetProcessById((int)pid)) {
                     name = process.ProcessName;
                     // Sessions from multiple tabs and processes of the same app move together.
@@ -88,6 +107,7 @@ internal static partial class Audio
                 }
             }
         }
+        sessionId = id; // Identify exactly which session failed during a write or readback.
         int level;
         bool mute;
         if (id == target) {
@@ -106,7 +126,10 @@ internal static partial class Audio
     {
         var apps = new Dictionary<string, AppLevel>();
         IEndpoints endpoints = null;
-        string error = null;
+        string defaultId = null;
+        try { defaultId = GetDefault(devices, Render, Multimedia); }
+        catch (COMException) { /* The default can disappear during a device change. */ }
+        bool readable = false, targetFailed = false;
         try {
             devices.EnumAudioEndpoints(Render, Active, out endpoints);
             uint count;
@@ -117,30 +140,37 @@ internal static partial class Audio
                 ISessions sessions = null;
                 try {
                     endpoints.Item(i, out device);
+                    string endpointId;
+                    device.GetId(out endpointId);
+                    bool preferred = defaultId != null && String.Equals(endpointId, defaultId, StringComparison.OrdinalIgnoreCase);
                     Guid iid = typeof(ISessionManager).GUID;
                     device.Activate(ref iid, AllContexts, IntPtr.Zero, out manager);
                     ((ISessionManager)manager).GetSessionEnumerator(out sessions);
                     int length;
                     sessions.GetCount(out length);
+                    readable = true; // An accessible endpoint with zero sessions is a valid empty list.
                     for (int j = 0; j < length; j++) {
                         object session = null;
+                        string sessionId = null;
                         try {
                             sessions.GetSession(j, out session);
-                            AppLevel current = Session(session, action, target, value);
+                            AppLevel current = Session(session, action, target, value, out sessionId);
                             if (current == null) continue;
+                            current.defaultOutput = preferred;
                             AppLevel previous;
-                            if (!apps.TryGetValue(current.id, out previous) || (current.active && !previous.active))
-                                apps[current.id] = current;
+                            apps.TryGetValue(current.id, out previous);
+                            apps[current.id] = ChooseSession(previous, current);
                         } catch (ArgumentException) { /* Process exited during enumeration. */ }
                         catch (InvalidOperationException) { /* Process no longer available. */ }
-                        catch (COMException) { if (action != "list") error = "部分会话无法调节，请重试。"; }
+                        catch (COMException) { if (sessionId != null && sessionId == target) targetFailed = true; }
                         finally { Release(session); }
                     }
-                } catch (COMException) { error = "部分播放设备无法访问。"; }
+                } catch (COMException) { /* Other endpoints can still serve the request. */ }
                 finally { Release(sessions); Release(manager); Release(device); }
             }
-        } finally { Release(endpoints); }
-        if (action != "list" && (target == null || !apps.ContainsKey(target))) error = "应用已退出或音频会话已变更。";
+        } catch (COMException) { /* No endpoint collection was available. */ }
+        finally { Release(endpoints); }
+        string error = MixerError(readable, action != "list", target != null && apps.ContainsKey(target), targetFailed);
         return new { sessions = apps.Values.OrderByDescending(a => a.active).ThenBy(a => a.name).ToArray(), mixerError = error };
     }
 }
