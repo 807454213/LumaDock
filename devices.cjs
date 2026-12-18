@@ -2,9 +2,10 @@ const { spawn } = require('node:child_process')
 const { createInterface } = require('node:readline')
 const path = require('node:path')
 
-function channel(exe, args = [], { idleMs = 0, onEvent, onClose } = {}) {
+function channel(exe, args = [], { idleMs = 0, onEvent, onClose, tagged = false } = {}) {
   let child = null
-  let queue = []
+  const queue = new Map()
+  let sequence = 0
   let again = 0
   let idleTimer = null
 
@@ -17,15 +18,19 @@ function channel(exe, args = [], { idleMs = 0, onEvent, onClose } = {}) {
 
   function scheduleIdle(proc) {
     clearIdle()
-    if (!idleMs || !proc || proc !== child || queue.length > 0) return
+    if (!idleMs || !proc || proc !== child || queue.size > 0) return
     idleTimer = setTimeout(() => retire(proc), idleMs)
     if (typeof idleTimer.unref === 'function') idleTimer.unref()
   }
 
   function retire(proc) {
-    if (!proc || proc !== child || queue.length > 0) return
+    if (!proc || proc !== child || queue.size > 0) return
     clearIdle()
     child = null
+    finish(proc)
+  }
+
+  function finish(proc) {
     try { proc.stdin.end() } catch {}
     const force = setTimeout(() => {
       try { proc.kill() } catch {}
@@ -33,13 +38,15 @@ function channel(exe, args = [], { idleMs = 0, onEvent, onClose } = {}) {
     if (typeof force.unref === 'function') force.unref()
   }
 
-  function close(proc) {
+  function close(proc, graceful = false) {
     if (!proc || proc !== child) return
     clearIdle()
     child = null
-    try { proc.kill() } catch {}
+    if (graceful) finish(proc)
+    else { try { proc.kill() } catch {} }
     again = Date.now() + 1500
-    queue.splice(0).forEach(done => done(null))
+    for (const done of queue.values()) done(null)
+    queue.clear()
     onClose?.()
   }
 
@@ -59,26 +66,39 @@ function channel(exe, args = [], { idleMs = 0, onEvent, onClose } = {}) {
         try { data = JSON.parse(raw.replace(/^\uFEFF/, '')) }
         catch { return close(proc) }
         // A notification can arrive between any two replies, even during a write.
-        if (onEvent && typeof data?.event === 'string') return onEvent(data.event)
-        queue.shift()?.(data)
+        if (onEvent && typeof data?.event === 'string') return onEvent(data.event, data)
+        const id = tagged ? data?.id : queue.keys().next().value
+        const done = queue.get(id)
+        if (!done) return // Late reply from a timed-out lane.
+        queue.delete(id)
+        done(tagged ? data.result : data)
         scheduleIdle(proc)
       })
     }
     const proc = child
     return new Promise(resolve => {
       const fallbackMs = line === 'get' ? 7000 : line === 'radios' ? 10000 : 20000
-      const timeout = setTimeout(() => close(proc), timeoutMs ?? fallbackMs)
-      queue.push(value => {
+      const id = ++sequence
+      const timeout = setTimeout(() => {
+        // A timed-out radio prompt must not kill a concurrent audio request.
+        if (!tagged) return close(proc)
+        queue.delete(id)
+        resolve(null)
+        scheduleIdle(proc)
+      }, timeoutMs ?? fallbackMs)
+      queue.set(id, value => {
         clearTimeout(timeout)
         resolve(value)
       })
-      proc.stdin.write(line + '\n')
+      proc.stdin.write((tagged ? id + ' ' : '') + line + '\n')
     })
   }
 
   return {
     ask,
     stop: () => close(child),
+    finish: () => close(child, true),
+    release: () => retire(child),
   }
 }
 
@@ -93,16 +113,29 @@ const initial = {
   awake: false,
 }
 
-function controller({ powerSaveBlocker, notify, onVolumeChange, readonly = false, factory = channel }) {
-  // Controls.exe handles one command at a time. A radio permission prompt must
-  // never block the audio queue or let an audio timeout cancel a radio change.
-  const helpers = { av: factory(controlsExe), radio: factory(controlsExe) }
+// Two independent serial lanes share one transport. Replies may arrive in either order.
+function controlLanes(refreshRadio) {
+  const pipe = channel(controlsExe, ['--dual'], {
+    tagged: true,
+    onEvent(type) { if (type === 'radios') refreshRadio() },
+  })
+  return lane => ({
+    ask: (cmd, ms) => pipe.ask(lane + ' ' + cmd, ms ?? (cmd === 'get' ? 7000 : 20000)),
+    stop: pipe.stop,
+  })
+}
+
+function controller({ powerSaveBlocker, notify, onVolumeChange, readonly = false, factory }) {
+  factory ??= controlLanes(() => update('radio'))
+  const helpers = { av: factory('av'), radio: factory('radio') }
   const state = { ...initial }
   const busy = new Set()
   const pending = new Map()
   let blocker = null
   let stopped = false
   let timer = null
+  let panel = null
+  let radioTicks = 0
 
   function emit() {
     if (!stopped) notify({ ...state })
@@ -157,6 +190,7 @@ function controller({ powerSaveBlocker, notify, onVolumeChange, readonly = false
   }
 
   function read() {
+    radioTicks = 0
     update('av', 'get')
     update('radio', 'radios')
   }
@@ -191,9 +225,21 @@ function controller({ powerSaveBlocker, notify, onVolumeChange, readonly = false
     state,
     read,
     set,
+    open(mode) {
+      panel = mode
+      if (mode) read()
+    },
     start() {
+      if (stopped || timer) return
       read()
-      timer = setInterval(read, 5000)
+      timer = setInterval(() => {
+        update('av')
+        // Native StateChanged covers external toggles. Reconcile hot-plugged radios too.
+        if (++radioTicks >= 6 || ['controls', 'wifi', 'bluetooth'].includes(panel)) {
+          radioTicks = 0
+          update('radio')
+        }
+      }, 5000)
     },
     stop() {
       stopped = true

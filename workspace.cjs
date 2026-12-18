@@ -1,84 +1,74 @@
-const { spawn } = require('node:child_process')
-const { createInterface } = require('node:readline')
-const path = require('node:path')
-
-module.exports = function workspace(screen, update, log) {
-  let child = null
+module.exports = function workspace(screen, update, log, host = require('./host.cjs')) {
   let key = ''
-  let stopped = false
-  let retry = null
+  let token = 0
   let desired = null
+  let retry = null
+  let stopped = false
 
-  function apply() {
-    if (stopped || !desired) return
-    if (!child) {
-      const proc = (child = spawn(path.join(__dirname, 'native', 'BarSpace.exe'), [], {
-        windowsHide: true,
-        stdio: ['pipe', 'pipe', 'ignore'],
-      }))
-      const lost = () => {
-        if (proc !== child) return
-        child = null
-        key = ''
-        update(null)
-        if (!stopped && desired) {
-          clearTimeout(retry)
-          retry = setTimeout(apply, 2500)
-        }
-      }
-      proc.on('error', err => {
-        log(err)
-        lost()
-      })
-      proc.stdin.on('error', () => {
-        try { proc.kill() } catch {}
-        lost()
-      })
-      proc.once('exit', lost)
-      createInterface({ input: proc.stdout }).on('line', line => {
-        if (stopped || proc !== child || !desired || line === 'off') return
-        if (line === 'failed') {
-          key = ''
-          update(null)
-          clearTimeout(retry)
-          retry = setTimeout(apply, 2500)
-          return
-        }
-        const [x, y, width, height] = line.split(' ').map(Number)
-        if (![x, y, width, height].every(Number.isFinite) || width < 1 || height < 1) return
-        const rect = screen.screenToDipRect(null, { x, y, width, height })
-        if (screen.getDisplayMatching(rect).id === desired.id) update(rect)
-      })
+  function lost(id) {
+    if (stopped || id !== token || !desired || retry) return
+    retry = setTimeout(() => {
+      retry = null
+      key = ''
+      sync(desired)
+    }, 2500)
+    retry.unref?.()
+    update(null)
+  }
+
+  const unsubscribe = host.onBar(data => {
+    if (!desired || stopped) return
+    if (!data) return lost(token)
+    if (data.token !== token) return // A callback from the previous monitor.
+    const { x, y, width, height } = data
+    if (data.failed || ![x, y, width, height].every(Number.isFinite) || width < 1 || height < 1) {
+      return lost(token)
     }
-    const bounds = desired.bounds
+    const rect = screen.screenToDipRect(null, { x, y, width, height })
+    if (screen.getDisplayMatching(rect).id !== desired.id) return lost(token)
+    clearTimeout(retry)
+    retry = null
+    update(rect)
+  })
+
+  function sync(display) {
+    if (stopped) return
+    desired = display
+    if (!display) {
+      if (!key) return
+      ++token
+      key = ''
+      clearTimeout(retry)
+      retry = null
+      host.request('bar off').catch(log)
+      update(null)
+      return
+    }
+    const { bounds, scaleFactor } = display
     const mid = screen.dipToScreenPoint({
       x: bounds.x + Math.floor(bounds.width / 2),
       y: bounds.y + Math.floor(bounds.height / 2),
     })
-    const next = [mid.x, mid.y, Math.round(39 * desired.scaleFactor)].join(' ')
-    if (next !== key) {
-      key = next
-      child.stdin.write(key + '\n')
-    }
+    const args = [mid.x, mid.y, Math.round(39 * scaleFactor)].join(' ')
+    const next = display.id + ' ' + args
+    if (next === key) return
+    key = next
+    clearTimeout(retry)
+    retry = null
+    const id = ++token
+    host.request('bar ' + id + ' ' + args).then(ok => {
+      if (!ok) lost(id)
+    }).catch(err => { log(err); lost(id) })
   }
 
   return {
-    sync(display) {
-      desired = display
-      if (display) apply()
-      else if (child) {
-        const proc = child
-        child = null
-        key = ''
-        clearTimeout(retry)
-        proc.stdin.end('quit\n')
-        update(null)
-      }
-    },
+    sync,
     stop() {
+      if (stopped) return
       stopped = true
       clearTimeout(retry)
-      if (child) child.stdin.end('quit\n')
+      unsubscribe()
+      if (key) host.request('bar off').catch(log)
     },
   }
 }

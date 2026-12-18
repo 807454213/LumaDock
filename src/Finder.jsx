@@ -223,11 +223,13 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
         if (!hidden.includes('shelf') && e.dataTransfer.files.length) window.dock.storeFiles(Array.from(e.dataTransfer.files))
       }}
       ref={barRef} {...handlers} data-free={!prefs.barDragSnap || undefined} data-dragging={!!preview || undefined} className={'finder ' + skin + (centered ? ' clock-centered' : '')} style={{ '--bar-gap': prefs.barGap + 'px', '--bar-drag-x': (preview?.dx || 0) + 'px' }}>
-      <GlassCard
-        material="tinted"
-        className={'finder-glass rounded-[12px] ' + colors[prefs.theme]}
-        style={{ opacity: prefs.barOpacity / 100 }}
-      />
+      {prefs.barOpacity > 0 && (
+        <GlassCard
+          material="tinted"
+          className={'finder-glass rounded-[12px] ' + colors[prefs.theme]}
+          style={{ opacity: prefs.barOpacity / 100 }}
+        />
+      )}
       <nav data-side="left">{group(left)}</nav>
       {centered && entries.calendar}
       <nav data-side="right" className="right-tools">

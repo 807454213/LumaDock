@@ -1,5 +1,6 @@
 const {app,screen,BrowserWindow}=require('electron')
 const workspace=require('../workspace.cjs')
+const host=require('../host.cjs').create()
 const assert=require('node:assert/strict')
 const path=require('node:path'),fs=require('node:fs')
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
@@ -7,7 +8,7 @@ const result={messages:[]}
 app.setPath('userData',fs.mkdtempSync(path.join(app.getPath('temp'),'luma-area-')))
 app.on('window-all-closed',()=>{});app.whenReady().then(async()=>{
  let bar
- const service=workspace(screen,rect=>{bar=rect;result.messages.push(rect)},err=>{result.error=String(err)})
+ const service=workspace(screen,rect=>{bar=rect;result.messages.push(rect)},err=>{result.error=String(err)},host)
  const disp=()=>screen.getPrimaryDisplay()
  const area=()=>disp().workArea
  const reserve=()=>service.sync(disp())
@@ -39,6 +40,12 @@ app.on('window-all-closed',()=>{});app.whenReady().then(async()=>{
    reserve();await wait(650);result.repeat=area()
    service.sync(null);await wait(700);result.off=area()
    reserve();await wait(700);result.on=area()
+   assert.deepEqual(result.repeat,result.after)
+   assert.deepEqual(result.off,result.before)
+   assert.deepEqual(result.on,result.after)
    test.destroy()
- }finally{service.stop();await wait(750);result.restored=area();assert.deepEqual(result.restored,result.before)}
-}).catch(e=>result.error=e.stack).finally(()=>{fs.writeFileSync('checks/workarea.json',JSON.stringify(result,null,2));app.quit()})
+   // Close stdin without 'bar off', just as if the Electron parent disappeared.
+   host.stop();await wait(900);result.eof=area()
+   assert.deepEqual(result.eof,result.before)
+ }finally{service.stop();host.stop();await wait(750);result.restored=area();assert.deepEqual(result.restored,result.before)}
+}).catch(e=>result.error=e.stack).finally(()=>{fs.writeFileSync('checks/workarea.json',JSON.stringify(result,null,2));app.exit(result.error?1:0)})

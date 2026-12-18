@@ -476,11 +476,13 @@ internal static class WindowHost
         }
         try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) {}
         PipeConsole.Connect();
+        using (var bar = new AppBarWindow())
         using (var dispatcher = new Control()) {
             dispatcher.CreateControl();
             if (Array.IndexOf(args, "--watch") >= 0) Watch();
             ThreadPool.QueueUserWorkItem(delegate {
-                try { ReadCommands(dispatcher); }
+                try { ReadCommands(dispatcher, bar); }
+                catch (System.IO.IOException) { /* Parent pipe closed. */ }
                 finally { dispatcher.BeginInvoke(new Action(Application.ExitThread)); }
             });
             Application.Run();
@@ -508,14 +510,16 @@ internal static class WindowHost
         return paths;
     }
 
-    static void ReadCommands(Control dispatcher)
+    static void ReadCommands(Control dispatcher, AppBarWindow bar)
     {
         try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) {}
         var json = new JavaScriptSerializer();
         string line;
         while ((line = Console.ReadLine()) != null) {
             try {
-                if (line == "list") Console.WriteLine(json.Serialize(ListWindows()));
+                if (line.StartsWith("bar ", StringComparison.Ordinal))
+                    Console.WriteLine((bool)dispatcher.Invoke(new Func<bool>(() => bar.Command(line))) ? "true" : "false");
+                else if (line == "list") Console.WriteLine(json.Serialize(ListWindows()));
                 else if (line == "login-paths") Console.WriteLine(json.Serialize(LoginPaths()));
                 else if (line == "front-frame") Console.WriteLine(json.Serialize(FrontFrame()));
                 else if (line == "foreground") Console.WriteLine(json.Serialize(GetForegroundWindow().ToInt64().ToString(CultureInfo.InvariantCulture)));

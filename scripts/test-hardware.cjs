@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict')
 const { mock }=require('node:test')
-const {create}=require('../hardware.cjs')
+const {create,shouldWatchBrightness}=require('../hardware.cjs')
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const sent=[]
 let input='mic1',output='a'
@@ -95,14 +95,25 @@ async function testPeakTimeout(){
  }finally{api.stop();mock.timers.reset()}
 }
 async function testWheel(){
- let actual=30,watch=true,idleMs
+ const prefs={top:true,barLayout:{hidden:[]},centerClock:true,clockStatus:false,brightnessPercent:false}
+ assert.equal(shouldWatchBrightness(prefs,false),false)
+ prefs.clockStatus=true
+ assert.equal(shouldWatchBrightness(prefs,false),true)
+ prefs.centerClock=false
+ assert.equal(shouldWatchBrightness(prefs,false),false)
+ prefs.brightnessPercent=true
+ assert.equal(shouldWatchBrightness(prefs,false),true)
+ assert.equal(shouldWatchBrightness(prefs,true),false)
+ prefs.barLayout.hidden=['brightness','calendar']
+ assert.equal(shouldWatchBrightness(prefs,false),false)
+ let actual=30,watch=true,idleMs,releases=0
  const calls=[]
  const api=create({
    watchBrightness:()=>watch,
    notify(){},
    factory(_file,_args,options){
      idleMs=options.idleMs
-     return {stop(){},async ask(line){
+     return {stop(){},release(){releases++},async ask(line){
        const req=JSON.parse(line)
        calls.push(req)
        await new Promise(resolve=>setImmediate(resolve))
@@ -139,13 +150,22 @@ async function testWheel(){
    assert.equal(api.primary().value,50)
    assert.ok(idleMs>0&&idleMs<16000)
    actual=65
-   watch=false;mock.timers.tick(16000);await flush()
+   watch=false;mock.timers.tick(180000);await flush()
    assert.equal(calls.length,7)
-   watch=true;mock.timers.tick(16000);await flush()
+   watch=true;mock.timers.tick(89999);await flush()
+   assert.equal(calls.length,7)
+   mock.timers.tick(1);await flush()
    assert.equal(api.primary().value,65)
    assert.equal(calls.length,8)
-   api.stop();mock.timers.tick(32000);await flush()
-   assert.equal(calls.length,8)
+   assert.equal(releases,2)
+   api.open('controls');await flush()
+   mock.timers.tick(4800);await flush()
+   assert.equal(calls.length,10)
+   api.open('brightness');await flush()
+   assert.equal(calls.length,11)
+   assert.equal(releases,2)
+   api.stop();mock.timers.tick(180000);await flush()
+   assert.equal(calls.length,11)
  }finally{api.stop();mock.timers.reset()}
 }
 async function test(){

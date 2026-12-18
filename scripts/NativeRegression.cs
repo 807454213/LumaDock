@@ -36,8 +36,39 @@ internal static class NativeRegression
         if (!condition) throw new Exception(label);
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+
+    // Send only to the hidden test HWND. Do not change display power or the user's work area.
+    static void TestBarMessages()
+    {
+        using (var bar = new AppBarWindow()) {
+            Check(!bar.Command("bar 1 0 0 513"), "invalid bar height");
+            Check(bar.Command("bar off") && bar.Command("bar off"), "idempotent release");
+            var previous = Console.Out;
+            var output = new System.IO.StringWriter();
+            var data = Marshal.AllocHGlobal(24);
+            try {
+                Console.SetOut(output);
+                Marshal.StructureToPtr(new Guid("2B84C20E-AD23-4DDF-93DB-05FFBD7EFCA5"), data, false);
+                Marshal.WriteInt32(data, 16, 4);
+                foreach (int state in new[] { 1, 0, 1, 1 }) {
+                    Marshal.WriteInt32(data, 20, state);
+                    SendMessage(bar.Handle, 0x218, new IntPtr(0x8013), data);
+                }
+                Check(output.ToString().Trim() == "{\"event\":\"screen-on\"}", "one display wake");
+            } finally {
+                Console.SetOut(previous);
+                Marshal.FreeHGlobal(data);
+                output.Dispose();
+            }
+        }
+    }
+
+    [STAThread]
     static void Main()
     {
+        TestBarMessages();
         Audio.TestMixer();
         int calls = 0;
         Func<int> success = () => { calls++; return 0; };

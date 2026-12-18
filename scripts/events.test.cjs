@@ -22,9 +22,11 @@ test('unsolicited notifications do not consume queued replies, including null fr
 
 test('windows use short polling until hooks work, recover on exit and stop cleanly', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] })
-  let hooks, frames = 0, lists = 0
+  let hooks, frames = 0, lists = 0, wakes = 0
   const manager = host.create((file, args, options) => { hooks = options; return {} })
-  const watch = manager.watch({ readFrame: () => frames++, readList: () => lists++ })
+  const watch = manager.watch({ readFrame: () => frames++, readList: () => lists++, wake: () => wakes++ })
+  hooks.onEvent('screen-on')
+  assert.equal(wakes, 1)
   await flush()
   t.mock.timers.tick(160)
   await flush()
@@ -54,6 +56,8 @@ test('windows use short polling until hooks work, recover on exit and stop clean
   const counts = [frames, lists]
   hooks.onClose()
   hooks.onEvent('windows')
+  hooks.onEvent('screen-on')
+  assert.equal(wakes, 1)
   t.mock.timers.tick(60000)
   await flush()
   assert.deepEqual([frames, lists], counts)
@@ -235,4 +239,49 @@ test('unchanged detection results skip repaints, changes and explicit writes rea
   display.run({ mode: 'brightness', action: 'set', id: 'screen', value })
   await flush()
   assert.deepEqual(actions, ['list', 'list', 'set'])
+})
+
+test('AppBar uses the existing host, scales physical bounds, discards stale monitors and restores after exit', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const requests = [], updates = []
+  let hooks, started = 0
+  const worker = host.create((file, args, options) => {
+    started++
+    assert.match(file, /WindowHost\.exe$/)
+    hooks = options
+    return { async ask(cmd) { requests.push(cmd); return true }, finish() {} }
+  })
+  const screen = {
+    dipToScreenPoint: ({ x, y }) => ({ x: x * 2, y: y * 2 }),
+    screenToDipRect: (_, r) => ({ x: r.x / 2, y: r.y / 2, width: r.width / 2, height: r.height / 2 }),
+    getDisplayMatching: rect => ({ id: rect.x < 0 ? 2 : 1 }),
+  }
+  const display = { id: 1, scaleFactor: 2, bounds: { x: 0, y: 0, width: 800, height: 600 } }
+  const second = { ...display, id: 2, bounds: { ...display.bounds, x: -800 } }
+  const service = require('../workspace.cjs')(screen, r => updates.push(r), assert.fail, worker)
+  const reply = (token, x, y = 0) => hooks.onEvent('bar', { token, x, y, width: 1600, height: 78 })
+  service.sync(display)
+  service.sync(display)
+  reply(1, 0)
+  assert.deepEqual(updates.at(-1), { x: 0, y: 0, width: 800, height: 39 })
+  service.sync(second)
+  reply(2, -1600)
+  reply(1, 0)
+  assert.deepEqual(updates.at(-1), { x: -800, y: 0, width: 800, height: 39 })
+  reply(2, -1600, 32)
+  assert.equal(updates.at(-1).y, 16)
+  hooks.onClose()
+  assert.equal(updates.at(-1), null)
+  t.mock.timers.tick(2500)
+  reply(3, -1600)
+  service.sync(null)
+  reply(3, -1600)
+  assert.equal(updates.at(-1), null)
+  service.sync(display)
+  service.stop()
+  hooks.onClose()
+  t.mock.timers.tick(5000)
+  assert.equal(started, 1)
+  assert.deepEqual(requests, ['bar 1 800 600 78', 'bar 2 -800 600 78', 'bar 3 -800 600 78',
+    'bar off', 'bar 5 800 600 78', 'bar off'])
 })

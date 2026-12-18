@@ -140,13 +140,15 @@ export default function Dock({ items, prefs: p, hidden, geo: g }) {
         if (e.dataTransfer.files.length) drop(Array.from(e.dataTransfer.files))
       }}
     >
-      <GlassCard
-        material="tinted"
-        style={{ opacity: p.dockOpacity / 100 }}
-        className={'surface rounded-[26px] ' + themes[p.theme]}
-      >
-        <div className="reflection" />
-      </GlassCard>
+      {p.dockOpacity > 0 && (
+        <GlassCard
+          material="tinted"
+          style={{ opacity: p.dockOpacity / 100 }}
+          className={'surface rounded-[26px] ' + themes[p.theme]}
+        >
+          <div className="reflection" />
+        </GlassCard>
+      )}
       <div className="row">
         {entries.map((it, i) => {
           const key = it.path || it.key

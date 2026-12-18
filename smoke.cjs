@@ -499,8 +499,18 @@ module.exports=async({app,dock,topbar,getTopbar,preferences,getSettings,getQuick
    await cal.executeJavaScript("document.querySelector('.cal-today').click()")
    if(await chosen()!==today)throw Error('日历返回今天失败')
    await click('calendar');await sleep(100)
-   change({barOpacity:0,dockOpacity:0});await sleep(550);await take(topbar,'transparent');await take(dock,'floating')
-   change({barOpacity:28,dockOpacity:48});await sleep(500);await take(topbar,'finder');await take(getSettings(),'settings')
+   const previousCenter=saved().prefs.centerClock
+   change({barOpacity:0,dockOpacity:0,centerClock:true,clockStatus:true});await sleep(550);await take(topbar,'transparent');await take(dock,'floating')
+   const surfaces=async()=>Promise.all([
+     topbar.webContents.executeJavaScript("!!document.querySelector('.finder-glass')"),
+     dock.webContents.executeJavaScript("!!document.querySelector('.surface')"),
+   ])
+   results.zeroBackground=await surfaces()
+   results.independentClock=await topbar.webContents.executeJavaScript("!!document.querySelector('.clock-shell [data-glass-host]')")
+   if(results.zeroBackground.some(Boolean)||!results.independentClock)throw Error('全透明背景仍挂载或动态时钟异常')
+   change({barOpacity:28,dockOpacity:48,centerClock:previousCenter});await sleep(500);await take(topbar,'finder');await take(getSettings(),'settings')
+   results.restoredBackground=await surfaces()
+   if(!results.restoredBackground.every(Boolean))throw Error('恢复不透明度后未挂载背景')
    results.slider=await getSettings().webContents.executeJavaScript(`[...document.querySelectorAll('.range-row canvas')].map(c=>[c.width,c.height,c.getBoundingClientRect().toJSON()])`)
    await getSettings().webContents.executeJavaScript(`[...document.querySelectorAll('button,[role="radio"],[role="tab"]')].find(b=>b.textContent.includes('位置与行为'))?.click()`)
    await sleep(750);await take(getSettings(),'behavior')

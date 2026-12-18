@@ -159,3 +159,60 @@ test('native Controls.exe reads audio and WinRT radio states without PowerShell'
     helper.stop()
   }
 })
+
+test('one tagged pipe keeps serving audio after radio timeout and ignores a late response', async t => {
+  const script = `
+    const rl = require('node:readline').createInterface({ input: process.stdin })
+    rl.on('line', line => {
+      const [id, lane, cmd] = line.split(' ')
+      const reply = () => console.log(JSON.stringify({ id: Number(id), result: { cmd, pid: process.pid } }))
+      if (lane === 'radio') setTimeout(reply, 180)
+      else if (cmd === 'last') setTimeout(reply, 240)
+      else reply()
+    })
+  `
+  const pipe = channel(process.execPath, ['-e', script], { tagged: true })
+  t.after(pipe.stop)
+  const first = await pipe.ask('av first')
+  const blocked = pipe.ask('radio slow', 50)
+  const concurrent = await pipe.ask('av second')
+  assert.deepEqual(concurrent, { cmd: 'second', pid: first.pid })
+  assert.equal(await blocked, null)
+  assert.deepEqual(await pipe.ask('av last'), { cmd: 'last', pid: first.pid })
+})
+
+test('one native Controls pipe serves both lanes concurrently', { skip: process.platform !== 'win32' }, async t => {
+  const pipe = channel(path.resolve(__dirname, '../native/Controls.exe'), ['--dual'], { tagged: true, onEvent() {} })
+  t.after(pipe.stop)
+  const [radio, audio] = await Promise.all([pipe.ask('radio radios'), pipe.ask('av get')])
+  assert.ok('wifi' in radio && 'bluetooth' in radio)
+  assert.ok('volume' in audio && 'muted' in audio)
+})
+
+test('idle radio reconciliation slows down, active panels and wake refresh immediately', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const calls = []
+  const api = controller({ notify() {}, factory: lane => ({
+    ask: () => { calls.push(lane); return {} }, stop() {},
+  }) })
+  t.after(api.stop)
+  api.start()
+  await wait(0)
+  for (let i = 0; i < 5; i++) { t.mock.timers.tick(5000); await wait(0) }
+  assert.equal(calls.filter(x => x === 'radio').length, 1)
+  assert.equal(calls.filter(x => x === 'av').length, 6)
+  t.mock.timers.tick(5000)
+  await wait(0)
+  assert.equal(calls.filter(x => x === 'radio').length, 2)
+  for (const mode of ['controls', 'wifi', 'bluetooth']) {
+    calls.length = 0
+    api.open(mode)
+    await wait(0)
+    t.mock.timers.tick(5000)
+    await wait(0)
+    api.open(null)
+    api.read()
+    await wait(0)
+    assert.deepEqual(calls, ['av', 'radio', 'av', 'radio', 'av', 'radio'])
+  }
+})

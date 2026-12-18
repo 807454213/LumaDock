@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -30,7 +31,10 @@ internal static class Controls
     {
         if (operation.Status == AsyncStatus.Started) {
             using (var done = new ManualResetEventSlim(false)) {
-                operation.Completed = delegate { done.Set(); };
+                operation.Completed = delegate {
+                    // Cancellation may complete after the wait handle has been disposed.
+                    try { done.Set(); } catch (ObjectDisposedException) {}
+                };
                 if (operation.Status == AsyncStatus.Started && !done.Wait(timeoutMs)) {
                     operation.Cancel();
                     throw new TimeoutException("radio-timeout");
@@ -54,6 +58,25 @@ internal static class Controls
         return state;
     }
 
+    static IReadOnlyList<Radio> watched;
+    static bool dual;
+
+    static void RadioChanged(Radio sender, object args)
+    {
+        try { Console.WriteLine("{\"event\":\"radios\"}"); } catch (System.IO.IOException) {}
+    }
+
+    static void WatchRadios(IReadOnlyList<Radio> devices)
+    {
+        if (watched != null) foreach (var device in watched) {
+            try { device.StateChanged -= RadioChanged; } catch (Exception) {}
+        }
+        watched = devices;
+        foreach (var device in devices) {
+            try { device.StateChanged += RadioChanged; } catch (Exception) {}
+        }
+    }
+
     static object RunRadio(string command, int value, bool valid)
     {
         bool? wifi = null;
@@ -62,6 +85,7 @@ internal static class Controls
         try {
             if (!valid) return new { wifi, bluetooth, error = "invalid-command" };
             var devices = WaitAsync(Radio.GetRadiosAsync(), 8000);
+            if (dual) WatchRadios(devices);
             wifi = GetRadioState(devices, RadioKind.WiFi);
             bluetooth = GetRadioState(devices, RadioKind.Bluetooth);
 
@@ -157,10 +181,46 @@ internal static class Controls
         return new { volume, muted, error = errors.Count == 0 ? null : string.Join("；", errors) };
     }
 
+    // A hung WinRT prompt can occupy only its own lane. Never wait for a free
+    // slot on the reader thread. The parent already coalesces writes per lane.
+    static BlockingCollection<Tuple<long, string>> StartLane()
+    {
+        var queue = new BlockingCollection<Tuple<long, string>>(1);
+        var worker = new Thread(() => {
+            var json = new JavaScriptSerializer();
+            foreach (var request in queue.GetConsumingEnumerable()) {
+                object result;
+                try { result = Run(request.Item2); } catch (Exception) { result = null; }
+                try { Console.WriteLine(json.Serialize(new { id = request.Item1, result })); }
+                catch (System.IO.IOException) { break; }
+            }
+        }) { IsBackground = true };
+        worker.SetApartmentState(ApartmentState.MTA);
+        worker.Start();
+        return queue;
+    }
+
+    static void ServeBoth()
+    {
+        var audio = StartLane();
+        var radios = StartLane();
+        string line;
+        while ((line = Console.ReadLine()) != null) {
+            string[] parts = line.Split(new[] { ' ' }, 3);
+            long id;
+            if (parts.Length != 3 || !long.TryParse(parts[0], out id)) continue;
+            var lane = parts[1] == "radio" ? radios : audio;
+            if (!lane.TryAdd(Tuple.Create(id, parts[2])))
+                Console.WriteLine("{\"id\":" + id + ",\"result\":null}");
+        }
+    }
+
     [MTAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         PipeConsole.Connect();
+        dual = Array.IndexOf(args, "--dual") >= 0;
+        if (dual) { ServeBoth(); return; }
         var json = new JavaScriptSerializer();
         string line;
         while ((line = Console.ReadLine()) != null) Console.WriteLine(json.Serialize(Run(line)));

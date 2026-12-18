@@ -190,13 +190,15 @@ function refreshControls() {
   send()
 }
 
-const hardware = require('./hardware.cjs').create({
+const { create: createHardware, shouldWatchBrightness } = require('./hardware.cjs')
+const watchBrightness = () => shouldWatchBrightness(prefs, topTucked)
+const hardware = createHardware({
   onInputLevel(id, level) {
     if (!closing && quickOpen && quickMode === 'volume' && soundPage === 'input' && quick?.isVisible()) {
       quick.webContents.send('input-level', id, level)
     }
   },
-  watchBrightness: () => prefs.top && !prefs.barLayout.hidden.includes('brightness') && !topTucked,
+  watchBrightness,
   readonly: smoke,
   notify(mode, action) {
     if (!loaded || closing) return
@@ -248,6 +250,7 @@ function closeQuick() {
   fromCenter = false
   hotspot.open(false)
   hardware.open(null)
+  devices.open(null)
   quick?.hide()
   retireQuickWhenIdle()
   windowWatch?.frame()
@@ -338,13 +341,14 @@ function showQuick({ mode, x }, viaCenter = false, viaDock = false, switching = 
   const utility = ['shelf', 'trash', 'power', 'group'].includes(mode)
   hardware.open(utility ? null : mode)
   send()
-  if (!utility) devices.read()
+  devices.open(utility ? null : mode)
   quick.show()
   quick.focus()
 }
 
 const cache = new Map()
 const winset = new Set()
+const sendState = require('./state.cjs').createSender()
 const lower = s => s.toLowerCase()
 
 function log(err) {
@@ -459,38 +463,22 @@ function layout() {
   send()
 }
 
-function send(windows = winset) {
-  const displays = screen.getAllDisplays().map((d, i) => ({
-    id: String(d.id),
-    name: d.label || '显示器 ' + (i + 1),
-  }))
-  const geo = geometry()
+function send(windows = winset, ready = false) {
+  if (closing) return
+  const state = {
+    prefs, loginRevision, updateInfo: updates.state, items, active, hidden, geo: dockArea,
+    devices: devices.state, hardware: hardware.state, quickOpen, quickMode, soundPage,
+    media: media.state, activeFolderShortcut, shelfPaths, deadline: utilities.deadline,
+    currentGroup, folderPaths, fromCenter, hotspot: hotspot.state,
+    displays: () => screen.getAllDisplays().map((d, i) => ({
+      id: String(d.id),
+      name: d.label || '显示器 ' + (i + 1),
+    })),
+  }
   for (const win of windows) {
-    if (win.isDestroyed()) continue
-    win.webContents.send('state', {
-      prefs,
-      loginRevision,
-      updateInfo: win === settings ? updates.state : undefined,
-      items: win === dock ? items : [],
-      active,
-      hidden,
-      geo,
-      displays,
-      devices: devices.state,
-      hardware: win === quick ? hardware.state : undefined,
-      quickOpen,
-      quickMode,
-      soundPage: win === quick && quickMode === 'volume' ? soundPage : undefined,
-      media: win === topbar || (win === quick && quickOpen && quickMode === 'media') ? media.state : undefined,
-      activeFolderShortcut,
-      shelfCount: win === topbar ? shelfPaths.length : undefined,
-      shelfPaths: win === quick && quickOpen && quickMode === 'shelf' ? shelfPaths : undefined,
-      deadline: win === quick && quickMode === 'power' ? utilities.deadline : undefined,
-      group: win === quick && quickOpen && quickMode === 'group' ? items.find(it => it.path === currentGroup) : undefined,
-      folderPaths: win === quick && quickMode === 'folders' ? folderPaths : undefined,
-      fromCenter,
-      hotspot: win === quick && quickMode === 'controls' ? hotspot.state : undefined,
-    })
+    if (!win || win.isDestroyed()) continue
+    const kind = win === dock ? 'dock' : win === topbar ? 'finder' : win === settings ? 'settings' : 'quick'
+    sendState(win.webContents, kind, state, ready)
   }
 }
 
@@ -538,6 +526,8 @@ function create(kind, section) {
       quickOpen = false
       media.showDetails(false)
       hardware.open(null)
+      devices.open(null)
+      if (!closing) send()
     } else if (!closing && (win === dock || win === topbar)) {
       app.quit()
     }
@@ -546,10 +536,7 @@ function create(kind, section) {
   const wc = win.webContents
   wc.setWindowOpenHandler(() => ({ action: 'deny' }))
   wc.on('will-navigate', event => event.preventDefault())
-  wc.on('did-finish-load', () => {
-    send()
-    if (normal) win.show()
-  })
+  if (normal) wc.on('did-finish-load', () => win.show())
 
   let crashes = []
   wc.on('render-process-gone', (_, details) => {
@@ -776,11 +763,13 @@ function change(obj) {
     return
   }
 
+  const watched = watchBrightness()
   for (const [k, v] of Object.entries(obj)) {
     if (Object.hasOwn(defaults, k) && typeof v === typeof defaults[k]) {
       prefs[k] = v
     }
   }
+  if (!watched && watchBrightness()) hardware.run({ mode: 'brightness' })
   if ('barLayout' in obj || 'top' in obj) syncMedia()
   if (Object.hasOwn(obj, 'folderShortcut')) registerFolderShortcut()
   if (typeof obj.autoUpdates === 'boolean') updates.configure()
@@ -820,8 +809,6 @@ async function icon(entry) {
     if (!img || img.isEmpty()) img = await app.getFileIcon(entry.path, { size: 'large' })
   } catch {}
   const url = img && !img.isEmpty() ? img.toDataURL() : ''
-  if (cache.size > 150) cache.clear()
-  cache.set(entry.path, url)
   return url
 }
 
@@ -856,6 +843,9 @@ async function rebuild() {
   const next = await Promise.all([...map.values()].map(async p => ({ ...p, icon: await icon(p) })))
   if (id !== rev || closing) return
   const previous = items.length
+  // Only the winning rebuild may retain icons. Drop exited/unpinned paths.
+  cache.clear()
+  for (const item of next) cache.set(item.path, item.icon)
   launchers = next
   items = model.dockItems(next)
   const changed = previous !== items.length
@@ -1168,7 +1158,8 @@ async function folderAction(arg) {
 }
 
 ipcMain.handle('dock', async (event, cmd, arg) => {
-  if (closing || ![...winset].some(w => w.webContents === event.sender)) return
+  const sender = [...winset].find(w => w.webContents === event.sender)
+  if (closing || !sender) return
   const item = items.find(p => p.path === arg) || launchers.find(p => p.path === arg)
   const inPanel = mode => event.sender === quick?.webContents && quickOpen && quickMode === mode
   switch (cmd) {
@@ -1311,7 +1302,7 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       devices.read()
       break
     case 'ready':
-      send()
+      send([sender], true)
       break
     case 'dock-started':
       if (event.sender === dock?.webContents) confirmStartup()
@@ -1511,14 +1502,15 @@ async function start() {
 
   app.on('second-instance', preferences)
   for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) {
-    screen.on(ev, () => {
+    screen.on(ev, (_, display, metrics) => {
       layout()
-      hardware.run({ mode: 'brightness' })
+      // Reserving or releasing the AppBar only changes workArea.
+      if (!metrics || metrics.some(k => k !== 'workArea')) hardware.run({ mode: 'brightness' })
     })
   }
 
   pointerTimer = setInterval(passthrough, 50)
-  windowWatch = host.watch({ readFrame, readList: readWindows })
+  windowWatch = host.watch({ readFrame, readList: readWindows, wake: refreshDevices })
   powerMonitor.on('resume', resume)
   powerMonitor.on('unlock-screen', resume)
 
@@ -1547,7 +1539,13 @@ function resume() {
   utilities.resume()
   windowWatch.refresh()
   media.refresh()
+  refreshDevices()
+}
+
+function refreshDevices() {
+  if (closing) return
   devices.read()
+  if (watchBrightness() || (quickOpen && ['brightness', 'controls'].includes(quickMode))) hardware.run({ mode: 'brightness' })
 }
 
 app.on('before-quit', () => {

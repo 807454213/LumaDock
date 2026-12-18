@@ -20,9 +20,11 @@ function coalesce(read) {
 }
 
 function create(factory = channel) {
-  let watching = false, recovering = false, observer
+  let watching = false, recovering = false, observer, barListener
   const helper = factory(path.join(__dirname, 'native', 'WindowHost.exe'), ['--watch'], {
-    onEvent(type) {
+    onEvent(type, data) {
+      if (type === 'bar') return barListener?.(data)
+      if (type === 'screen-on') return observer?.wake?.()
       if (type === 'watching' || type === 'unavailable') {
         watching = type === 'watching'
         observer?.schedule()
@@ -35,11 +37,12 @@ function create(factory = channel) {
       // Polling restarts the helper after the channel's retry delay.
       watching = false
       recovering = true
+      barListener?.(null)
       observer?.schedule()
     },
   })
 
-  function watch({ readFrame, readList }) {
+  function watch({ readFrame, readList, wake }) {
     observer?.stop()
     let frameTimer, listTimer
     const frame = coalesce(readFrame)
@@ -66,13 +69,22 @@ function create(factory = channel) {
       clear()
       observer = null
     }
-    observer = { refresh, frame, schedule, stop }
+    observer = { refresh, frame, schedule, stop, wake }
     schedule()
     refresh()
     return observer
   }
 
-  return { request: command => helper.ask(command, 3000), stop: helper.stop, watch }
+  return {
+    request: command => helper.ask(command, 3000),
+    onBar(listener) {
+      barListener = listener
+      return () => { if (barListener === listener) barListener = null }
+    },
+    // EOF lets the UI thread remove its AppBar even during a normal app exit.
+    stop: () => helper.finish ? helper.finish() : helper.stop(),
+    watch,
+  }
 }
 
 module.exports = { ...create(), create }

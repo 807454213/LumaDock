@@ -9,7 +9,15 @@ const programs = {
 }
 const IDLE_MS = 45000
 const DISPLAY_IDLE_MS = 6500
-const BACKGROUND_READ_MS = 16000
+const BACKGROUND_READ_MS = 90000
+
+function shouldWatchBrightness(prefs, tucked) {
+  if (!prefs.top || tucked) return false
+  const { hidden } = prefs.barLayout
+  return (prefs.brightnessPercent && !hidden.includes('brightness')) ||
+    (prefs.centerClock && prefs.clockStatus && !hidden.includes('calendar'))
+}
+
 const BRIGHTNESS_ERRORS = {
   'not-found': '显示器已断开，请刷新列表。',
   'not-writable': '显示器未开放亮度控制。',
@@ -121,6 +129,10 @@ function create({ notify, onInputLevel = () => {}, readonly = false, factory = c
           result = await helper.ask(JSON.stringify(req), mode === 'brightness' ? 15000 : 8000)
         } catch {}
         if (closed) return
+        // A one-off background query has no follow-up traffic. Interactive
+        // reads and wheel writes retain the warm 6.5 s channel.
+        if (mode === 'brightness' && req.action === 'list' && !pending[mode].size &&
+            visible !== 'brightness' && visible !== 'controls') helper.release?.()
         if (req.page === 'mixer') {
           if (!mixerPage) continue
           if (!Array.isArray(result?.sessions)) result = { sessions: [], mixerError: '无法读取应用音量，请刷新重试。' }
@@ -284,4 +296,4 @@ function create({ notify, onInputLevel = () => {}, readonly = false, factory = c
   }
 }
 
-module.exports = { create }
+module.exports = { create, shouldWatchBrightness }

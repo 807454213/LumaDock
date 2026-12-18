@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { mergeState } from './state.mjs'
 import { createRoot } from 'react-dom/client'
 import { playVolumeFeedback, cancelVolumeFeedback } from './volume-feedback'
 import { IconPack } from './icons/IconPack'
@@ -6,12 +7,7 @@ import './base.css'
 
 const { call, listen } = window.dock
 const kind = location.hash.slice(1)
-if (kind === 'finder') {
-  window.dock.onVolumeFeedback(playVolumeFeedback)
-  listen(({ prefs, devices }) => {
-    if (!prefs.volumeFeedback || devices.muted || !devices.volume) cancelVolumeFeedback()
-  })
-}
+if (kind === 'finder') window.dock.onVolumeFeedback(playVolumeFeedback)
 
 // Each window has its own renderer. Load only the view it will actually show.
 function loadView() {
@@ -24,14 +20,19 @@ function loadView() {
 function App({ View }) {
   const [data, setData] = useState()
   useEffect(() => {
-    listen(setData)
+    listen(patch => setData(previous => mergeState(previous, patch, kind)))
     call('ready')
   }, [])
+  useEffect(() => {
+    if (kind === 'finder' && data && (!data.prefs.volumeFeedback || data.devices.muted || !data.devices.volume)) {
+      cancelVolumeFeedback()
+    }
+  }, [data?.prefs?.volumeFeedback, data?.devices?.muted, data?.devices?.volume])
   const dockReady = kind === 'dock' && !!data
   useEffect(() => {
     if (dockReady) call('dock-started')
   }, [dockReady])
-  if (!data) return null
+  if (!data || (kind === 'quick' && !data.quickOpen)) return null
   return (
     <IconPack.Provider value={data.prefs.devicePack || 'original'}>
       <View {...data} call={call} />
