@@ -29,6 +29,7 @@ function create({ notify, onInputLevel = () => {}, readonly = false, factory = c
   let tick = 0
   let visible = null
   let inputPage = false
+  let mixerPage = false
   let peakBusy = false
   let peakLease = null
   let peakTimer = null
@@ -111,12 +112,25 @@ function create({ notify, onInputLevel = () => {}, readonly = false, factory = c
       while (pending[mode].size && !closed) {
         const [key, req] = pending[mode].entries().next().value
         pending[mode].delete(key)
-        if (mode === 'volume' && inputPage) req.page = 'input'
+        if (mode === 'volume') {
+          if (req.action.startsWith('app-') || (mixerPage && req.action === 'list')) req.page = 'mixer'
+          else if (inputPage) req.page = 'input'
+        }
         let result
         try {
           result = await helper.ask(JSON.stringify(req), mode === 'brightness' ? 15000 : 8000)
         } catch {}
         if (closed) return
+        if (req.page === 'mixer') {
+          if (!mixerPage) continue
+          if (!Array.isArray(result?.sessions)) result = { sessions: [], mixerError: '无法读取应用音量，请刷新重试。' }
+          const next = { ...state.volume, sessions: result.sessions, mixerError: result.mixerError }
+          if (req.action !== 'list' || !isDeepStrictEqual(next, state.volume)) {
+            state.volume = next
+            notify(mode, req.action)
+          }
+          continue
+        }
         if (!result || (mode !== 'battery' && !Array.isArray(result.items))) {
           result = { items: [], error: '暂时无法读取设备，请刷新重试。' }
         }
@@ -133,7 +147,11 @@ function create({ notify, onInputLevel = () => {}, readonly = false, factory = c
           // have armed a different default. Do not clear the new target.
           stopPeak(!!result.inputError)
         }
-        if (mode === 'volume' && req.action !== 'list') {
+        if (mode === 'volume' && req.action === 'mute-input') {
+          const active = result.inputs.find(i => i.active && i.id === req.id)
+          if (req.page === 'input' && active?.muted !== req.value && !result.inputError) result.inputError = '未能确认麦克风静音状态，请重试。'
+        }
+        if (mode === 'volume' && ['select', 'select-input'].includes(req.action)) {
           const input = req.action === 'select-input'
           const items = input ? result.inputs : result.items
           const error = input ? 'inputError' : 'error'
@@ -189,9 +207,19 @@ function create({ notify, onInputLevel = () => {}, readonly = false, factory = c
         }
         req.scheme = data.schemeId
       } else if (mode === 'volume') {
-        if (action !== 'select' && action !== 'select-input') return false
-        const items = action === 'select-input' ? state.volume?.inputs : state.volume?.items
-        if (!items?.some(item => item.id === id)) return false
+        if (action === 'mute-input') {
+          if (!inputPage || typeof value !== 'boolean' || !state.volume?.inputs?.some(i => i.id === id && i.active)) return false
+          req.value = value
+          if (value) stopPeak()
+        } else if (action === 'app-mute' || action === 'app-volume') {
+          if (!mixerPage || !state.volume?.sessions?.some(s => s.id === id)) return false
+          if (action === 'app-mute' ? typeof value !== 'boolean' : !Number.isFinite(value)) return false
+          req.value = action === 'app-mute' ? value : Math.max(0, Math.min(100, Math.round(value)))
+        } else {
+          if (action !== 'select' && action !== 'select-input') return false
+          const items = action === 'select-input' ? state.volume?.inputs : state.volume?.items
+          if (!items?.some(item => item.id === id)) return false
+        }
       } else {
         const target = state.brightness?.items?.find(item => item.id === id)
         if (action !== 'set' || !target?.writable || !Number.isFinite(value)) return false
@@ -202,7 +230,7 @@ function create({ notify, onInputLevel = () => {}, readonly = false, factory = c
     }
     // A page switch may arrive during the previous audio query. Keep one fresh read queued.
     if (action === 'list' && working.has(mode) && mode !== 'volume') return true
-    queue.set(action === 'list' ? 'list' : mode === 'battery' ? action : id, req)
+    queue.set(action === 'list' || mode === 'battery' ? action : action + ':' + id, req)
     drain(mode)
     return true
   }
@@ -215,6 +243,11 @@ function create({ notify, onInputLevel = () => {}, readonly = false, factory = c
   function open(mode, page) {
     visible = mode
     inputPage = mode === 'volume' && page === 'input'
+    mixerPage = mode === 'volume' && page === 'mixer'
+    if (!mixerPage && state.volume) {
+      delete state.volume.sessions
+      delete state.volume.mixerError
+    }
     if (!inputPage) stopPeak()
     if (mode === 'controls') run({ mode: 'brightness' })
     else if (Object.hasOwn(programs, mode)) run({ mode })

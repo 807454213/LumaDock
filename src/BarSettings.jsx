@@ -1,8 +1,8 @@
 import useFreeBarPositions from './useFreeBarPositions'
 import { moveBarItem } from './bar-layout.mjs'
 import React,{useState,useLayoutEffect,useRef} from 'react'
-import {Music2,FolderOpen,AppWindow,CalendarDays,ChevronUp,ChevronDown,ArrowLeft,ArrowRight,GripVertical,RotateCcw} from 'lucide-react'
-import {Orbit,Monitor,Settings2,Sun,Volume2,Bluetooth,Wifi,BatteryFull,SlidersHorizontal} from './icons/system'
+import {Music2,Bell,Layers,FolderOpen,AppWindow,CalendarDays,ChevronUp,ChevronDown,ArrowLeft,ArrowRight,GripVertical,RotateCcw} from 'lucide-react'
+import {Orbit,Settings2,Sun,Volume2,Bluetooth,Wifi,BatteryFull,SlidersHorizontal} from './icons/system'
 import {GlassCard} from '@/components/liquid-glass'
 import {Switch} from '@/components/liquid-glass/controls/Switch'
 import {RangeSlider} from '@/components/liquid-glass/controls/RangeSlider'
@@ -13,8 +13,8 @@ import defaults from '../bar-layout.json'
 import './bar-settings.css'
 
 const entries={
-  menu:['Luma 菜单',Orbit],active:['应用名称',AppWindow],desktop:['显示桌面',Monitor],
-  media:['简易播放器',Music2],folders:['常用文件夹',FolderOpen],settings:['偏好设置',Settings2],brightness:['亮度',Sun],volume:['音量',Volume2],
+  menu:['快捷电源菜单',Orbit],active:['应用名称',AppWindow],desktop:['通知中心',Bell],
+  media:['简易播放器',Music2],folders:['常用文件夹',FolderOpen],shelf:['文件暂存架',Layers],settings:['偏好设置',Settings2],brightness:['亮度',Sun],volume:['音量',Volume2],
   bluetooth:['蓝牙',Bluetooth],wifi:['Wi-Fi',Wifi],battery:['电池',BatteryFull],
   controls:['控制中心',SlidersHorizontal],calendar:['日期时间',CalendarDays]
 }

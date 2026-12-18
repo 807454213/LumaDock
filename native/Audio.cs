@@ -6,7 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 
-internal static class Audio
+internal static partial class Audio
 {
     const int Render = 0, Capture = 1, ConsoleRole = 0, Multimedia = 1, Communications = 2;
     const uint Active = 1, AllContexts = 23;
@@ -303,16 +303,21 @@ internal static class Audio
         request.TryGetValue("action", out action);
         request.TryGetValue("id", out id);
         bool inputPage = request.TryGetValue("page", out page) && page == "input";
-        if (!inputPage || action == "select-input") input.Stop();
+        string value;
+        request.TryGetValue("value", out value);
+        if (!inputPage || action == "select-input" || action == "mute-input") input.Stop();
         IDevices devices = null;
         try {
             devices = (IDevices)new Enumerator();
+            if (page == "mixer") return Mixer(devices, action, id, value);
+            string muteError = action == "mute-input" ? SetInputMute(devices, id, value) : null;
             string error, inputError;
             var items = Endpoints(devices, Render, inputPage, action == "select", id, out error);
             var inputs = Endpoints(devices, Capture, inputPage, action == "select-input", id, out inputError);
             var active = inputs.Find(item => item.active) as DefaultInput;
+            if (muteError != null) inputError = muteError;
             input.Watch(active != null && active.muted != true ? active.id : null);
-            if (action != "list" && action != "select" && action != "select-input") error = "不支持的音频操作。";
+            if (action != "list" && action != "select" && action != "select-input" && action != "mute-input") error = "不支持的音频操作。";
             return new { items, inputs, error, inputError };
         } finally { Release(devices); }
     }

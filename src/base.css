@@ -19,6 +19,11 @@ button{cursor:pointer}
 .glyph,.art,.art img{width:var(--size);height:var(--size);flex:none;object-fit:contain;pointer-events:none}
 .glyph{transition:transform .21s cubic-bezier(.21,.78,.23,1);filter:drop-shadow(0 2px 2px #04102038)}
 .slot:hover{z-index:2}
+.dock-trash,.dock-stack{display:grid;place-items:center;width:94%;height:94%;border-radius:24%;background:linear-gradient(145deg,#f9fdff,#a3bfd9);color:#42627e;box-shadow:inset 0 1px 1px white,0 2px 5px #14243d28}
+.dock-stack{padding:9%;gap:5%;grid-template:repeat(2,minmax(0,1fr))/repeat(2,minmax(0,1fr));background:linear-gradient(145deg,#f5fbffbb,#7f9ebe9c)}
+.dock-stack>span,.art .dock-stack img{width:100%;height:100%;display:grid;place-items:center}
+.slot[data-drop] .art{outline:2px solid #daf4ff;border-radius:26%;background:#70cbff96;box-shadow:0 0 14px #52baff}
+.slot[data-drop] .dock-trash{color:#bc313f;background:#ffdbdb}
 .glyph{position:relative}
 .click-ring{position:absolute;inset:1%;border:1.5px solid #e8f8ff;border-radius:27%;box-shadow:0 0 4px #55b9ff94,inset 0 0 3px #55b9ff80;opacity:0;pointer-events:none;z-index:1}
 @media(prefers-reduced-motion:no-preference){.shelf[data-click-motion=true] .slot:active .art{scale:.92}}

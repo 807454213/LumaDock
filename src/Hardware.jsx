@@ -1,5 +1,5 @@
 import React,{useState,useEffect,useRef} from 'react'
-import {Mic,MicOff} from 'lucide-react'
+import {Mic,MicOff,ChevronRight} from 'lucide-react'
 import {AudioLines,Check,Headphones,Speaker,Monitor,Sun,Laptop,Volume2,VolumeX,BatteryCharging,BatteryFull,Gauge,Leaf,RefreshCw,X,ChevronLeft} from './icons/system'
 import {GlassCard} from '@/components/liquid-glass/glass-card'
 import {GlassTabs} from '@/components/liquid-glass/glass-tabs'
@@ -8,7 +8,7 @@ import {Switch} from '@/components/liquid-glass/controls/Switch'
 import './hardware.css'
 
 const names={volume:'声音',brightness:'显示器亮度',battery:'电池与电源'}
-export function Meter({label,value,icon:Icon,write,disabled=false,action,title}){
+export function Meter({label,value,icon:Icon,write,disabled=false,action,title,link}){
  const [draft,setDraft]=useState(null)
  const expiry=useRef()
  useEffect(()=>()=>clearTimeout(expiry.current),[])
@@ -21,7 +21,7 @@ export function Meter({label,value,icon:Icon,write,disabled=false,action,title})
  }
  const shown=draft??value
  return <div className="hw-meter">
-  <div className="hw-title"><button type="button" disabled={!action} title={title} onClick={action}><Icon size={17}/><span>{label}</span></button>
+  <div className="hw-title"><button type="button" disabled={!action} title={title} onClick={action}><Icon size={17}/><span>{label}</span>{link&&<em>{link}<ChevronRight size={13}/></em>}</button>
    <output>{shown==null?'无法读取':shown+'%'}</output></div>
   {value!=null&&!disabled&&<RangeSlider size="sm" color="#2676ed" theme="light" label="" name={label} min={0} max={100} step={1} value={shown} showValue={false} onChange={change}/>}
  </div>
@@ -79,6 +79,9 @@ function InputLevel({id,muted,call}){
   <canvas hidden={unavailable} ref={surface} role="meter" aria-label="实时输入电平" aria-valuemin="0" aria-valuemax="100"/>
  </span>
 }
+function toggleMute(call,item){
+ if(item) return call('hardware',{mode:'volume',action:'mute-input',id:item.id,value:!item.muted})
+}
 function AudioDevices({items=[],error,input=false,call}){
  const [target,select]=useState(null)
  const [notice,setNotice]=useState(null)
@@ -103,13 +106,15 @@ function AudioDevices({items=[],error,input=false,call}){
    if(!await call('hardware',{mode:'volume',action,id}))select(null)
  }
  return <>
-  <div className="hw-caption"><b>{label}</b>{items.length>1&&<span>点击切换{role}</span>}</div>
+  <div className="hw-caption"><b>{label}</b>{input&&active?<span>再点当前麦克风可切换静音</span>:items.length>1&&<span>点击切换{role}</span>}</div>
   <div className="hw-card hw-devices" ref={list} role="group" aria-label={label} aria-busy={!!target}>
     {problem&&<p className="problem" role="alert">{problem}</p>}
     {items.map(item=>{
       const Icon=input?(item.muted?MicOff:Mic):/耳机|head(set|phone)|buds|airpods/i.test(item.name)?Headphones:/HDMI|显示器|Display Audio/i.test(item.name)?Monitor:Speaker
-      return <button className={input?'hw-input':'hw-output'} key={item.id} disabled={item.active||!!target} aria-pressed={item.active}
-       onClick={()=>choose(item.id)}>
+      return <button className={input?'hw-input':'hw-output'} key={item.id} disabled={(!input&&item.active)||!!target} aria-pressed={item.active}
+       data-muted={input&&item.active&&item.muted||undefined}
+       title={input&&item.active?(item.muted?'取消麦克风静音':'麦克风静音'):undefined}
+       onClick={()=>input&&item.active?toggleMute(call,item):choose(item.id)}>
        <i><Icon size={18}/></i>
        <span title={item.name}>{item.name}
          {(item.active||item.playing||target===item.id)&&<small>
@@ -129,13 +134,38 @@ const soundPages=[
  {value:'output',label:'声音输出',icon:<Volume2 size={16}/>},
  {value:'input',label:'麦克风输入',icon:<Mic size={16}/>},
 ]
+const appNames={cloudmusic:'网易云音乐',weixin:'微信',wechat:'微信',steam:'Steam',steamwebhelper:'Steam 网页',msedge:'Microsoft Edge',chrome:'Google Chrome',qqmusic:'QQ 音乐'}
+function Mixer({data,call,d}){
+ const set=(action,id,value)=>call('hardware',{mode:'volume',action,id,value})
+ return <>
+   <div className="hw-card">
+     <Meter label={d.muted?'总输出已静音':'总输出'} icon={d.muted?VolumeX:Volume2} value={d.volume}
+       title="切换输出静音" action={()=>call('device',{key:'muted',value:!d.muted})}
+       write={value=>call('device',{key:'volume',value})}/>
+   </div>
+   <div className="hw-mixer">
+     {data.mixerError&&<p className="problem">{data.mixerError}</p>}
+     {!data.sessions?.length&&!data.mixerError&&<p>{data.sessions?'暂无音频应用，开始播放后会在这里显示':'正在读取应用音量…'}</p>}
+     {data.sessions?.map(app=><div className="hw-card" key={app.id} data-active={app.active}>
+       <Meter label={appNames[app.name.toLowerCase()]||app.name} icon={app.muted?VolumeX:Volume2} value={app.value}
+         action={()=>set('app-mute',app.id,!app.muted)} title={app.muted?'取消应用静音':'应用静音'}
+         write={value=>set('app-volume',app.id,value)}/>
+     </div>)}
+   </div>
+ </>
+}
 function Sound({data,call,d,soundPage}){
+ if(soundPage==='mixer')return <Mixer data={data} d={d} call={call}/>
  const input=soundPage==='input'
  return <>
+  <div className="sound-switch" onClickCapture={e=>{
+    if(input&&e.target.closest('[role=radio][aria-checked=true]'))toggleMute(call,data.inputs?.find(item=>item.active))
+  }}>
   <GlassTabs className="hw-sound-tabs w-full shrink-0" aria-label="声音设备类型" options={soundPages}
    value={soundPage} onValueChange={page=>call('sound-page',page)} highlightClassName="bg-white"/>
+  </div>
   {!input&&<div className="hw-card"><Meter label={d.muted?'输出已静音':'输出音量'} value={d.volume} icon={d.muted?VolumeX:Volume2}
-   action={()=>call('device',{key:'muted',value:!d.muted})} title="切换输出静音" write={value=>call('device',{key:'volume',value})}/></div>}
+   action={()=>call('sound-page','mixer')} title="独立应用音量" link="应用音量" write={value=>call('device',{key:'volume',value})}/></div>}
   <AudioDevices key={soundPage} input={input} items={input?data.inputs:data.items}
    error={input?data.inputError:data.error} call={call}/>
  </>
@@ -204,11 +234,13 @@ function Power({data,d,call}){
  </>
 }
 export default function Hardware({mode,data,call,d,onBack,soundPage}){
+ const mixer=mode==='volume'&&soundPage==='mixer'
+ if(mixer)onBack=()=>call('sound-page','output')
  const View={volume:Sound,brightness:Displays,battery:Power}[mode]
  return <main className="quick">
   <GlassCard className="panel-glass rounded-[25px] bg-[#f2f7ff]/95" material="tinted"/>
   <div className="panel-content hw" data-panel={mode}>
-   <div className="quick-heading">{onBack&&<button className="center-back" aria-label="返回控制中心" onClick={onBack}><ChevronLeft size={17}/></button>}<h1>{names[mode]}</h1>
+   <div className="quick-heading">{onBack&&<button className="center-back" aria-label={mixer?'返回声音输出':'返回控制中心'} onClick={onBack}><ChevronLeft size={17}/></button>}<h1>{mixer?'独立应用音量':names[mode]}</h1>
     <button aria-label="刷新" onClick={()=>call('hardware',{mode,action:'list'})}><RefreshCw size={15}/></button>
     <button aria-label="关闭" onClick={()=>call('dismiss')}><X size={17}/></button>
    </div>

@@ -1,7 +1,7 @@
 import useFreeBarPositions from './useFreeBarPositions'
 import useBarDrag from './useBarDrag'
 import MediaPlayer from './MediaPlayer'
-import { FolderOpen } from 'lucide-react'
+import { FolderOpen, Bell, Layers } from 'lucide-react'
 import { playIconClick } from './icon-click'
 import React, { useRef } from 'react'
 import {
@@ -9,7 +9,6 @@ import {
   BatteryCharging,
   Bluetooth,
   BluetoothOff,
-  Monitor,
   Orbit,
   Sun,
   Volume2,
@@ -45,7 +44,7 @@ function useDirect(devices, call) {
   }
 }
 
-export default function Finder({ active, media, devices: d, call, prefs, quickOpen, quickMode }) {
+export default function Finder({ shelfCount, active, media, devices: d, call, prefs, quickOpen, quickMode }) {
   const { now, power } = useStatus(prefs.showSeconds && !prefs.barLayout.hidden.includes('calendar'))
   const set = useDirect(d, call)
   const clock = formatClock(now, prefs)
@@ -110,8 +109,10 @@ export default function Finder({ active, media, devices: d, call, prefs, quickOp
         {active === '桌面' ? '访达' : active || 'Luma Dock'}
       </strong>
     ),
-    menu: button('menu', 'Luma 菜单', Orbit, () => call('system', 'menu')),
-    desktop: button('desktop', '显示桌面', Monitor, () => call('system', 'desktop'), <span>显示桌面</span>),
+    menu: button('menu', '快捷电源菜单', Orbit, e => open(e, 'power'), null, selected('power')),
+    desktop: button('desktop', '通知中心', Bell, () => call('system', 'notifications'), <span>通知中心</span>),
+    shelf: button('shelf', '文件暂存架 · 可拖入文件', Layers, e => open(e, 'shelf'),
+      shelfCount ? <span className="shelf-count">{shelfCount}</span> : null, selected('shelf')),
     folders: button('folders', '常用文件夹', FolderOpen, e => open(e, 'folders'), null, selected('folders')),
     settings: button('settings', 'Luma 外观与行为', null, () => call('system', 'settings'), '偏好设置'),
     brightness: button(
@@ -200,7 +201,23 @@ export default function Finder({ active, media, devices: d, call, prefs, quickOp
   }
 
   return (
-    <header ref={barRef} {...handlers} data-free={!prefs.barDragSnap || undefined} data-dragging={!!preview || undefined} className={'finder ' + skin + (centered ? ' clock-centered' : '')} style={{ '--bar-gap': prefs.barGap + 'px', '--bar-drag-x': (preview?.dx || 0) + 'px' }}>
+    <header
+      onDragEnter={e => {
+        if (e.dataTransfer.types.includes('Files') && !hidden.includes('shelf') && !(quickOpen && quickMode === 'shelf')) {
+          call('shelf-hover', e.clientX)
+        }
+      }}
+      onDragOver={e => {
+        if (e.dataTransfer.types.includes('Files') && !hidden.includes('shelf')) {
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+        }
+      }}
+      onDrop={e => {
+        e.preventDefault()
+        if (!hidden.includes('shelf') && e.dataTransfer.files.length) window.dock.storeFiles(Array.from(e.dataTransfer.files))
+      }}
+      ref={barRef} {...handlers} data-free={!prefs.barDragSnap || undefined} data-dragging={!!preview || undefined} className={'finder ' + skin + (centered ? ' clock-centered' : '')} style={{ '--bar-gap': prefs.barGap + 'px', '--bar-drag-x': (preview?.dx || 0) + 'px' }}>
       <GlassCard
         material="tinted"
         className={'finder-glass rounded-[12px] ' + colors[prefs.theme]}

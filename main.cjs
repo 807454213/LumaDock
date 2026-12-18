@@ -15,6 +15,8 @@ const {
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
+const model = require('./dock-model.cjs')
+const { mergePaths } = model
 const host = require('./host.cjs')
 const workspace = require('./workspace.cjs')
 const weatherService = require('./weather.cjs')
@@ -114,8 +116,11 @@ const defaults = {
 }
 
 let prefs = { ...defaults }
+let shelfPaths = []
+let launchers = []
+let currentGroup
 let folderPaths = []
-let folderPickerOpen = false
+let modalOpen = false
 let activeFolderShortcut = null
 
 function registerFolderShortcut() {
@@ -124,7 +129,7 @@ function registerFolderShortcut() {
   if (smoke || prefs.folderShortcut === 'off') return
   const key = prefs.folderShortcut
   if (globalShortcut.register(key, () => {
-    if (!closing && !folderPickerOpen) showQuick({ mode: 'folders', x: barBounds().width / 2 })
+    if (!closing && !modalOpen) showQuick({ mode: 'folders', x: barBounds().width / 2 })
   })) activeFolderShortcut = key
 }
 let pins = require('./default-pins.cjs')
@@ -151,7 +156,7 @@ let quickIdleTimer
 const QUICK_IDLE_MS = 20000
 let quickMode = 'controls'
 let soundPage = 'output'
-let calendarFromDock = false
+let quickFromDock = false
 let quickX = 0
 let fromCenter = false
 const media = require('./media.cjs').create({ readonly: smoke, notify() {
@@ -207,6 +212,10 @@ const hardware = require('./hardware.cjs').create({
 })
 
 const panelHeights = {
+  shelf: 358,
+  trash: 232,
+  group: 278,
+  power: 335,
   media: 132,
   folders: 94,
   controls: 464,
@@ -221,10 +230,10 @@ const panelHeights = {
 // Keep fast panel switching, then release the hidden renderer and its GPU surfaces.
 function retireQuickWhenIdle() {
   clearTimeout(quickIdleTimer)
-  if (!quick || quickOpen || folderPickerOpen || closing) return
+  if (!quick || quickOpen || modalOpen || closing) return
   const panel = quick
   quickIdleTimer = setTimeout(() => {
-    if (panel === quick && !quickOpen && !folderPickerOpen && !closing && !panel.isDestroyed()) {
+    if (panel === quick && !quickOpen && !modalOpen && !closing && !panel.isDestroyed()) {
       panel.destroy()
     }
   }, QUICK_IDLE_MS)
@@ -256,6 +265,10 @@ function positionQuick() {
     const { album, duration, percent } = media.state
     desired = 263 + (album ? 23 : 0) + (duration > 0 || percent ? 45 : 0)
   }
+  if (quickMode === 'group') {
+    const count = items.find(it => it.path === currentGroup)?.members?.length || 0
+    desired = 138 + Math.min(4, Math.ceil(count / 4)) * 90
+  }
   if (quickMode === 'folders' && folderPaths.length) desired = 85 + Math.min(6, Math.ceil(folderPaths.length / 2)) * 31
   if (quickMode === 'controls' && (devices.state.error || hotspot.state.error)) desired += 30
   if (quickMode === 'volume') {
@@ -264,6 +277,7 @@ function positionQuick() {
     // The output page includes a volume control. Keep one to five device rows visible.
     if (soundPage === 'input') desired -= 82
     desired += (Math.min(5, list?.length || 1) - 1) * 50
+    if (soundPage === 'mixer') desired = 170 + Math.min(5, Math.max(1, audio?.sessions?.length || 0)) * 72
   }
   const power = hardware.state.battery
   if (quickMode === 'battery' && power) {
@@ -275,7 +289,7 @@ function positionQuick() {
   const width = Math.min(panelWidth, a.width)
   const height = Math.min(desired, monitor().workArea.height - 40)
   const x = a.x + Math.round(Math.max(0, Math.min(a.width - width, quickX - width / 2)))
-  if (calendarFromDock) {
+  if (quickFromDock) {
     const area = monitor().workArea
     const g = geometry()
     const clamp = (v, low, high) => Math.max(low, Math.min(v, high))
@@ -286,13 +300,13 @@ function positionQuick() {
   } else quick.setBounds({ x, y: prefs.top ? a.y + a.height : monitor().workArea.y + 8, width, height })
 }
 
-function showQuick({ mode, x }, viaCenter = false, dockCalendar = false) {
+function showQuick({ mode, x }, viaCenter = false, viaDock = false, switching = false) {
   if (!Object.hasOwn(panelHeights, mode) || !Number.isFinite(x)) return
-  if (quickOpen && quick && !quick.isDestroyed() && quick.isVisible() && quickMode === mode && calendarFromDock === dockCalendar) {
+  if (!switching && quickOpen && quick && !quick.isDestroyed() && quick.isVisible() && quickMode === mode && quickFromDock === viaDock) {
     return closeQuick()
   }
   clearTimeout(quickIdleTimer)
-  calendarFromDock = dockCalendar
+  quickFromDock = viaDock
   fromCenter = viaCenter
   quickX = x
   quickMode = mode
@@ -302,7 +316,7 @@ function showQuick({ mode, x }, viaCenter = false, dockCalendar = false) {
   if (!quick || quick.isDestroyed()) {
     quick = create('quick')
     quick.on('blur', () => {
-      if (quickOpen && !smoke && !folderPickerOpen) closeQuick()
+      if (quickOpen && !smoke && !modalOpen) closeQuick()
     })
     quick.on('close', event => {
       if (!closing) {
@@ -312,16 +326,18 @@ function showQuick({ mode, x }, viaCenter = false, dockCalendar = false) {
     })
     quick.webContents.on('before-input-event', (_, input) => {
       if (input.type === 'keyDown' && input.key === 'Escape' && !input.isAutoRepeat) {
-        if (fromCenter) showQuick({ mode: 'controls', x: quickX })
+        if (quickMode === 'volume' && soundPage === 'mixer') setSoundPage('output')
+        else if (fromCenter) showQuick({ mode: 'controls', x: quickX })
         else closeQuick()
       }
     })
   }
   hotspot.open(mode === 'controls')
   positionQuick()
-  hardware.open(mode)
+  const utility = ['shelf', 'trash', 'power', 'group'].includes(mode)
+  hardware.open(utility ? null : mode)
   send()
-  devices.read()
+  if (!utility) devices.read()
   quick.show()
   quick.focus()
 }
@@ -359,7 +375,7 @@ function syncAutoStart(requested) {
 
 function save() {
   try {
-    fs.writeFileSync(file + '.tmp', JSON.stringify({ prefs, pins, folderPaths }, null, 2))
+    fs.writeFileSync(file + '.tmp', JSON.stringify({ prefs, pins, folderPaths, shelfPaths }, null, 2))
     fs.renameSync(file + '.tmp', file)
     return true
   } catch (err) {
@@ -380,7 +396,7 @@ function geometry() {
   const a = monitor().workArea
   const side = prefs.position !== 'bottom'
   const length = side ? a.height : a.width
-  const n = Math.max(1, items.length + 1 + Number(prefs.calendar))
+  const n = Math.max(1, items.length + 2 + Number(prefs.calendar))
   const margin = Math.ceil(prefs.size * (prefs.zoom - 1) * 0.8) + 14
   const step = Math.min(prefs.size + prefs.gap, Math.floor((length - 38 - 2 * margin) / n))
   const size = Math.min(prefs.size, Math.max(12, step - 4))
@@ -435,7 +451,7 @@ function layout() {
   }
   windowWatch?.frame()
   if (quickOpen) {
-    if (!prefs.top && !calendarFromDock && quickMode !== 'folders') closeQuick()
+    if (!prefs.top && !quickFromDock && quickMode !== 'folders') closeQuick()
     else positionQuick()
   }
   if (topbar && !topTucked && !topbar.isVisible()) topbar.showInactive()
@@ -466,6 +482,10 @@ function send(windows = winset) {
       soundPage: win === quick && quickMode === 'volume' ? soundPage : undefined,
       media: win === topbar || (win === quick && quickOpen && quickMode === 'media') ? media.state : undefined,
       activeFolderShortcut,
+      shelfCount: win === topbar ? shelfPaths.length : undefined,
+      shelfPaths: win === quick && quickOpen && quickMode === 'shelf' ? shelfPaths : undefined,
+      deadline: win === quick && quickMode === 'power' ? utilities.deadline : undefined,
+      group: win === quick && quickOpen && quickMode === 'group' ? items.find(it => it.path === currentGroup) : undefined,
       folderPaths: win === quick && quickMode === 'folders' ? folderPaths : undefined,
       fromCenter,
       hotspot: win === quick && quickMode === 'controls' ? hotspot.state : undefined,
@@ -834,8 +854,11 @@ async function rebuild() {
   }
   const next = await Promise.all([...map.values()].map(async p => ({ ...p, icon: await icon(p) })))
   if (id !== rev || closing) return
-  const changed = items.length !== next.length
-  items = next
+  const previous = items.length
+  launchers = next
+  items = model.dockItems(next)
+  const changed = previous !== items.length
+  if (quickOpen && quickMode === 'group') positionQuick()
   if (loaded && changed) layout()
   else if (loaded) send()
 }
@@ -914,6 +937,23 @@ async function add() {
 
 function context(item) {
   if (!item) return popup(mainMenu())
+  if (item.members) return popup(Menu.buildFromTemplate([
+    { label: '打开分组', click: () => dockPanel('group', item.path) },
+    { label: '解散分组并保留应用', click: () => editDock({ action: 'dissolve', target: item.path }) },
+  ]))
+  const grouping = []
+  if (item.pinned && item.groupId) {
+    grouping.push({ label: '移回 Dock', click: () => editDock({ action: 'extract', source: item.path, target: item.groupId }) })
+  } else if (item.pinned) {
+    const targets = items.filter(t => t.pinned && t.path !== item.path)
+    if (targets.length) grouping.push({
+      label: '加入或创建分组',
+      submenu: targets.map(t => ({
+        label: (t.members ? '加入「' + t.name + '」' : '与 ' + t.name + ' 成组').replaceAll('&', '&&'),
+        click: () => editDock({ action: 'combine', source: item.path, target: t.path }),
+      })),
+    })
+  }
   const rows = item.wins.map(w => ({
     label: w.title.slice(0, 65).replaceAll('&', '&&'),
     click: () => host.request('toggle ' + w.hwnd),
@@ -923,11 +963,13 @@ function context(item) {
       ...rows,
       ...(rows.length ? [{ type: 'separator' }] : []),
       { label: '打开 ' + item.name, click: () => open(item) },
+      ...grouping,
       item.pinned
         ? {
             label: '从 Dock 移除',
             click: () => {
-              pins = pins.filter(v => v.path !== item.path)
+              pins = model.normalize(pins.filter(v => v.path !== item.path))
+              if (quickOpen && quickMode === 'group') closeQuick()
               save()
               rebuild()
             },
@@ -963,48 +1005,124 @@ async function openSettingsLink(key) {
 }
 
 function system(key) {
+  if (key === 'notifications') {
+    closeQuick()
+    if (intercept('notifications')) return true
+    return host.request(Number(require('node:os').release().split('.')[2]) >= 22000 ? 'notifications11' : 'notifications10')
+  }
+  if (key === 'trash') return dockPanel('trash')
   if (key === 'desktop') return host.request('minimize-all')
-  if (key === 'menu') return popup(mainMenu())
+  if (key === 'menu') {
+    closeQuick()
+    return popup(mainMenu())
+  }
   if (key === 'settings') return preferences()
   if (key === 'calendar') return showQuick({ mode:'calendar', x:screen.getCursorScreenPoint().x - barBounds().x }, false, true)
 }
 
-function mergeFolders(existing, additions) {
-  const unique = new Map()
-  for (const value of [...existing, ...additions]) {
-    if (typeof value !== 'string' || !path.isAbsolute(value)) continue
-    const normalized = path.normalize(value)
-    const key = normalized.replace(/[\\/]+$/, '').toLowerCase()
-    if (!unique.has(key)) unique.set(key, normalized)
-  }
-  return [...unique.values()]
+function intercept(action) {
+  if (smoke) tested.push(action)
+  return smoke
 }
 
-function storeFolders(next) {
-  const previous = folderPaths
-  folderPaths = next
-  if (!save()) {
-    folderPaths = previous
-    return { message:'文件夹列表保存失败。' }
+async function modal(operation) {
+  if (modalOpen) return
+  modalOpen = true
+  try { return await operation() }
+  finally {
+    modalOpen = false
+    if (quickOpen && !closing) quick?.focus()
+    else retireQuickWhenIdle()
   }
+}
+
+const utilities = require('./utilities.cjs').create({
+  shell, host, intercept, notify: () => send(),
+  error: message => dialog.showErrorBox('Luma Dock', message),
+  confirm: (message, detail, action) => modal(async () => {
+    if (smoke) return true
+    const options = { type: 'warning', title: 'Luma Dock', message, detail,
+      buttons: ['取消', action], defaultId: 0, cancelId: 0, noLink: true }
+    const result = quickOpen ? await dialog.showMessageBox(quick, options) : await dialog.showMessageBox(options)
+    return !closing && result.response === 1
+  }),
+})
+
+function changeShelf(next) {
+  const previous = shelfPaths
+  shelfPaths = next
+  if (!save()) shelfPaths = previous
+  send()
+}
+
+async function shelfAction({ action, value }) {
+  if (action === 'clear') changeShelf([])
+  if (action === 'remove') changeShelf(shelfPaths.filter(p => p !== value))
+  if (action === 'add' || action === 'folder') {
+    const result = await modal(() => dialog.showOpenDialog(quick, {
+      title: '添加到暂存架', properties: [action === 'folder' ? 'openDirectory' : 'openFile', 'multiSelections'],
+    }))
+    if (result && !result.canceled) changeShelf(mergePaths(shelfPaths, result.filePaths))
+  }
+  if (action === 'locate' && shelfPaths.includes(value)) {
+    try {
+      await fs.promises.access(value)
+      if (!intercept('shelf:locate')) shell.showItemInFolder(value)
+    } catch { return '原文件已移动或无法访问，可从暂存架移除。' }
+  }
+}
+
+ipcMain.on('shelf-drag', (event, paths) => {
+  if (closing || !quickOpen || quickMode !== 'shelf' || event.sender !== quick?.webContents || !Array.isArray(paths)) return
+  const requested = new Set(paths)
+  const files = shelfPaths.filter(p => requested.has(p))
+  if (!files.length || intercept('shelf:drag:' + files.length)) return
+  try {
+    const icon = nativeImage.createFromPath(path.join(__dirname, 'luma.png')).resize({ width: 36, height: 36 })
+    event.sender.startDrag({ files, file: files[0], icon })
+  } catch (err) {
+    log(err)
+    dialog.showErrorBox('文件暂存架', '无法拖出文件，请检查原文件是否仍然可用。')
+  }
+})
+
+function dockPanel(mode, id) {
+  const switching = mode === 'group' && id !== currentGroup
+  currentGroup = id
+  return showQuick({ mode, x: screen.getCursorScreenPoint().x - barBounds().x }, false, true, switching)
+}
+
+async function editDock(change) {
+  const next = model.editPins(pins, change)
+  if (next === pins) return false
+  const previous = pins
+  pins = next
+  if (!save()) { pins = previous; return false }
+  if (quickOpen && quickMode === 'group' && !pins.some(p => p.groupId === currentGroup)) closeQuick()
+  await rebuild()
+  return true
+}
+
+function setSoundPage(page) {
+  soundPage = page
+  hardware.open('volume', page)
   positionQuick()
   send()
-  return {}
 }
 
 async function folderAction(arg) {
-  if (arg?.action === 'add' && !folderPickerOpen) {
-    folderPickerOpen = true
+  if (arg?.action === 'add' && !modalOpen) {
+    modalOpen = true
     try {
       const result = await dialog.showOpenDialog(quick, {
         title:'添加常用文件夹', properties:['openDirectory','multiSelections'],
       })
       if (result.canceled) return {}
-      const next = mergeFolders(folderPaths, result.filePaths)
+      const next = mergePaths(folderPaths, result.filePaths)
       if (next.length === folderPaths.length) return { message:'所选文件夹已在列表中。' }
       return storeFolders(next)
     } finally {
-      folderPickerOpen = false
+      modalOpen = false
       if (!quickOpen) retireQuickWhenIdle()
       if (quickOpen && quickMode === 'folders' && !closing) quick?.focus()
     }
@@ -1025,8 +1143,41 @@ async function folderAction(arg) {
 
 ipcMain.handle('dock', async (event, cmd, arg) => {
   if (closing || ![...winset].some(w => w.webContents === event.sender)) return
-  const item = items.find(p => p.path === arg)
+  const item = items.find(p => p.path === arg) || launchers.find(p => p.path === arg)
+  const inPanel = mode => event.sender === quick?.webContents && quickOpen && quickMode === mode
   switch (cmd) {
+    case 'shelf-hover':
+      if (event.sender === topbar?.webContents && !(quickOpen && quickMode === 'shelf')) showQuick({ mode: 'shelf', x: arg })
+      break
+    case 'shelf-drop':
+      if (Array.isArray(arg) && (event.sender === topbar?.webContents || inPanel('shelf'))) {
+        changeShelf(mergePaths(shelfPaths, arg))
+      }
+      break
+    case 'shelf':
+      if (inPanel('shelf') && arg) return shelfAction(arg)
+      break
+    case 'power':
+      if (inPanel('power') && arg) {
+        const ok = await utilities.power(arg)
+        if (ok && !['cancel', 'schedule'].includes(arg.action) && inPanel('power') && !smoke) closeQuick()
+        return ok
+      }
+      break
+    case 'recycle':
+      if (event.sender === dock?.webContents || inPanel('trash')) return utilities.trash('drop', arg)
+      break
+    case 'trash':
+      if (inPanel('trash') || (event.sender === dock?.webContents && arg === 'open')) return utilities.trash(arg)
+      break
+    case 'group':
+      if (inPanel('group') && ['rename', 'dissolve', 'extract'].includes(arg?.action)) {
+        return editDock({ ...arg, target: currentGroup })
+      }
+      break
+    case 'combine':
+      if (event.sender === dock?.webContents && Array.isArray(arg)) return editDock({ action: 'combine', source: arg[0], target: arg[1] })
+      break
     case 'media-cover':
       if (quickOpen && quickMode === 'media' && event.sender === quick?.webContents) return media.cover(arg)
       return null
@@ -1066,13 +1217,8 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       return showQuick({ mode: arg, x: quickX }, true)
     case 'sound-page':
       if (!quickOpen || quickMode !== 'volume' || quick?.webContents !== event.sender) return false
-      if (arg !== 'output' && arg !== 'input') return false
-      if (arg !== soundPage) {
-        soundPage = arg
-        hardware.open(quickMode, soundPage)
-        positionQuick()
-        send()
-      }
+      if (!['output', 'input', 'mixer'].includes(arg)) return false
+      if (arg !== soundPage) setSoundPage(arg)
       return true
     case 'hotspot':
       if (!quickOpen || quickMode !== 'controls' || quick?.webContents !== event.sender || typeof arg !== 'boolean') return false
@@ -1163,12 +1309,17 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       break
     case 'open':
       if (item) {
+        if (item.members) return dockPanel('group', item.path)
+        if (inPanel('group')) {
+          if (intercept('group:open')) return true
+          closeQuick()
+        }
         if (item.wins.length > 1) return context(item)
         if (item.wins.length) {
           const target = item.wins[0].hwnd
           if (prefs.minimize) {
             const g = geometry()
-            const axis = (g.side ? g.h : g.w) / 2 - g.span / 2 + 19 + (items.indexOf(item) + 0.5) * g.step
+            const axis = (g.side ? g.h : g.w) / 2 - g.span / 2 + 19 + (items.findIndex(it => it === item || it.members?.includes(item)) + 0.5) * g.step
             const x = g.side
               ? prefs.position === 'left'
                 ? 8 + g.thick / 2
@@ -1189,16 +1340,9 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
     case 'toggle':
       if (windows.some(w => w.hwnd === arg)) return host.request('toggle ' + arg)
       break
-    case 'move': {
-      const from = pins.findIndex(p => p.path === arg[0])
-      const to = pins.findIndex(p => p.path === arg[1])
-      if (from >= 0 && to >= 0) {
-        pins.splice(to, 0, ...pins.splice(from, 1))
-        save()
-        await rebuild()
-      }
+    case 'move':
+      if (event.sender === dock?.webContents && Array.isArray(arg)) return editDock({ action: 'move', source: arg[0], target: arg[1] })
       break
-    }
     case 'unpreview':
       return host.request('unpreview')
     case 'preview': {
@@ -1287,20 +1431,14 @@ async function start() {
     try {
       const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
       if (Array.isArray(saved.pins) && saved.pins.every(p => typeof p?.path === 'string')) {
-        pins = saved.pins
+        pins = model.normalize(saved.pins)
       }
       prefs = { ...defaults, ...saved.prefs }
-      if (Array.isArray(saved.folderPaths)) folderPaths = mergeFolders([], saved.folderPaths)
+      if (Array.isArray(saved.shelfPaths)) shelfPaths = mergePaths([], saved.shelfPaths)
+      if (Array.isArray(saved.folderPaths)) folderPaths = mergePaths([], saved.folderPaths)
       if (!validBar(prefs.barLayout)) {
         const layout = prefs.barLayout
-        if (Array.isArray(layout?.left) && Array.isArray(layout.right) && Array.isArray(layout.hidden)) {
-          const keys = [...layout.left, ...layout.right]
-          if (!keys.includes('folders')) layout.left.push('folders')
-          if (!keys.includes('media')) {
-            layout.right.push('media')
-            layout.hidden.push('media')
-          }
-        }
+        model.migrateBar(layout)
         prefs.barLayout = validBar(layout) ? layout : barLayout
       }
       for (const key in barStyle) {
@@ -1376,6 +1514,7 @@ async function start() {
 
 function resume() {
   if (closing) return
+  utilities.resume()
   windowWatch.refresh()
   media.refresh()
   devices.read()
@@ -1383,6 +1522,7 @@ function resume() {
 
 app.on('before-quit', () => {
   closing = true
+  utilities.stop()
   if (windowWatch) {
     powerMonitor.off('resume', resume)
     powerMonitor.off('unlock-screen', resume)

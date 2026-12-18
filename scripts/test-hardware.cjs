@@ -189,4 +189,48 @@ async function test(){
  safe.stop()
  console.log('Audio routing, stale IDs, display targeting, write coalescing, power state and smoke guards passed.')
 }
-test().catch(e=>{console.error(e);process.exitCode=1})
+async function mixerTest(){
+ const sent=[]
+ let muted=false
+ const mixer=create({notify(){},factory:()=>({stop(){},async ask(line){
+   const req=JSON.parse(line)
+   sent.push(req)
+   await wait(6)
+   if(req.page==='mixer')return {sessions:[{id:'fixture',name:'测试音源',value:40,muted:false}]}
+   if(req.action==='mute-input')muted=req.value
+   return {items:[{id:'spk',active:true}],inputs:[{id:'mic',active:true,muted}]}
+ }})})
+ try{
+   mixer.open('volume','input')
+   await wait(35)
+   const write=(action,id,value)=>mixer.run({mode:'volume',action,id,value})
+   assert.equal(write('mute-input','stale',true),false)
+   assert.equal(write('mute-input','mic',1),false)
+   assert.ok(write('mute-input','mic',true))
+   await wait(25)
+   assert.equal(mixer.state.volume.inputs[0].muted,true)
+   assert.equal(mixer.watchInput('mic'),false)
+   assert.ok(write('mute-input','mic',false))
+   await wait(25)
+   assert.equal(mixer.state.volume.inputs[0].muted,false)
+   mixer.open('volume','mixer')
+   await wait(25)
+   assert.equal(write('mute-input','mic',true),false)
+   assert.equal(write('app-volume','stale',33),false)
+   assert.equal(write('app-mute','fixture','yes'),false)
+   assert.equal(write('app-volume','fixture',NaN),false)
+   for(let value=10;value<=105;value++)assert.ok(write('app-volume','fixture',value))
+   assert.ok(write('app-mute','fixture',true))
+   await wait(55)
+   assert.deepEqual(sent.filter(r=>r.action==='app-volume').map(r=>r.value),[10,100])
+   assert.deepEqual(sent.at(-1),{action:'app-mute',id:'fixture',page:'mixer',value:true})
+   assert.equal(mixer.state.volume.items[0].id,'spk')
+   mixer.run({mode:'volume'})
+   mixer.open(null)
+   await wait(30)
+   assert.equal(mixer.state.volume.sessions,undefined)
+   assert.equal(write('app-volume','fixture',50),false)
+   console.log('Per-app routing, mic mute, coalescing, panel teardown and stale results passed.')
+ }finally{mixer.stop()}
+}
+test().then(mixerTest).catch(e=>{console.error(e);process.exitCode=1})

@@ -13,6 +13,18 @@
 .hw-caption{padding:0 4px}
 .hw-caption b{font-size:13px;color:#304865;font-weight:600}
 .hw-sound-tabs{background:#dfeaf8}
+.sound-switch{flex:none;display:flex}
+.hw-title em{display:flex;align-items:center;font-size:12px;color:#2666af;font-weight:500;font-style:normal}
+.hw-title button:not(:disabled):hover{color:#1564ce}
+.hw-devices .hw-input[data-muted=true] i{background:#a64c36}
+.hw-mixer{display:flex;flex-direction:column;gap:7px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;min-height:0;scrollbar-color:#45658a55 transparent}
+.hw-mixer .hw-card{flex:none;min-width:0;width:100%;overflow:hidden}
+.hw-mixer .hw-meter>div{min-width:0;max-width:100%}
+.hw-mixer .hw-meter{padding:7px 0}
+.hw-mixer .hw-title button{max-width:84%}
+.hw-mixer [data-active=true] .hw-title button svg{color:#1a77df}
+.hw-mixer>p{padding:12px 4px;color:#536a8b}
+.hw-mixer .problem{color:#97480e}
 .hw-sound-tabs [role=radio]{flex:1;min-width:0;color:#506688}
 .hw-sound-tabs [role=radio][aria-checked=true]{color:#1564ce}
 .hw-devices{flex:1;min-height:58px;overflow:auto;scrollbar-width:thin;padding:3px 8px}

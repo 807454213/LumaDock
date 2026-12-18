@@ -367,9 +367,47 @@ internal static class WindowHost
         Console.WriteLine("{\"event\":\"watching\"}");
     }
 
+    [StructLayout(LayoutKind.Sequential, Pack=8)]
+    struct BinInfo { public uint size; public long bytes, count; }
+
+    [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
+    static extern int SHQueryRecycleBinW(string root, ref BinInfo info);
+    [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
+    static extern int SHEmptyRecycleBinW(IntPtr owner, string root, uint flags);
+    [DllImport("user32.dll")] static extern bool LockWorkStation();
+    [DllImport("powrprof.dll")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    static extern bool SetSuspendState([MarshalAs(UnmanagedType.U1)] bool hibernate,
+        [MarshalAs(UnmanagedType.U1)] bool force, [MarshalAs(UnmanagedType.U1)] bool disableWake);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+
+    static object TrashInfo()
+    {
+        var info = new BinInfo { size = (uint)Marshal.SizeOf(typeof(BinInfo)) };
+        if (SHQueryRecycleBinW(null, ref info) < 0) return null;
+        return new { bytes = info.bytes, count = info.count };
+    }
+
+    static void Notifications(byte key)
+    {
+        keybd_event(0x5B, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, 2, UIntPtr.Zero);
+        keybd_event(0x5B, 0, 2, UIntPtr.Zero);
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--sleep") {
+            Environment.ExitCode = SetSuspendState(false, false, false) ? 0 : 1;
+            return;
+        }
+        if (args.Length == 1 && args[0] == "--empty-trash") {
+            // The parent has already requested explicit confirmation.
+            Environment.ExitCode = SHEmptyRecycleBinW(IntPtr.Zero, null, 1 | 2 | 4) < 0 ? 1 : 0;
+            return;
+        }
         try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) {}
         PipeConsole.Connect();
         using (var dispatcher = new Control()) {
@@ -415,6 +453,12 @@ internal static class WindowHost
                 else if (line == "login-paths") Console.WriteLine(json.Serialize(LoginPaths()));
                 else if (line == "front-frame") Console.WriteLine(json.Serialize(FrontFrame()));
                 else if (line == "foreground") Console.WriteLine(json.Serialize(GetForegroundWindow().ToInt64().ToString(CultureInfo.InvariantCulture)));
+                else if (line == "trash-info") Console.WriteLine(json.Serialize(TrashInfo()));
+                else if (line == "lock") Console.WriteLine(LockWorkStation() ? "true" : "false");
+                else if (line == "notifications11" || line == "notifications10") {
+                    Notifications((byte)(line == "notifications11" ? 'N' : 'A'));
+                    Console.WriteLine("true");
+                }
                 else if (line == "minimize-all") Console.WriteLine(MinimizeAll() ? "true" : "false");
                 else if (line.StartsWith("animate ", StringComparison.Ordinal))
                     Console.WriteLine((bool)dispatcher.Invoke(new Func<bool>(() => Animate(line))) ? "true" : "false");

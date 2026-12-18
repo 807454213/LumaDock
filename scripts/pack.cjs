@@ -47,6 +47,8 @@ const files = [
   'folder-shortcuts.json',
   'bar-style.json',
   'main.cjs',
+  'dock-model.cjs',
+  'utilities.cjs',
   'startup.cjs',
   'updates.cjs',
   'weather.cjs',

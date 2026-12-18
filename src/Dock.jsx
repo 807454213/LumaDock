@@ -1,6 +1,6 @@
 import { playIconClick } from './icon-click'
 import React, { useState, useEffect, useRef } from 'react'
-import { Settings2, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Settings2, Trash2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { GlassCard } from '@/components/liquid-glass/glass-card'
 import DockIcon from './icons/DockIcon'
 
@@ -34,12 +34,20 @@ export default function Dock({ items, prefs: p, hidden, geo: g }) {
   const area = useRef()
   const timer = useRef()
   const drag = useRef()
+  const [dropKey, setDropKey] = useState('')
+  function canGroup(e, it) {
+    if (!drag.current || drag.current.members || !it.pinned || drag.current.path === it.path) return false
+    const rect = e.currentTarget.getBoundingClientRect()
+    const ratio = g.side ? (e.clientY - rect.top) / rect.height : (e.clientX - rect.left) / rect.width
+    return ratio > 0.22 && ratio < 0.78
+  }
   const delay = useRef()
 
   const entries = [
     ...items,
     ...(p.calendar ? [{ name: '日历', key: 'calendar' }] : []),
     { name: 'Luma 设置', key: 'settings' },
+    { name: '回收站', key: 'trash' },
   ]
   const current = entries[over]
   const win = current?.wins?.[page]
@@ -160,6 +168,7 @@ export default function Dock({ items, prefs: p, hidden, geo: g }) {
             <button
               key={key}
               aria-label={it.name}
+              data-drop={dropKey === key || undefined}
               className={'slot ' + (it.pinned ? 'fixed-item ' : '') + (i === items.length ? 'split' : '')}
               onMouseEnter={() => enter(i)}
               onClick={event => {
@@ -169,25 +178,38 @@ export default function Dock({ items, prefs: p, hidden, geo: g }) {
               onContextMenu={e => {
                 e.preventDefault()
                 e.stopPropagation()
-                call('menu', it.path)
+                if (it.key === 'trash') call('trash', 'open')
+                else call('menu', it.path)
               }}
               draggable={!!it.pinned}
               onDragStart={e => {
-                drag.current = it.path
+                drag.current = it
+                setOver(-1)
                 e.dataTransfer.setData('text/plain', it.name)
                 e.dataTransfer.effectAllowed = 'move'
                 setShown(false)
               }}
               onDragEnd={() => {
                 drag.current = null
+                setDropKey('')
                 leave()
               }}
-              onDragOver={e => e.preventDefault()}
+              onDragOver={e => {
+                e.preventDefault()
+                const trash = it.key === 'trash' && e.dataTransfer.types.includes('Files')
+                setDropKey(trash || canGroup(e, it) ? key : '')
+              }}
+              onDragLeave={() => setDropKey('')}
               onDrop={e => {
-                if (drag.current && it.pinned) {
+                setDropKey('')
+                if (it.key === 'trash') {
                   e.preventDefault()
                   e.stopPropagation()
-                  call('move', [drag.current, it.path])
+                  if (!drag.current && e.dataTransfer.files.length) window.dock.recycle(Array.from(e.dataTransfer.files))
+                } else if (drag.current && it.pinned) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  call(canGroup(e, it) ? 'combine' : 'move', [drag.current.path, it.path])
                   drag.current = null
                 }
               }}
@@ -195,7 +217,15 @@ export default function Dock({ items, prefs: p, hidden, geo: g }) {
               <div className="glyph" style={{ transform: `translate(${x}px,${y}px) scale(${scale})` }}>
                 <span className="click-ring" aria-hidden="true" />
                 <div className={jump === key ? 'art jumping' : 'art'}>
-                  <DockIcon item={it} pack={p.dockPack}>
+                  {it.members ? (
+                    <span className="dock-stack">
+                      {it.members.slice(0, 4).map(member => (
+                        <span key={member.path}><DockIcon item={member} pack={p.dockPack} /></span>
+                      ))}
+                    </span>
+                  ) : it.key === 'trash' ? (
+                    <span className="dock-trash"><Trash2 size="67%" strokeWidth={1.7}/></span>
+                  ) : <DockIcon item={it} pack={p.dockPack}>
                     {it.key === 'calendar' ? (
                       <Calendar />
                     ) : it.key === 'settings' ? (
@@ -203,7 +233,7 @@ export default function Dock({ items, prefs: p, hidden, geo: g }) {
                         <Settings2 size="69%" />
                       </div>
                     ) : null}
-                  </DockIcon>
+                  </DockIcon>}
                 </div>
               </div>
               {!!it.wins?.length && <i className="marker" />}

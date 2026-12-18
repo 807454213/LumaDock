@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { GlassCard } from '@/components/liquid-glass/glass-card'
 import { MediaDetails } from './MediaPlayer'
 import FolderPanel from './FolderPanel'
@@ -8,10 +9,18 @@ import Connections from './Connections'
 import Hardware from './Hardware'
 import useStatus from './useStatus'
 
-export default function QuickPanel({ devices: d, call, quickMode, quickOpen, media, hardware, soundPage, hotspot, fromCenter, prefs, activeFolderShortcut, folderPaths = [] }) {
+const Utilities = lazy(() => import('./Utilities'))
+
+export default function QuickPanel({ shelfPaths, group, deadline, devices: d, call, quickMode, quickOpen, media, hardware, soundPage, hotspot, fromCenter, prefs, activeFolderShortcut, folderPaths = [] }) {
   const { now, power } = useStatus()
   const onBack = fromCenter ? () => call('center-page', 'controls') : undefined
   if (!quickOpen) return null
+  if (['shelf', 'power', 'trash', 'group'].includes(quickMode)) {
+    return <Suspense fallback={null}>
+      <Utilities key={quickMode + (group?.path || '')} mode={quickMode} call={call} paths={shelfPaths || []}
+        group={group} pack={prefs.dockPack} deadline={deadline} />
+    </Suspense>
+  }
   if (quickMode === 'controls') {
     return <ControlCenter d={d} power={power} hotspot={hotspot} call={call} />
   }

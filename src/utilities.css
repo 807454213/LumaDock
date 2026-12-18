@@ -1,0 +1,52 @@
+.utilities .quick-heading>svg,.utilities .quick-heading button,.utilities .quick-heading span{flex:none}
+.utilities h1,.group-app span:last-child,.file-path span,.file-path small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.utilities .quick-heading>svg,.shelf-row svg{color:#3573b7}
+.utilities button:disabled{opacity:.44;cursor:default}
+.utilities button:not(:disabled):active{scale:.96}
+.utility-bottom,.utility-actions,.timer-actions,.rename-group,.trash-total,.shelf-row{display:flex;align-items:center;gap:7px}
+.utility-bottom{margin-top:auto;justify-content:space-between;font-size:12px;color:#526985}
+.utility-bottom button,.utilities .tiny,.utility-actions button,.timer-actions button,.power-grid button,.rename-group button{display:flex;justify-content:center;align-items:center;gap:5px;border-radius:11px;padding:0 10px;height:32px;background:#ffffffab;border:1px solid #fff9;color:#25486e;flex:none;transition:background .15s,scale .13s}
+.utility-bottom button,.utilities .tiny{background:transparent;height:27px;padding:0 7px;color:#2463a7;border:0}
+.utility-actions button{flex:1;white-space:nowrap}
+.utilities button svg{flex:none}
+.utility-actions svg,.utilities .tiny svg{width:16px;height:16px}
+.utilities button:hover:not(:disabled),.timer-actions button[aria-pressed=true]{background:#337ad323}
+.utilities button.primary{background:#2476d8;color:white}
+.utilities button.primary:hover:not(:disabled){background:#125fb6}
+.utilities button.danger,.power-grid button:first-child{color:#c43848}
+.utilities button.danger:hover:not(:disabled){background:#fbd5d8}
+.file-shelf,.trash-info{display:flex;flex:1;min-height:0;flex-direction:column;gap:10px}
+.files-list,.group-grid{flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:#39587844 transparent}
+.files-list{padding:4px;border-radius:15px;background:#f9fcff82;border:1px dashed #9cb7d8}
+.file-shelf[data-hover=true] .files-list{background:#d1e9ff;border:1px solid #4583c9}
+.shelf-empty{height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:#58708d;font-size:12px}
+.shelf-empty svg{color:#5594d5;margin-bottom:6px}
+.shelf-empty strong{font-size:14px;color:#294461}
+.shelf-row{border-radius:11px;padding:3px 4px;gap:1px}
+.shelf-row:hover,.group-grid>div:hover{background:#4788d111}
+.shelf-row[data-selected=true]{background:#4189da25}
+.file-path{cursor:grab;flex:1;display:flex;align-items:center;gap:8px;min-width:0;padding:4px;text-align:left}
+.file-path small,.trash-total small,.shutdown-timer small{display:block;color:#577089;font-size:11px;margin-top:3px}
+.power-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.power-grid button{flex-direction:column;gap:8px;height:74px;border-radius:17px}
+.shutdown-timer,.trash-total{padding:13px;border-radius:17px;background:#ffffffa8;border:1px solid #fff9}
+.shutdown-timer strong{display:flex;align-items:center;gap:7px;font-size:14px}
+.timer-actions{margin:10px 0;gap:5px;font-size:12px}
+.timer-actions b{margin-right:auto}
+.timer-actions button,.utilities input,.rename-group button{padding:0 9px;border:0;background:#e0ebf7;border-radius:9px;height:31px}
+.timer-actions button[aria-pressed=true]{background:#c2e0ff;color:#145eaf}
+.utilities input{background:white;min-width:0;border:1px solid #98b7d8;flex:1;text-align:center;user-select:text}
+.timer-actions .primary{margin-left:4px}
+.trash-total{flex:1;gap:13px;padding:12px 15px;color:#2c639c}
+.trash-total strong{font-weight:650;line-height:1.4;font-size:22px;color:#213f60}
+.trash-total button{margin-left:auto}
+.group-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-content:start}
+.group-grid>div{position:relative;min-width:0;border-radius:14px}
+.group-app{height:88px;display:grid;place-items:center;width:100%;gap:5px;padding:8px 3px;font-size:12px}
+.group-icon{width:46px;height:46px;display:grid;place-items:center;--size:46px}
+.group-icon img{width:100%;height:100%;object-fit:contain}
+.group-app span:last-child{max-width:100%}
+.utilities .extract{position:absolute;top:0;right:0;padding:0;width:20px;height:20px;background:#f8fbff;box-shadow:0 1px 5px #254c752b;opacity:0}
+.group-grid>div:hover .extract,.extract:focus-visible{opacity:1}
+.utilities .extract:hover:not(:disabled){background:white;color:#ba283c}
+.rename-group{margin-top:auto}

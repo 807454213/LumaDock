@@ -25,13 +25,14 @@
     "ms-settings:dateandtime"
   ],
   "desktop": [
-    "桌面背景",
-    "ms-settings:personalization-background"
+    "通知",
+    "ms-settings:notifications"
   ],
   "controls": [
     "Luma 偏好",
     null
   ],
+  "shelf": ["Luma 偏好", null],
   "folders": ["Luma 偏好", null],
   "settings": [
     "Luma 偏好",
