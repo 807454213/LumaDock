@@ -570,11 +570,23 @@ function preferences() {
 }
 
 const updateSource = require('./updates.cjs')
+const installRoot = path.dirname(process.execPath)
 const marker = path.join(app.getPath('userData'), 'notified-version.txt')
 function readNotified() {
   try { return fs.readFileSync(marker, 'utf8').trim() } catch { return '' }
 }
+async function refreshDownload(next) {
+  if (!app.isPackaged || !next.download || !next.digest) return
+  try {
+    next.savedBytes = await require('./installer.cjs').savedBytes(next, installRoot)
+  } catch (err) { next.savedBytes = 0; log(err) }
+}
 const updates = updateSource.create({
+  async check() {
+    const next = await updateSource.latest()
+    if (updateSource.compare(next.version, updates.state.current) > 0) await refreshDownload(next)
+    return next
+  },
   lastNotified: readNotified(),
   enabled: () => app.isPackaged && !smoke && prefs.autoUpdates === true,
   changed() {
@@ -599,8 +611,8 @@ async function installUpdate(next) {
   if (installing || closing || smoke || !app.isPackaged || path.basename(process.execPath).toLowerCase() !== 'lumadock.exe') return
   const installer = require('./installer.cjs')
   installing = new AbortController()
-  function progress(label, percent) {
-    updates.state.progress = { label, percent }
+  function progress(label, percent, resumable = false) {
+    updates.state.progress = { label, percent, resumable }
     if (!closing) {
       settings?.setProgressBar(percent / 100)
       send()
@@ -608,20 +620,22 @@ async function installUpdate(next) {
   }
   try {
     preferences()
-    progress('正在连接 GitHub', 0)
-    const signal = AbortSignal.any([installing.signal, AbortSignal.timeout(20 * 60000)])
-    const work = await installer.prepare(next, path.dirname(process.execPath), progress, signal)
+    progress('正在连接 GitHub', Math.floor((next.savedBytes || 0) * 100 / next.size), true)
+    const { signal } = installing
+    const work = await installer.prepare(next, installRoot, progress, signal)
     progress('正在重启', 100)
     await installer.handoff(work, signal)
     app.quit()
   } catch (error) {
-    log(error)
+    if (!closing) await refreshDownload(next)
     if (!closing && !installing.signal.aborted) {
+      log(error)
       const reason = error.code === 'EPERM' || error.code === 'EACCES' ? '当前目录不可写，请把软件移至可写目录。'
         : error.code === 'ENOSPC' ? '磁盘空间不足。'
         : error.name === 'TimeoutError' ? '更新超时，请检查网络后重试。'
         : /[\u4e00-\u9fa5]/.test(error.message) ? error.message : '请检查网络和磁盘空间后重试。'
-      dialog.showErrorBox('更新未完成', reason + '\n当前版本仍可正常使用。')
+      const hint = next.savedBytes ? '已保留下载进度，可在设置中继续下载。' : '当前版本仍可正常使用。'
+      dialog.showErrorBox('更新未完成', reason + '\n' + hint)
     }
   } finally {
     installing = null
@@ -655,15 +669,17 @@ async function reviewUpdate(checkNow = false) {
     if (closing) return
     const next = result && updates.state.available
     const canInstall = next?.download && /^sha256:[a-f0-9]{64}$/.test(next.digest) && app.isPackaged
+    const resume = canInstall && next.savedBytes > 0
+    const saved = resume ? '已下载 ' + Math.floor(next.savedBytes * 100 / next.size) + '%，共 ' : '下载 '
     const buttons = next
-      ? [...(canInstall ? ['下载并更新'] : []), '查看更新内容', '稍后']
+      ? [...(canInstall ? [resume ? '继续下载并更新' : '下载并更新'] : []), '查看更新内容', '稍后']
       : ['打开发布页', '关闭']
     const { response } = await dialog.showMessageBox({
       title: 'Luma Dock · 软件更新',
       type: 'info',
       message: next ? '发现新版本 v' + next.version : result ? '暂无更新' : '暂时无法检查更新',
       detail: '当前版本 v' + current + '\n' + (next
-        ? canInstall ? '下载 ' + Math.ceil(next.size / 1048576) + ' MB，校验并解压后自动重启 Luma Dock。你的设置会保留。' : '暂未提供可自动校验的安装包，请前往发布页查看。'
+        ? canInstall ? saved + Math.ceil(next.size / 1048576) + ' MB，校验并解压后自动重启 Luma Dock。你的设置会保留。' : '暂未提供可自动校验的安装包，请前往发布页查看。'
         : result ? 'GitHub 最新正式版为 v' + result.version : '请检查网络连接，或稍后重试。'),
       buttons, defaultId: next ? buttons.length - 2 : 1, cancelId: buttons.length - 1,
     })

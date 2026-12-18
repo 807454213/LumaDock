@@ -77,6 +77,12 @@ function Preview({ prefs, dockOpacity, devices }) {
 export default function Settings({ prefs, call, devices, loginRevision, updateInfo, activeFolderShortcut, displays = [] }) {
   const [page, setPage] = useState(()=>location.hash==='#settings-bar'?'bar':location.hash==='#settings-icons'?'icons':'appearance')
   const progress = updateInfo?.progress
+  const release = updateInfo?.available
+  const paused = !progress && release?.savedBytes > 0
+  const download = paused ? {
+    label: '下载已暂停 · v' + release.version,
+    percent: Math.floor(release.savedBytes * 100 / release.size),
+  } : progress
   useEffect(() => { if (progress) setPage("behavior") }, [!!progress])
   const { barOpacity = 28, dockOpacity = 48 } = prefs
   const update = key => value => call('pref', { [key]: value })
@@ -132,13 +138,15 @@ export default function Settings({ prefs, call, devices, loginRevision, updateIn
           <div className="option-group">
             <div className="option-row update-row">
               <span>Luma Dock v{updateInfo?.current}</span>
-              {progress ? <button disabled={progress.label === '正在重启'} onClick={() => call('cancel-update')}>取消更新</button> : <button disabled={updateInfo?.checking} onClick={() => call('review-update')}>
-                {updateInfo?.checking ? '正在检查…' : updateInfo?.available ? '更新至 v' + updateInfo.available.version : '检查更新'}
+              {progress ? <button disabled={progress.label === '正在重启'} onClick={() => call('cancel-update')}>
+                {progress.resumable ? '暂停下载' : '取消更新'}
+              </button> : <button disabled={updateInfo?.checking} onClick={() => call('review-update')}>
+                {updateInfo?.checking ? '正在检查…' : paused ? '继续下载' : release ? '更新至 v' + release.version : '检查更新'}
               </button>}
             </div>
-            {progress && <div className="update-progress" role="status">
-              <span>{progress.label} · {progress.percent}%</span>
-              <progress value={progress.percent} max="100" />
+            {download && <div className="update-progress" role="status">
+              <div className="update-status"><span>{download.label}</span><span>{download.percent}%</span></div>
+              <progress aria-label="更新下载进度" value={download.percent} max="100" />
             </div>}
             <div className="toggle-row">
               <Switch labelSide="left" label="自动检查并提醒新版本" name="autoUpdates" checked={prefs.autoUpdates} size="sm"
