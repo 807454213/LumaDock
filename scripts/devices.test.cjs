@@ -181,6 +181,32 @@ test('one tagged pipe keeps serving audio after radio timeout and ignores a late
   assert.deepEqual(await pipe.ask('av last'), { cmd: 'last', pid: first.pid })
 })
 
+test('only consecutive AV timeouts restart a tagged helper and settle its pending work', async t => {
+  const script = `
+    const rl = require('node:readline').createInterface({ input: process.stdin })
+    rl.on('line', line => {
+      const [id, lane, cmd] = line.split(' ')
+      if (cmd !== 'hang') console.log(JSON.stringify({ id: Number(id), result: process.pid }))
+    })
+  `
+  const pipe = channel(process.execPath, ['-e', script], { tagged: true })
+  t.after(pipe.stop)
+  const pid = await pipe.ask('av get')
+  assert.ok(pid)
+  for (const lane of ['radio', 'radio', 'av']) assert.equal(await pipe.ask(lane + ' hang', 35), null)
+  assert.equal(await pipe.ask('av get'), pid)
+  assert.equal(await pipe.ask('av hang', 35), null)
+  assert.equal(await pipe.ask('radio radios'), pid)
+  const pending = pipe.ask('radio hang', 5000)
+  assert.equal(await pipe.ask('av hang', 35), null)
+  const next = await pipe.ask('av get')
+  assert.ok(next && next !== pid)
+  assert.equal(await pending, null)
+  assert.equal(await pipe.ask('radio radios'), next)
+  assert.equal(await pipe.ask('av hang', 35), null)
+  assert.equal(await pipe.ask('av get'), next)
+})
+
 test('one native Controls pipe serves both lanes concurrently', { skip: process.platform !== 'win32' }, async t => {
   const pipe = channel(path.resolve(__dirname, '../native/Controls.exe'), ['--dual'], { tagged: true, onEvent() {} })
   t.after(pipe.stop)

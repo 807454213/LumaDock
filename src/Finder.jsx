@@ -126,7 +126,7 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
     desktop: button('desktop', '通知中心', Bell, () => call('system', 'notifications'), <span>通知中心</span>),
     shelf: button('shelf', '文件暂存架 · 可拖入文件', Layers, e => open(e, 'shelf'),
       shelfCount ? <span className="shelf-count">{shelfCount}</span> : null, selected('shelf')),
-    folders: button('folders', '常用文件夹 · 可拖入文件夹收藏', FolderOpen, e => open(e, 'folders'), null, selected('folders')),
+    folders: button('folders', '常用文件夹 · 拖动时悬停预览目录，松开收藏文件夹', FolderOpen, e => open(e, 'folders'), null, selected('folders')),
     settings: button('settings', 'Luma 外观与行为', null, () => call('system', 'settings'), '偏好设置'),
     brightness: button(
       'brightness',

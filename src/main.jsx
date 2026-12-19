@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { mergeState } from './state.mjs'
+import { mergeState, reportQuickPaint } from './state.mjs'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { playVolumeFeedback, cancelVolumeFeedback } from './volume-feedback'
@@ -42,8 +42,10 @@ function App({ View }) {
       const apply = () => setData(previous => mergeState(previous, patch, kind))
       // Mount and release the panel on the IPC turn, even while Chromium
       // throttles the hidden window's normal tasks.
-      if (kind === 'quick' && 'quickOpen' in patch) flushSync(apply)
-      else apply()
+      if (kind === 'quick' && ('quickOpen' in patch || patch.quickFrame)) {
+        flushSync(apply)
+        reportQuickPaint(patch, call)
+      } else apply()
     })
     call('ready')
     return unsubscribe

@@ -113,6 +113,38 @@ test('quick keeps only the visible page and drops its data while hidden', async 
   assert.deepEqual(quick.data.shelfPaths, ['second'])
 })
 
+test('a new presentation of the same panel sends its frame only to the quick window', async () => {
+  const { targets, publish } = await fixture()
+  publish({ quickOpen: true, quickFrame: 1 })
+  assert.equal(targets.quick.data.quickFrame, 1)
+  assert.deepEqual(publish({ quickFrame: 2 }), [{ kind: 'quick', patch: { quickFrame: 2 } }])
+  assert.deepEqual(publish({}), [])
+  publish({ quickOpen: false })
+  assert.deepEqual(targets.quick.data, { quickOpen: false })
+  assert.deepEqual(publish({ quickFrame: 3 }), [])
+})
+
+test('folder drag previews keep a mounted shelf only until the drag leaves', async () => {
+  const { targets: { quick, finder }, publish } = await fixture()
+  const folderPaths = ['D:/projects', 'E:/projects']
+  publish({ quickOpen: true, quickMode: 'shelf', shelfPaths: ['file'], folderPaths })
+  assert.equal(quick.data.folderPaths, undefined)
+  publish({ quickMode: 'folders', folderPreview: { shelfX: 0, icon: true } })
+  assert.equal(quick.data.folderPreview, true)
+  assert.deepEqual(quick.data.folderPaths, folderPaths)
+  assert.deepEqual(quick.data.shelfPaths, ['file'])
+  assert.equal(finder.data.folderPaths, undefined)
+  assert.equal(finder.data.shelfPaths, undefined)
+  assert.deepEqual(publish({ folderPreview: { shelfX: 0, panel: true } }), [])
+  publish({ quickMode: 'shelf', folderPreview: null })
+  assert.equal(quick.data.folderPreview, undefined)
+  assert.equal(quick.data.folderPaths, undefined)
+  publish({ quickMode: 'folders', folderPreview: { shelfX: null } })
+  assert.equal(quick.data.shelfPaths, undefined)
+  publish({ quickOpen: false })
+  assert.deepEqual(quick.data, { quickOpen: false })
+})
+
 test('finder receives a deadline and transfer-only progress, without stats or idle downloads', async () => {
   const { state, publish, targets } = await fixture()
   assert.equal(targets.finder.data.deadline, 0)
@@ -132,4 +164,132 @@ test('finder receives a deadline and transfer-only progress, without stats or id
   assert.deepEqual(changed({ deadline: 0 }), [{ kind: 'finder', patch: { updateProgress: undefined, deadline: 0 } }])
   state.updateInfo.progress = null
   assert.deepEqual(changed({}), [])
+})
+
+// Inspect the production list without executing Electron, the packager, or any
+// optional personal config. Include lazy requires inside handlers and smoke hooks.
+test('runtime manifest includes the complete local dependency graph without cycles', async () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const { createRequire } = require('node:module')
+  const { parseAst } = await import('vite')
+  const { files } = require('./pack.cjs')
+  const manifest = new Set(files)
+  assert.equal(manifest.size, files.length)
+  assert.ok(!manifest.has('personal.json') && !manifest.has('personal-icons'))
+  const root = path.resolve(__dirname, '..')
+  const visiting = new Set()
+  const visited = new Set()
+
+  function check(file) {
+    const route = [...visiting, file].join(' -> ')
+    assert.ok(manifest.has(file), 'Missing from scripts/pack.cjs: ' + route)
+    assert.ok(!visiting.has(file), 'Circular dependency: ' + route)
+    if (visited.has(file) || file.endsWith('.json')) return
+    visiting.add(file)
+    const source = path.join(root, file)
+    const local = createRequire(source)
+    function walk(node) {
+      if (!node || typeof node !== 'object') return
+      if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require') {
+        const specifier = node.arguments[0]?.value
+        assert.equal(typeof specifier, 'string', 'Uncheckable require in ' + file)
+        if (!specifier.startsWith('.')) return
+        // Only the private build can supply this optional, existence-guarded file.
+        if (file === 'default-pins.cjs' && specifier === './personal.json') return
+        const relative = path.relative(root, local.resolve(specifier))
+        check(relative.split(path.sep).join('/'))
+      }
+      for (const child of Object.values(node)) walk(child)
+    }
+    walk(parseAst(fs.readFileSync(source, 'utf8')))
+    visiting.delete(file)
+    visited.add(file)
+  }
+
+  check(require('../package.json').main)
+  check('preload.cjs')
+  assert.ok(visited.has('smoke.cjs'))
+})
+
+function profileFixture(t) {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const dir = fs.mkdtempSync(path.join(__dirname, 'profile-test-'))
+  const file = path.join(dir, 'dock.json')
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const errors = []
+  const store = require('../prefs-store.cjs').create({
+    file, initialPins: [], log: err => errors.push(err), showError: title => errors.push(title),
+  })
+  return { file, store, errors }
+}
+
+test('profile migration preserves user launchers and validates layout and style before saving', t => {
+  const fs = require('node:fs')
+  const { file, store, errors } = profileFixture(t)
+  const layout = require('../bar-layout.json')
+  const style = require('../bar-style.json')
+  const pins = [{ path: 'C:\\bin\\test.lnk', target: 'C:\\bin\\test.exe', args: ['--example'], icon: 'custom.png' }]
+  const prefs = {
+    barLayout: { ...layout, left: [...layout.left.filter(key => key !== 'shelf'), 'media'], positions: { media: 0.4 } },
+    centerClock: false, barIconSize: 99, islandTheme: 'invalid', folderShortcut: 'invalid',
+    weatherCity: { name: '杭州' }, legacyFlag: 'retained',
+  }
+  fs.writeFileSync(file, JSON.stringify({
+    prefs, pins, folderPaths: ['C:\\Work', 'c:/work', 'relative'],
+    shelfPaths: Array.from({ length: 205 }, (_, i) => 'D:\\file' + i),
+  }))
+  store.load()
+  store.normalizeShortcut()
+  assert.deepEqual(store.prefs.barLayout, { ...layout, positions: {} })
+  assert.equal(store.prefs.islandMusic, true)
+  assert.equal(store.prefs.centerClock, false)
+  assert.equal(store.prefs.barIconSize, style.barIconSize)
+  assert.equal(store.prefs.islandTheme, style.islandTheme)
+  assert.equal(store.prefs.folderShortcut, require('../folder-shortcuts.json')[0])
+  assert.deepEqual(store.folderPaths, ['C:\\Work'])
+  assert.equal(store.shelfPaths.length, 200)
+
+  const before = structuredClone(store.prefs)
+  for (const invalid of [{ barLayout: {} }, { barGap: 3 }, { devicePack: 'bad' }, { folderShortcut: 'bad' }]) {
+    assert.equal(store.change({ ...invalid, centerClock: true }, assert.fail), undefined)
+    assert.deepEqual(store.prefs, before)
+  }
+  let closed = false
+  const change = store.change({ barLayout: layout, barGap: 12 }, () => {
+    assert.deepEqual(store.prefs, before)
+    closed = true
+  })
+  assert.ok(closed && change.light)
+  assert.equal(store.change({ size: 64, unknown: true }).light, false)
+  assert.equal(store.save(), true)
+  assert.equal(fs.existsSync(file + '.tmp'), false)
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.deepEqual(saved, {
+    prefs: { ...before, barLayout: layout, barGap: 12, size: 64 },
+    pins, folderPaths: store.folderPaths, shelfPaths: store.shelfPaths,
+  })
+  assert.deepEqual(errors, [])
+})
+
+test('profile save failure rolls back the original pins, folders and in-flight shelf snapshot', t => {
+  const fs = require('node:fs')
+  const { file, store, errors } = profileFixture(t)
+  assert.ok(store.save())
+  const previous = fs.readFileSync(file, 'utf8')
+  fs.mkdirSync(file + '.tmp')
+  for (const [key, replace] of [
+    ['pins', store.replacePins], ['folderPaths', store.replaceFolders], ['shelfPaths', store.replaceShelf],
+  ]) {
+    const original = store[key]
+    assert.equal(replace(key === 'pins' ? [{ path: 'C:\\test.exe' }] : ['C:\\Work']), false)
+    assert.equal(store[key], original)
+    assert.equal(fs.readFileSync(file, 'utf8'), previous)
+    assert.ok(errors.shift() instanceof Error)
+    assert.equal(errors.shift(), '保存设置失败')
+  }
+  fs.rmdirSync(file + '.tmp')
+  assert.ok(store.replaceFolders(['C:\\Work']))
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).folderPaths, ['C:\\Work'])
 })

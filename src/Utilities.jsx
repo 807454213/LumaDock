@@ -166,11 +166,11 @@ function Group({ group, pack, call }) {
 }
 
 export default function Utilities(props) {
-  const { mode, call, group, paths } = props
+  const { mode, call, group, paths, children } = props
   const [title, Icon] = modes[mode]
-  return <main className={'quick utilities utility-' + mode}>
-    <GlassCard className="panel-glass rounded-[25px] bg-[#f2f7ff]/95" material="tinted" />
-    <section className="panel-content">
+  return <main className={children ? 'quick' : 'quick utilities utility-' + mode}>
+    <GlassCard className={'panel-glass bg-[#f2f7ff]/95 ' + (children ? 'rounded-[15px]' : 'rounded-[25px]')} material="tinted" />
+    <section className="panel-content" hidden={!!children}>
       <div className="quick-heading">
         <Icon size={19}/><h1>{group?.name || title}</h1>
         {mode === 'shelf' && <span>{paths.length} 项</span>}
@@ -181,5 +181,6 @@ export default function Utilities(props) {
       {mode === 'trash' && <Trash {...props}/>}
       {mode === 'group' && group && <Group {...props}/>}
     </section>
+    {children}
   </main>
 }

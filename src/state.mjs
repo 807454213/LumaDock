@@ -13,3 +13,11 @@ export function mergeState(previous, patch, kind) {
   }
   return { ...previous, ...patch, items: patch.items.map(restore) }
 }
+
+// Both panel renderers commit synchronously. The first animation callback
+// precedes paint, so wait for the following frame before exposing the window.
+export function reportQuickPaint(patch, call) {
+  const frame = patch.quickFrame
+  if (!frame) return
+  requestAnimationFrame(() => requestAnimationFrame(() => call('quick-painted', frame)))
+}

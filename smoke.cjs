@@ -242,6 +242,7 @@ module.exports=async context=>{
    results.readable=['volume','muted','brightness','wifi','bluetooth'].every(k=>devices.state[k]!=null)
    const click=target=>topbar.webContents.executeJavaScript("document.querySelector('[data-action="+target+"]').click()")
    await click('controls');await sleep(2000);await take(getQuick(),'controls')
+   results.quickFrames=await exerciseQuickFrames(getQuick(),click)
    const routes={brightness:'display',volume:'sound',wifi:'network-wifi',bluetooth:'bluetooth',battery:'batterysaver',calendar:'dateandtime',desktop:'notifications',shelf:null,controls:null,menu:null,settings:null}
    for(const [key,page] of Object.entries(routes)){
      const accepted=await topbar.webContents.executeJavaScript("!document.querySelector('[data-action="+key+"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}))")
@@ -590,6 +591,12 @@ module.exports=async context=>{
    const panelScripts=()=>recent.webContents.executeJavaScript("[...document.querySelectorAll('script[src],link[href]')].map(el=>(el.src||el.href).split('/').pop())")
    const lean=async()=>!(await panelScripts()).some(f=>/^(main|QuickPanel|glass-card|Switch|RangeSlider)-.*[.]js$/.test(f))
    if(!(await lean()))throw Error('工具关闭后未释放组件和第二份运行库')
+   const parked=async()=>{
+     const size=recent.getContentBounds()
+     return !recent.isVisible() && size.width<180 && size.height<180 &&
+       await recent.webContents.executeJavaScript("document.hidden && !document.querySelector('#root > *')")
+   }
+   if(!(await parked()))throw Error('工具关闭后仍保留大尺寸面板')
    const hoverClock=async on=>{
      const x=Math.round(topbar.getContentBounds().width/2)
      topbar.webContents.sendInputEvent({type:'mouseMove',x:on?x:x-280,y:18})
@@ -601,10 +608,17 @@ module.exports=async context=>{
    await hoverClock(false)
    if(recent.isVisible()||await recent.webContents.executeJavaScript("!!document.querySelector('#root > *')"))throw Error('移开后未释放日历预览')
    results.primeReleased=true
+   await sleep(1600)
+   if(!(await parked()))throw Error('移开后未缩小隐藏面板')
+   results.panelParked=true
    await hoverClock(true)
+   await recent.webContents.executeJavaScript("window.primedGrid=document.querySelector('main[inert] .cal-grid');void 0")
    await click('calendar')
    await sleep(250)
    if(!recent.isVisible()||recent.getOpacity()!==1||!await recent.webContents.executeJavaScript("!!document.querySelector('main:not([inert]) .cal-grid')"))throw Error('空闲后的日历面板未恢复')
+   results.primeReused=await recent.webContents.executeJavaScript("window.primedGrid===document.querySelector('.cal-grid')")
+   await recent.webContents.executeJavaScript("delete window.primedGrid")
+   if(!results.primeReused||recent.getContentBounds().width<300)throw Error('预绘日历未复用或未恢复尺寸')
    if(!(await lean()))throw Error('日历未使用共享渲染路径')
    results.leanPanel=await panelScripts()
    results.panelHot=true
@@ -616,6 +630,49 @@ module.exports=async context=>{
  }catch(e){results.error=e.stack}
  results.profile=app.getPath('userData')
  fs.writeFileSync(path.join(dir,'result.json'),JSON.stringify(results,null,2));app.quit()
+}
+
+// Simulate a busy renderer without blocking Electron's main thread. A reused
+// window may still contain the previous frame when the next click repositions it.
+async function exerciseQuickFrames(panel, click) {
+  const wc = panel.webContents
+  const title = () => wc.executeJavaScript("document.querySelector('h1')?.textContent")
+  const visible = () => panel.isVisible() && panel.getOpacity() > 0
+  async function waitFor(check, error) {
+    const until = Date.now() + 3000
+    while (!await check()) {
+      if (Date.now() > until) throw Error(error)
+      await sleep(10)
+    }
+  }
+  async function switchTo(mode, expected, previousFrame) {
+    const pending = []
+    const send = wc.send
+    wc.send = function(channel, ...args) {
+      if (channel === 'state') pending.push(args)
+      else return send.call(this, channel, ...args)
+    }
+    try {
+      if (previousFrame) await wc.executeJavaScript("window.dock.call('dismiss')")
+      await click(mode)
+      await waitFor(() => pending.some(([patch]) => patch.quickMode === mode), '未收到面板切换 ' + mode)
+      if (previousFrame) {
+        // A delayed paint from the old page must never reveal a newer request.
+        await wc.executeJavaScript("window.dock.call('quick-painted'," + previousFrame + ")")
+      }
+      if (visible()) throw Error('切换到' + expected + '时闪现了' + await title())
+    } finally {
+      wc.send = send
+      for (const args of pending) wc.send('state', ...args)
+    }
+    await waitFor(async () => visible() && await title() === expected, '未显示新页面 ' + expected)
+    return pending.find(([patch]) => patch.quickMode === mode)[0].quickFrame
+  }
+  await waitFor(async () => visible() && await title() === '控制中心', '控制中心未就绪')
+  const volumeFrame = await switchTo('volume', '声音')
+  if (!Number.isSafeInteger(volumeFrame)) throw Error('未收到有效的面板帧编号')
+  await switchTo('controls', '控制中心', volumeFrame)
+  return true
 }
 
 // Use the installed views and IPC routes with read-only activity fixtures. Never
@@ -673,7 +730,7 @@ async function exerciseIsland({ app, dock, topbar, getSettings, getQuick, change
   }
   async function route(button, selector) {
     await click(button)
-    await waitFor(async () => getQuick()?.isVisible() && await quick().executeJavaScript(
+    await waitFor(async () => getQuick()?.isVisible() && getQuick().getOpacity() === 1 && await quick().executeJavaScript(
       '!!document.querySelector(' + JSON.stringify(selector) + ')'), '未打开 ' + selector)
     await dismiss()
   }
@@ -743,7 +800,7 @@ async function exerciseIsland({ app, dock, topbar, getSettings, getQuick, change
         observer.observe(document.querySelector('#root'),{childList:true})
         return true})()`)
       const start = await run("(()=>{const b=document.querySelector('.clock-time');const t=performance.timeOrigin+performance.now();b.click();return t})()")
-      await waitFor(async () => panel.isVisible() && await quick().executeJavaScript('window.mountedAt'), '热面板未显示')
+      await waitFor(async () => panel.isVisible() && panel.getOpacity() === 1 && await quick().executeJavaScript('window.mountedAt'), '热面板未显示')
       elapsed.push(+(await quick().executeJavaScript('window.mountedAt') - start).toFixed(1))
       await dismiss()
       await sleep(230)
@@ -755,7 +812,10 @@ async function exerciseIsland({ app, dock, topbar, getSettings, getQuick, change
     await expect('music')
     if (!musicEnabled || await run("!!document.querySelector('[data-action=media]')")) throw Error('出现重复播放器或音乐未开启')
     change({ islandMusic:false })
-    // Closing the preceding calendar can restore pointer hover to the bar.
+    // Establish a fresh enter/leave on the date button after the music
+    // button unmounts. The previous pointer target may no longer exist.
+    await hover(true)
+    await expect('date')
     await hover(false)
     await expect('idle')
     if (musicEnabled) throw Error('关闭灵动岛音乐后助手仍在运行')
@@ -904,19 +964,21 @@ async function exerciseFolderDrop({ app, topbar, getQuick, change }, dir) {
     const image = await wc.capturePage(undefined, { stayAwake: true, stayHidden: true })
     fs.writeFileSync(path.join(dir, name + '.png'), image.toPNG())
   }
-  async function drag(wc, selector, files, check, cancel = false) {
+  async function drag(wc, selector, files, check, cancel = false, crossWindow) {
     const point = await wc.executeJavaScript(`(() => {
       const r = document.querySelector('${selector}').getBoundingClientRect()
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
     })()`)
     // Include the very top of the scaled button, where a wider clock notice
     // used to shift the pointer onto the bar's default shelf drop zone.
-    if (selector === '[data-action=folders] svg') point.y = 1
+    const fromShelf = selector === '[data-action=folders] svg'
+    if (fromShelf) point.y = 1
     const send = type => wc.debugger.sendCommand('Input.dispatchDragEvent', {
       type, ...point, data: { items: [], files, dragOperationsMask: 1 }
     })
     wc.debugger.attach('1.3')
     try {
+      if (fromShelf) bar.send('shelf-dragging', true)
       await send('dragEnter')
       await send('dragOver')
       await sleep(160)
@@ -929,8 +991,12 @@ async function exerciseFolderDrop({ app, topbar, getQuick, change }, dir) {
       if (cancel) await wc.debugger.sendCommand('Input.dispatchDragEvent', {
         type: 'dragOver', x: -8, y: -8, data: { items: [], files, dragOperationsMask: 1 }
       })
+      await crossWindow?.()
       await send(cancel ? 'dragCancel' : 'drop')
-    } finally { wc.debugger.detach() }
+    } finally {
+      wc.debugger.detach()
+      if (fromShelf) bar.send('shelf-dragging', false)
+    }
     await sleep(240)
     if (await run("!!document.querySelector('[data-file-drag],.drop-glass')")) throw Error('图标拖入状态未复原')
   }
@@ -957,10 +1023,16 @@ async function exerciseFolderDrop({ app, topbar, getQuick, change }, dir) {
   await drag(bar, '[data-action=folders] svg', shelf, async () => {
     await sleep(300)
     if (!await run("document.querySelector('.finder').dataset.fileDrag === 'folders'") ||
-        !await query("!!document.querySelector('.file-shelf')")) throw Error('拖出时切走了暂存架')
+        !await query("!!document.querySelector('.file-shelf') && !!document.querySelector('.folder-panel[data-preview] .folder-empty')")) {
+      throw Error('从暂存架拖出时未保留来源或没有打开预览')
+    }
     if (!await glassFor('folders')) throw Error('收藏入口缺少玻璃高亮')
     await shot(bar, 'drag-favorite')
   })
+  await sleep(180)
+  if (!await query("document.querySelector('.file-shelf')?.checkVisibility() && document.querySelectorAll('.shelf-row[data-selected=true]').length===2")) {
+    throw Error('预览后没有恢复暂存架的选择')
+  }
   if (JSON.stringify(saved().folderPaths) !== JSON.stringify([first]) ||
       JSON.stringify(saved().shelfPaths) !== JSON.stringify(shelf)) throw Error('混合拖入未区分目录或改变了暂存架')
   await shot(bar, 'drag-saved')
@@ -975,6 +1047,79 @@ async function exerciseFolderDrop({ app, topbar, getQuick, change }, dir) {
   await shot(panel, 'drag-panel-saved')
   await drag(panel, '.folder-panel', [file])
   if (!await query("document.querySelector('.folder-message')?.textContent.includes('可访问')")) throw Error('普通文件未提示')
+  await query("window.dock.call('dismiss')")
+  const preview = async () => {
+    await sleep(310)
+    if (!getQuick().isVisible() || !await query("document.querySelectorAll('.folder-panel[data-preview] .folder-open small').length===2")) {
+      throw Error('拖动普通文件悬停后未预览两个目录')
+    }
+  }
+  await drag(bar, '[data-action=folders]', [file], preview, true, async () => {
+    await drag(panel, '.folder-list li:last-child .folder-open', [file], async () => {
+      await sleep(310)
+      if (!getQuick().isVisible() || !await query("document.querySelector('.folder-path')?.textContent.endsWith('旅行照片') && document.querySelector('.folder-drop').getBoundingClientRect().bottom <= document.querySelector('.folder-list').getBoundingClientRect().top")) {
+        throw Error('拖入预览后目录被遮挡、提前关闭或未更新路径')
+      }
+      await shot(panel, 'drag-folder-preview')
+    }, true)
+  })
+  if (getQuick().isVisible()) throw Error('取消拖动后临时目录预览未收起')
+
+  // Hold the real stat past the crossing timeout, then verify the visible
+  // result, the persisted paths and the eventual return to the source.
+  async function previewDrop(item, message, restoreShelf) {
+    const stat = fs.promises.stat
+    let release, started = false
+    const gate = new Promise(resolve => { release = resolve })
+    fs.promises.stat = async (name, ...args) => {
+      if (name === item) { started = true; await gate }
+      return stat(name, ...args)
+    }
+    try {
+      await drag(bar, '[data-action=folders]', [item], preview, true, () =>
+        drag(panel, '.folder-open', [item]))
+      if (!started || !getQuick().isVisible() || !await query("!!document.querySelector('.folder-panel[data-preview]')") ||
+          saved().folderPaths.length !== 2) throw Error('校验完成前预览已收起或提前写入')
+    } finally {
+      fs.promises.stat = stat
+      release()
+    }
+    const visible = () => query(`(() => {
+      const el = document.querySelector('.folder-message')
+      return el?.checkVisibility() && el.innerText === ${JSON.stringify(message)} &&
+        el.getBoundingClientRect().bottom <= innerHeight
+    })()`)
+    for (let i = 0; i < 40 && !await visible(); i++) await sleep(50)
+    await sleep(400)
+    if (!getQuick().isVisible() || !await visible()) throw Error('预览未显示拖入结果 ' + message)
+    await shot(panel, restoreShelf ? 'drag-preview-saved' : 'drag-preview-file')
+    for (let i = 0; i < 75 && getQuick().isVisible() && await query("!!document.querySelector('.folder-panel')"); i++) await sleep(50)
+    if (restoreShelf ? !getQuick().isVisible() || !await query("document.querySelector('.shelf-row[data-selected=true]')?.checkVisibility()")
+        : getQuick().isVisible()) throw Error('拖入反馈后没有恢复原面板')
+  }
+  await previewDrop(file, '请拖入可访问的文件夹。', false)
+  if (saved().folderPaths.length !== 2) throw Error('普通文件被写入收藏')
+  await run("document.querySelector('[data-action=shelf]').click()")
+  await sleep(300)
+  await query("document.querySelector('.file-path').click()")
+  // Cross and leave before React has committed the first dragenter.
+  await drag(bar, '[data-action=folders]', [file], preview, true, () => query(`(() => {
+    const target = document.querySelector('.folder-panel'), dataTransfer = new DataTransfer()
+    dataTransfer.items.add(new File(['x'], '说明.txt'))
+    for (const type of ['dragenter', 'dragleave']) {
+      target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }))
+    }
+  })()`))
+  await sleep(180)
+  if (!await query("document.querySelector('.shelf-row[data-selected=true]')?.checkVisibility()")) throw Error('取消预览后暂存架选择未恢复')
+  const third = path.join(root, '预览收藏')
+  fs.mkdirSync(third, { recursive: true })
+  await previewDrop(third, '已收藏 1 个文件夹', true)
+  if (JSON.stringify(saved().folderPaths) !== JSON.stringify([first, second, third])) throw Error('预览拖入收藏未落盘')
+  await run("document.querySelector('[data-action=folders]').click()")
+  await sleep(300)
+  await query("document.querySelector('.folder-list li:last-child .folder-remove').click()")
+  await sleep(120)
   change({ motion: false })
   await sleep(120)
   await drag(bar, '[data-action=folders]', [first], async () => {

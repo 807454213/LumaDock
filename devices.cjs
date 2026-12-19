@@ -7,6 +7,7 @@ function channel(exe, args = [], { idleMs = 0, onEvent, onClose, tagged = false 
   const queue = new Map()
   let sequence = 0
   let again = 0
+  let avTimeouts = 0
   let idleTimer = null
 
   function clearIdle() {
@@ -50,44 +51,61 @@ function channel(exe, args = [], { idleMs = 0, onEvent, onClose, tagged = false 
     onClose?.()
   }
 
+  function start() {
+    again = 0
+    avTimeouts = 0
+    const proc = (child = spawn(exe, args, {
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    }))
+    proc.stdin.on('error', () => close(proc))
+    proc.on('exit', () => close(proc)).on('error', () => close(proc))
+    createInterface({ input: proc.stdout }).on('line', raw => {
+      if (child !== proc) return
+      let data
+      try { data = JSON.parse(raw.replace(/^\uFEFF/, '')) }
+      catch { return close(proc) }
+      // A notification can arrive between any two replies, even during a write.
+      if (onEvent && typeof data?.event === 'string') return onEvent(data.event, data)
+      const id = tagged ? data?.id : queue.keys().next().value
+      const done = queue.get(id)
+      if (!done) return // Late reply from a timed-out lane.
+      queue.delete(id)
+      done(tagged ? data.result : data)
+      scheduleIdle(proc)
+    })
+  }
+
   function ask(line, timeoutMs) {
     clearIdle()
     if (!child) {
       if (Date.now() < again) return Promise.resolve(null)
-      const proc = (child = spawn(exe, args, {
-        windowsHide: true,
-        stdio: ['pipe', 'pipe', 'ignore'],
-      }))
-      proc.stdin.on('error', () => close(proc))
-      proc.on('exit', () => close(proc)).on('error', () => close(proc))
-      createInterface({ input: proc.stdout }).on('line', raw => {
-        if (child !== proc) return
-        let data
-        try { data = JSON.parse(raw.replace(/^\uFEFF/, '')) }
-        catch { return close(proc) }
-        // A notification can arrive between any two replies, even during a write.
-        if (onEvent && typeof data?.event === 'string') return onEvent(data.event, data)
-        const id = tagged ? data?.id : queue.keys().next().value
-        const done = queue.get(id)
-        if (!done) return // Late reply from a timed-out lane.
-        queue.delete(id)
-        done(tagged ? data.result : data)
-        scheduleIdle(proc)
-      })
+      start()
     }
     const proc = child
+    const audio = tagged && line.startsWith('av ')
     return new Promise(resolve => {
       const fallbackMs = line === 'get' ? 7000 : line === 'radios' ? 10000 : 20000
       const id = ++sequence
       const timeout = setTimeout(() => {
+        if (proc !== child) return
         // A timed-out radio prompt must not kill a concurrent audio request.
         if (!tagged) return close(proc)
+        if (audio && ++avTimeouts >= 2) {
+          // Settle both lanes without replaying writes. Only replies from
+          // the replacement process may service subsequent requests.
+          close(proc)
+          start()
+          scheduleIdle(child)
+          return
+        }
         queue.delete(id)
         resolve(null)
         scheduleIdle(proc)
       }, timeoutMs ?? fallbackMs)
       queue.set(id, value => {
         clearTimeout(timeout)
+        if (audio) avTimeouts = 0
         resolve(value)
       })
       proc.stdin.write((tagged ? id + ' ' : '') + line + '\n')

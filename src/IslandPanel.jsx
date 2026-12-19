@@ -17,24 +17,28 @@ export default function IslandPanel({ quickMode, media, prefs, call, owner }) {
 
 function Calendar({ owner, city, call }) {
   const { now } = useStatus(false, false, owner)
-  return <main className="quick calendar-panel"><CalendarPanel now={now} city={city} call={call}/></main>
+  return <main className="quick calendar-panel" inert={!call}>
+    <CalendarPanel now={now} city={city} call={call}/>
+  </main>
 }
 
 export function mountIsland(node, call) {
   const root = createRoot(node)
   const owner = node.ownerDocument
-  // Prime text layout and the date picker once without city data or readers.
+  // Mount the grid on hover only. Giving the same tree its IPC callback
+  // activates it without replacing the date picker or its 42 day buttons.
+  let day
   function prime(cityName) {
-    flushSync(() => root.render(<main className="quick calendar-panel" inert>
-      <CalendarPanel now={new Date()} city={cityName ? { name: cityName } : null}/>
-    </main>))
+    day = new Date().toDateString()
+    const weatherCity = cityName ? { name: cityName } : null
+    flushSync(() => root.render(<IslandPanel quickMode="calendar" prefs={{ weatherCity }} owner={owner}/>))
   }
-  prime()
-  void node.offsetHeight
-  flushSync(() => root.render(null))
   return {
     prime,
     render(data) {
+      // A preview held across midnight must start on the new day.
+      if (data && day && day !== new Date().toDateString()) flushSync(() => root.render(null))
+      day = null
       flushSync(() => root.render(data ? <IslandPanel {...data} call={call} owner={owner}/> : null))
     },
     dispose() { root.unmount() },

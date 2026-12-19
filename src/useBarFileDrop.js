@@ -14,7 +14,6 @@ export default function useBarFileDrop({ call, hidden, quickOpen, quickMode }) {
   const [exporting, setExporting] = useState(false)
   const [result, setResult] = useState(null)
   const current = useRef(null)
-  const reveal = useRef()
   const dismiss = useRef()
   const shelf = !hidden.includes('shelf')
   useEffect(() => {
@@ -24,7 +23,6 @@ export default function useBarFileDrop({ call, hidden, quickOpen, quickMode }) {
     })
     return () => {
       stop()
-      clearTimeout(reveal.current)
       clearTimeout(dismiss.current)
     }
   }, [])
@@ -60,17 +58,19 @@ export default function useBarFileDrop({ call, hidden, quickOpen, quickMode }) {
     current.current = to
     setTarget(to)
     setResult(null)
-    clearTimeout(reveal.current)
-    // Crossing an icon must not switch panels or unmount a native drag source.
-    if (to === 'island' || exporting || (to === 'bar' && (!shelf || (quickOpen && quickMode === 'folders')))) return
-    const mode = to === 'folders' ? 'folders' : 'shelf'
-    if (quickOpen && (quickMode === mode || quickMode === 'shelf')) return
-    const x = e.clientX
-    reveal.current = setTimeout(() => call('file-hover', { mode, x }), 360)
+    // Send transitions only. The main process owns the dwell timer across
+    // both windows, including when Chromium throttles the transparent bar.
+    if (to === 'folders') {
+      const r = e.target.closest('[data-action]').getBoundingClientRect()
+      call('file-hover', { mode: to, x: r.left + r.width / 2 })
+    } else if (to !== 'island' && !exporting && shelf &&
+        !(to === 'bar' && quickOpen && quickMode === 'folders')) {
+      call('file-hover', { mode: 'shelf', x: e.clientX })
+    } else call('file-hover', null)
   }
 
   function reset() {
-    clearTimeout(reveal.current)
+    if (current.current) call('file-hover', null)
     current.current = null
     setTarget(null)
   }

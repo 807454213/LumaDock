@@ -91,10 +91,20 @@ async function droppedFolders(paths, stat) {
 async function dragPaths(shelf, requested, access) {
   const selected = new Set(requested)
   const paths = shelf.filter(file => selected.has(file))
-  const checked = await Promise.all(paths.map(async file => {
+  if (!paths.length) return []
+  // Checks start together and share one deadline. An offline share must not
+  // hold up the other items beyond the user's drag gesture.
+  let timer
+  const deadline = new Promise(resolve => { timer = setTimeout(resolve, 400, null) })
+  async function check(file) {
     try { await access(file); return file } catch { return null }
-  }))
-  return checked.filter(Boolean)
+  }
+  try {
+    const checked = await Promise.all(paths.map(file => Promise.race([check(file), deadline])))
+    return checked.filter(Boolean)
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 function migrateBar(layout) {

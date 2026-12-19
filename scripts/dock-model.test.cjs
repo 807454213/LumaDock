@@ -88,6 +88,27 @@ test('shelf export verifies only requested members and skips missing or inaccess
   assert.deepEqual(await dragPaths(shelf,['missing'],check),[])
 })
 
+test('slow shelf checks expire in parallel without delaying local-only drags or losing order', { timeout: 3000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const shelf = ['first', 'offline', 'slow', 'last']
+  let rejectLate
+  const access = file => {
+    if (file === 'offline') return new Promise(() => {})
+    if (file === 'slow') return new Promise((_, reject) => { rejectLate = reject })
+    return Promise.resolve()
+  }
+  assert.deepEqual(await dragPaths(shelf, ['last', 'first'], access), ['first', 'last'])
+  let result
+  dragPaths(shelf, shelf, access).then(paths => { result = paths })
+  t.mock.timers.tick(399)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(result, undefined)
+  t.mock.timers.tick(1)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(result, ['first', 'last'])
+  rejectLate(Error('late network failure'))
+})
+
 test('old custom layout keeps hidden, side and free positions', () => {
   const layout = {left:['settings'],right:['folders','desktop'],hidden:['desktop'],positions:{desktop:.7}}
   migrateBar(layout)

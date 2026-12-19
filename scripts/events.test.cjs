@@ -4,6 +4,87 @@ const { setImmediate: flush } = require('node:timers/promises')
 const { channel } = require('../devices.cjs')
 const host = require('../host.cjs')
 const media = require('../media.cjs')
+const { dockHit, barReveal, watchPointer } = require('../passthrough.cjs')
+
+test('pointer watch slows to 4 Hz only at rest, wakes immediately and stops cleanly', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const state = {}
+  let reads = 0
+  const watch = watchPointer(() => { reads++; return state })
+  t.mock.timers.tick(50)
+  assert.equal(reads, 1)
+  t.mock.timers.tick(1000)
+  assert.equal(reads, 5)
+  for (const key of ['near', 'autoHide', 'hidden', 'hover', 'menuOpen', 'overlap', 'full']) {
+    const start = reads
+    state[key] = true
+    watch.wake()
+    watch.wake()
+    assert.equal(reads, start + 1, key)
+    t.mock.timers.tick(1000)
+    assert.equal(reads, start + 21, key)
+    state[key] = false
+    t.mock.timers.tick(50)
+    t.mock.timers.tick(249)
+    assert.equal(reads, start + 22, key)
+    t.mock.timers.tick(1)
+    assert.equal(reads, start + 23, key)
+  }
+  const last = reads
+  watch.stop()
+  watch.wake()
+  t.mock.timers.tick(1000)
+  assert.equal(reads, last)
+})
+
+test('the idle timer still detects approach when Windows forwards no mouse event', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  let near = false, reads = 0
+  const watch = watchPointer(() => { reads++; return { near } })
+  t.mock.timers.tick(50)
+  near = true
+  t.mock.timers.tick(250)
+  assert.equal(reads, 2)
+  t.mock.timers.tick(50)
+  assert.equal(reads, 3)
+  watch.stop()
+  t.mock.timers.tick(250)
+  assert.equal(reads, 3)
+})
+
+test('Dock edge hit targets keep the 3px hidden strip, hover depth and side margins', () => {
+  for (const position of ['bottom', 'left', 'right']) {
+    const side = position !== 'bottom'
+    const g = { x:-800, y:-100, side, w:side ? 286 : 600, h:side ? 600 : 286, span:500, thick:78, depth:286 }
+    const hit = (distance, axis=300, hidden=false, hover=false) => dockHit(g, {
+      x:g.x + (side ? position === 'left' ? distance : g.w - distance : axis),
+      y:g.y + (side ? axis : g.h - distance),
+    }, position, hidden, hover)
+    assert.equal(hit(-1).inside, false)
+    assert.equal(hit(0,48).inside, true)
+    assert.equal(hit(1,47).inside, false)
+    assert.equal(hit(3,552,true).inside, true)
+    assert.equal(hit(4,300,true).inside, false)
+    assert.equal(hit(86).inside, true)
+    assert.deepEqual(hit(87), { inside:false, near:true })
+    assert.equal(hit(286,300,false,true).inside, true)
+    assert.equal(hit(287,300,false,true).inside, false)
+    assert.equal(hit(500).near, false)
+    assert.equal(hit(1,800).near, false)
+  }
+})
+
+test('covered bar arms only at the top two pixels and resets outside the monitor', () => {
+  const bar = { x:-1920, y:40, width:1920, height:39 }
+  const at = (x,y,armed=0,overlap=true) => barReveal(bar,{ x,y },overlap,armed,1000)
+  assert.equal(at(-1920,40), 1400)
+  assert.equal(at(-1,41), 1400)
+  assert.equal(at(-1,42), 0)
+  assert.equal(at(-1,78,800), 800)
+  assert.equal(at(-1,40,800), 800)
+  for (const [x,y] of [[0,40],[-1921,40],[-1,39],[-1,79]]) assert.equal(at(x,y,800), 0)
+  assert.equal(at(-1,40,800,false), 0)
+})
 
 test('unsolicited notifications do not consume queued replies, including null frames', async t => {
   const events = []
@@ -305,6 +386,15 @@ test('artwork is shared in flight and old track or disconnected replies are disc
   api.enable(false)
   finish({cover:'two'})
   assert.equal(await stopped,null)
+})
+
+test('a collapsed weighted color range falls back even after a saturated pixel passed filtering', t => {
+  const { albumTint } = require('../island-art.cjs')
+  // Force only the weighted bin's extrema to coincide. Gray input alone
+  // exercises the earlier empty-bin return instead.
+  const max = Math.max
+  t.mock.method(Math, 'max', (...rgb) => rgb[0] > 255 ? Math.min(...rgb) : max(...rgb))
+  assert.equal(albumTint(Buffer.from([25, 25, 230, 255])), null)
 })
 
 test('thumbnail tint reads BGRA, skips borders, and falls back for monochrome and missing art', () => {

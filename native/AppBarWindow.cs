@@ -44,6 +44,9 @@ internal sealed class AppBarWindow : Form
         FormBorderStyle = FormBorderStyle.None;
         AutoScaleMode = AutoScaleMode.None;
         timer.Tick += delegate { Place(); };
+        // Hidden forms do not create a handle on their own. Listen for display
+        // wake even when no bar is requested. Only Place registers an AppBar.
+        if (!IsHandleCreated) CreateHandle();
     }
 
     protected override void OnHandleCreated(EventArgs e)

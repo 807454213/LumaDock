@@ -26,7 +26,7 @@ function view(kind, s) {
       loginRevision: s.loginRevision, updateFocus: s.updateFocus, activeFolderShortcut: s.activeFolderShortcut }
   }
   const mode = s.quickMode
-  const data = { prefs, quickOpen: true, quickMode: mode, fromCenter: s.fromCenter }
+  const data = { prefs, quickOpen: true, quickMode: mode, quickFrame: s.quickFrame, fromCenter: s.fromCenter }
   if (['controls', 'volume', 'brightness', 'battery', 'wifi', 'bluetooth'].includes(mode)) {
     data.devices = { ...s.devices }
   }
@@ -40,6 +40,11 @@ function view(kind, s) {
   if (mode === 'folders') {
     data.activeFolderShortcut = s.activeFolderShortcut
     data.folderPaths = s.folderPaths
+    if (s.folderPreview) {
+      data.folderPreview = true
+      // Retain the original shelf component only for the duration of its preview.
+      if (s.folderPreview.shelfX != null) data.shelfPaths = s.shelfPaths
+    }
   }
   if (mode === 'shelf') data.shelfPaths = s.shelfPaths
   if (mode === 'power') data.deadline = s.deadline

@@ -43,8 +43,11 @@ internal static class NativeRegression
     static void TestBarMessages()
     {
         using (var bar = new AppBarWindow()) {
+            // Reading Handle itself creates it, masking missing startup registration.
+            Check(bar.IsHandleCreated && !bar.Visible, "hidden display listener before the first bar command");
             Check(!bar.Command("bar 1 0 0 513"), "invalid bar height");
             Check(bar.Command("bar off") && bar.Command("bar off"), "idempotent release");
+            Check(bar.IsHandleCreated && !bar.Visible, "bar off keeps the hidden display listener");
             var previous = Console.Out;
             var output = new System.IO.StringWriter();
             var data = Marshal.AllocHGlobal(24);

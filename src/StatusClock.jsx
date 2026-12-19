@@ -131,7 +131,7 @@ export default function StatusClock({ clock, now, prefs, devices, power, media =
   const change = useClockNotice(devices, power?.charging, shelfCount)
   const notice = dropNotice || change
   const activities = liveActivities({ media, mediaEnabled: prefs.islandMusic,
-    deadline, updateProgress, now: Date.now() })
+    deadline, updateProgress, now: now.getTime() })
   const art = useIslandArt(activities[0]?.kind === 'music' ? media : null, call)
   const expanded = hover || keyboard
   const activity = clockContent({ activities, notice, moving, dropping, detail: expanded || opened })

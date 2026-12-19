@@ -20,6 +20,7 @@ function albumTint(pixels) {
   const [weight, ...rgb] = bins.reduce((a, b) => b[0] > a[0] ? b : a)
   if (!weight) return null
   const min = Math.min(...rgb), span = Math.max(...rgb) - min
+  if (!span) return null
   return '#' + rgb.map(value => Math.round(131 + (value - min) * 124 / span).toString(16)).join('')
 }
 
