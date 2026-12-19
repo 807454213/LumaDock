@@ -2,7 +2,7 @@ import { useLayoutEffect } from 'react'
 
 // Keep saved centers proportional to the bar. Reserve enough room for the
 // remaining controls when a display shrinks or a track title gets longer.
-export default function useFreeBarPositions(ref, enabled, layout, centered, inset) {
+export default function useFreeBarPositions(ref, enabled, layout, centered, inset, dynamicClock) {
   const layoutKey = JSON.stringify(layout)
   useLayoutEffect(() => {
     if (!enabled) return
@@ -48,5 +48,5 @@ export default function useFreeBarPositions(ref, enabled, layout, centered, inse
     for (const node of [bar, ...groups, ...items]) observer.observe(node)
     if (clock) observer.observe(clock)
     return () => { observer.disconnect(); clear() }
-  }, [ref, enabled, layoutKey, centered, inset])
+  }, [ref, enabled, layoutKey, centered, inset, dynamicClock])
 }

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {formatDate,formatClock} from '../src/clock.mjs'
-import {clockChange, rememberClock} from '../src/clock-status.mjs'
+import {clockChange, rememberClock, clockContent, liveActivities, panelFor, trackStyle} from '../src/clock-status.mjs'
 
 test('Chinese, numeric and hidden dates use the local calendar',()=>{
   const day=new Date(2026,1,3,0,5,9)
@@ -59,4 +59,52 @@ test('track gaps preserve the last title and artist without replaying an unchang
   assert.equal(step({title:undefined,artist:undefined,brightness:75}),null)
   assert.deepEqual(step({title:'曲目二',brightness:75}),{kind:'music',text:'曲目二 · 音乐家'})
   assert.equal(step({title:'曲目二',brightness:75}),null)
+})
+
+const now = 1000000
+const track = { title: 'Midnight', artist: 'Test', source: 'player', playing: true }
+const live = input => liveActivities({ media: track, mediaEnabled: true, now, ...input })
+
+test('playing and paused music persist only when the player and a track are present', () => {
+  assert.equal(live({})[0].text, 'Midnight')
+  assert.equal(live({media:{...track,playing:false,status:'Paused'}})[0].kind, 'music')
+  for (const media of [null,{}, { ...track,title:'  ' },{ ...track,status:'Stopped' }]) {
+    assert.deepEqual(live({media}), [])
+  }
+  assert.deepEqual(live({mediaEnabled:false}), [])
+})
+
+test('transients give way to ordered live activities, badges and two click zones', () => {
+  const activities = live({deadline: now+28*60000,updateProgress:{label:'下载',percent:42}})
+  assert.deepEqual(activities.map(x=>x.kind),['music','power','update'])
+  const primary = clockContent({activities})
+  assert.equal(panelFor[primary.kind], 'media')
+  assert.deepEqual(primary.badges.map(x=>panelFor[x.kind]),['power','update'])
+  assert.equal(primary.badges[0].text,'关机 28分')
+  const notice = {kind:'shelf',text:'已暂存 1 项'}
+  assert.equal(panelFor[clockContent({activities,notice}).kind],'shelf')
+  assert.equal(panelFor[clockContent({activities,notice:{kind:'folders',text:'已收藏 1 个文件夹'}}).kind],'folders')
+  assert.equal(clockContent({activities, notice, dropping:true}).kind,'drop')
+  assert.equal(clockContent({activities, moving:true, notice}).kind,'idle')
+  assert.equal(clockContent({activities:[], detail:true}).kind,'date')
+})
+
+test('shutdown countdown expires and download progress stays in range', () => {
+  const withoutPlayer = {mediaEnabled:false}
+  assert.equal(live({...withoutPlayer, deadline:now+59001})[0].text,'关机 60秒')
+  assert.equal(live({...withoutPlayer, deadline:now+5})[0].text,'关机 1秒')
+  assert.deepEqual(live({...withoutPlayer, deadline:now}),[])
+  assert.equal(live({...withoutPlayer, updateProgress:{percent:120}})[0].level,100)
+  assert.equal(live({...withoutPlayer, updateProgress:{percent:0}})[0].level,0)
+})
+
+test('island bars follow the track identity, not progress, with a bounded compact height',()=>{
+  const style = (track) => trackStyle(track.source, track.title, track.artist, track.album)
+  const first = style(track)
+  assert.deepEqual(first,style({...track,playing:false,position:35}))
+  assert.notDeepEqual(first.bars,style({...track,title:'Dawn'}).bars)
+  assert.notEqual(first.key,style({...track,artist:'Another artist'}).key)
+  assert.match(first.tint,/^#[0-9a-f]{6}$/i)
+  assert.equal(first.bars.length,7)
+  assert.ok(first.bars.every(b=>b.height>=3&&b.height<=16))
 })

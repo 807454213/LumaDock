@@ -1,5 +1,5 @@
 import {useState,useEffect} from 'react'
-export default function useStatus(seconds=false){
+export default function useStatus(seconds=false,watchPower=true,owner=document){
  const [now,time]=useState(new Date()),[power,set]=useState(null)
  useEffect(()=>{
    const interval=seconds?1000:60000
@@ -11,14 +11,15 @@ export default function useStatus(seconds=false){
      timer=setTimeout(tick,interval-current.getTime()%interval+5)
    }
    tick()
-   document.addEventListener('visibilitychange',tick)
-   return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',tick)}
- },[seconds])
+   owner.addEventListener('visibilitychange',tick)
+   return ()=>{clearTimeout(timer);owner.removeEventListener('visibilitychange',tick)}
+ },[seconds,owner])
  useEffect(()=>{
+   if (!watchPower) return
    let b,done=false
    const read=()=>set({value:Math.round(b.level*100),charging:b.charging})
    navigator.getBattery?.().then(v=>{if(done)return;b=v;read();b.onlevelchange=b.onchargingchange=read}).catch(()=>{})
    return()=>{done=true;if(b)b.onlevelchange=b.onchargingchange=null}
- },[])
+ },[watchPower])
  return {now,power}
 }

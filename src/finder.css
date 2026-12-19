@@ -17,10 +17,75 @@
 .finder i{width:1px;height:14px;background:currentColor;opacity:.35;margin:0 6px}
 .finder time{font-weight:650;font-size:14px;margin-left:4px}
 
+/* Keep the hit boxes and free-position offsets still. Only the ink moves. */
+.finder [data-action=folders]{--cue:#ffda85}
+.finder [data-action=shelf]{--cue:#8be9ff}
+.finder :is([data-action=folders],[data-action=shelf]){position:relative;transition:none}
+.finder :is([data-action=folders],[data-action=shelf])::before{content:"";position:absolute;inset:-28px 0}
+.finder[data-file-drag]:not([data-file-drag=source]) [data-action=active]{width:var(--drag-active)}
+.finder.clock-centered:is([data-file-drag=folders],[data-file-drag=shelf]) > .status-clock{
+  width:var(--drag-calendar);container:drag-clock / inline-size
+}
+@container drag-clock (width < 205px){
+  .finder .status-clock .clock-time{display:none}
+  .finder .status-clock .clock-note{padding-inline:10px}
+}
+@container drag-clock (width < 136px){
+  .finder .status-clock .clock-note{gap:4px;padding-inline:5px}
+}
+.finder[data-file-drag] :is([data-action=folders],[data-action=shelf]){
+  isolation:isolate;color:var(--cue);background:transparent
+}
+.finder[data-file-drag] :is([data-action=folders],[data-action=shelf]) svg{pointer-events:none}
+.finder[data-file-drag=folders] [data-action=folders],
+.finder[data-file-drag=shelf] [data-action=shelf]{
+  color:#0b2031
+}
+.drop-glass{
+  position:absolute;inset:1px;z-index:-1;pointer-events:none;border-radius:999px;opacity:.76;
+  box-shadow:inset 0 0 0 1px #ffffff66,0 1px 3px #09243c30
+}
+.drop-glass[data-over=true]{
+  opacity:.94;box-shadow:0 0 7px color-mix(in srgb,var(--cue) 40%,transparent),inset 0 1px 0 white
+}
+.drop-glass::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;
+  background:radial-gradient(ellipse 48% 54% at var(--glint,50%) 0%,#fff9,transparent),
+    linear-gradient(115deg,transparent 30%,#fff5,transparent 70%) 100% 0/300% 100% no-repeat
+}
+.finder[data-file-drag=folders] [data-action=folders]::after,
+.finder[data-file-drag=shelf] [data-action=shelf]::after{
+  content:"+";position:absolute;top:-1px;right:-1px;width:13px;height:13px;border-radius:50%;
+  font:700 13px/12px "Segoe UI",sans-serif;color:white;background:#142438;box-shadow:0 0 0 1px var(--cue);
+  pointer-events:none
+}
+@media(min-width:561px){
+  .finder[data-file-drag=shelf] [data-action=shelf]:has(.shelf-count)::after{top:50%;translate:0 -50%;right:calc(var(--bar-gap) / 4)}
+}
+.finder[data-file-drag=shelf] .shelf-count{visibility:hidden}
+.finder .file-drop-notice{
+  position:absolute;left:50%;translate:-50%;z-index:5;padding:5px 13px;border-radius:18px;pointer-events:none;
+  font-size:12px;font-weight:600;color:#fff;background:#0b1019;box-shadow:0 2px 6px #0003
+}
+@media(prefers-reduced-motion:no-preference){
+  .finder[data-motion=true] .drop-glass{animation:drop-form .35s ease-out}
+  .finder[data-motion=true] .drop-glass[data-over=true]{
+    --glint:var(--drop-light,50%);animation:drop-catch .45s ease-out
+  }
+  .finder[data-motion=true] .drop-glass[data-over=true]::after{animation:drop-sweep .52s ease-out}
+  .finder[data-motion=true] .drop-glass + svg{animation:drop-ready .4s ease-out}
+  .finder[data-motion=true] .drop-glass[data-over=true] + svg{animation:drop-land .42s ease-out}
+}
+@keyframes drop-form{from{opacity:.1;transform:scale(.68)}65%{transform:scale(1.04)}}
+@keyframes drop-catch{from{transform:scale(.86,1.05)}42%{transform:scale(1.08,.92)}72%{transform:scale(.98,1.04)}}
+@keyframes drop-sweep{from{background-position:0 0,100% 0}to{background-position:0 0,0 0}}
+@keyframes drop-ready{from{transform:translateY(1px) scale(.84)}55%{transform:translateY(-1px) scale(1.05)}}
+@keyframes drop-land{0%{transform:scale(.9)}55%{transform:translateY(-1px) scale(1.14)}}
+
 .finder [data-action=volume] span,.finder [data-action=brightness] span{min-width:30px}
 @media(max-width:1040px){.finder button{padding-inline:min(9px,calc(var(--bar-gap)/2))}}
 @media(max-width:800px){.finder [data-action=desktop] span,.finder [data-action=calendar]:not(.status-clock) span{display:none}.finder button{padding-inline:min(5px,calc(var(--bar-gap)/2))}}
-@media(max-width:560px){.finder button:not(.status-clock) span,.finder strong,.finder i{display:none}}
+@media(max-width:560px){.finder nav button span,.finder>button span,.finder strong,.finder i{display:none}}
 .finder.clock-centered{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);column-gap:8px}
 .finder.clock-centered nav{width:max-content;justify-self:start;transform-origin:left center;transform:scale(var(--side-scale,1))}
 .finder.clock-centered nav.right-tools{justify-self:end;transform-origin:right center}
@@ -73,16 +138,15 @@
 .folder-path svg{flex:none}
 .folder-path span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left;unicode-bidi:plaintext}
 .folder-message{color:#84462c}
+.folder-message[data-success=true]{color:#176650}
+.folder-drop{display:flex;align-items:center;justify-content:center;gap:8px;position:absolute;inset:3px;z-index:2;
+  color:#124e88;background:#e4f2fffa;border-radius:13px;border:1px dashed #4986be;font-weight:600;pointer-events:none}
 .folder-empty{display:flex;align-items:center;justify-content:center;gap:7px;border-radius:6px;min-height:30px;color:#245c91;background:#e4eef8}
 .folder-panel button:focus-visible{outline:2px solid #4082df;outline-offset:-2px}
 
-.bar-player,.bar-track{display:flex;align-items:center;min-width:0}
-.bar-player{gap:1px;padding-inline:calc(var(--bar-gap)/2)}
-.bar-track{gap:5px;padding-right:3px}
-.bar-track svg{flex:none}
-.bar-track span{max-width:min(16vw,190px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.finder .bar-player button{padding-inline:4px}
-.finder .bar-track[aria-expanded=true]{background:#ffffff36}
+/* The music card has no backdrop inside its window. Match its flat tinted
+   surface and outer shadows without starting WebGL for this one layer. */
+.quick.music-panel{border-radius:25px;background:#f3f7ff;box-shadow:inset 0 1px 4px #ffffff38,0 4px 9px #1936552b,0 16.5px 36px #00000014,0 26.4px 55.9px #00000014}
 .media-details{gap:12px}
 .media-song{display:flex;align-items:center;gap:13px}
 .media-song>div{min-width:0}
@@ -101,16 +165,13 @@
 .media-actions{display:flex;align-items:center;gap:5px;margin-top:auto;padding-top:8px;border-top:1px solid #54739129}
 .media-actions>[role=status]{margin-right:auto}
 .media-actions button{display:grid;place-items:center;width:34px;height:30px;border-radius:9px;background:#dce9f5}
-.finder .bar-player button [data-click-glyph],.media-actions [data-click-glyph]{display:inline-flex;align-items:center;justify-content:center}
+.media-actions [data-click-glyph]{display:inline-flex;align-items:center;justify-content:center}
 .media-actions button[data-primary]{width:44px;height:36px;background:#204e7c;color:#fff}
 .media-actions button[data-primary] svg{width:21px;height:21px;fill:currentColor;stroke-width:1.5}
 .media-actions button[data-primary]:disabled{background:#5e7184;color:white;opacity:1;cursor:default}
 .media-actions button:focus-visible{outline:2px solid #2468ab;outline-offset:2px}
 .media-actions button:hover:enabled{filter:brightness(.94)}
 .media-actions button:disabled{opacity:.42}
-.finder .bar-player button:disabled{opacity:.38;background:transparent}
-@media(max-width:960px){.bar-track span{max-width:9vw}}
-@media(max-width:760px){.bar-track span{display:none}}
 .finder[data-free] nav [data-action],.sample-bar[data-free] .sample-group [data-action]{position:relative;left:var(--bar-offset,0px)}
 .finder[data-free] nav>i{display:none}
 .finder [data-action]{touch-action:none}

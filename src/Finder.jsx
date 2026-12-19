@@ -1,6 +1,6 @@
 import useFreeBarPositions from './useFreeBarPositions'
 import useBarDrag from './useBarDrag'
-import MediaPlayer from './MediaPlayer'
+import useBarFileDrop from './useBarFileDrop'
 import StatusClock from './StatusClock'
 import { FolderOpen, Bell, Layers } from 'lucide-react'
 import { playIconClick } from './icon-click'
@@ -24,6 +24,15 @@ import settingsLinks from '../settings-links.json'
 import useStatus from './useStatus'
 import { formatClock } from './clock.mjs'
 
+const dropOptics = { light: 1, bevel: .7, reflection: 1.25, rim: 1.15, inner: .5, fresnel: 1.2 }
+
+function DropGlass({ action, over }) {
+  const tint = !over ? 'bg-[#112a47]' : action === 'folders' ? 'bg-[#ffcf72]' : 'bg-[#7adfff]'
+  return <div className="drop-glass" data-over={over} aria-hidden="true">
+    <GlassCard material="tinted" optics={dropOptics} className={'absolute inset-0 rounded-full ' + tint}/>
+  </div>
+}
+
 const colors = {
   ocean: 'bg-[#19324c]',
   pearl: 'bg-[#f4f8ff]',
@@ -45,8 +54,11 @@ function useDirect(devices, call) {
   }
 }
 
-export default function Finder({ shelfCount, active, media, devices: d, call, prefs, quickOpen, quickMode }) {
-  const { now, power } = useStatus(prefs.showSeconds && !prefs.barLayout.hidden.includes('calendar'))
+export default function Finder({ shelfCount, active, media, devices: d, call, prefs, quickOpen, quickMode, deadline, updateProgress }) {
+  const { left, right, hidden } = prefs.barLayout
+  const centered = prefs.centerClock && !hidden.includes('calendar')
+  const statusClock = centered && prefs.clockStatus
+  const { now, power } = useStatus(!hidden.includes('calendar') && (prefs.showSeconds || !!(statusClock && deadline)))
   const set = useDirect(d, call)
   const clock = formatClock(now, prefs)
   const open = (e, mode = 'controls') => {
@@ -63,9 +75,7 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
   const selected = key => ({ 'aria-pressed': quickOpen && quickMode === key })
   const skin = prefs.theme === 'pearl' && prefs.barOpacity > 45 ? 'light' : 'dark'
 
-  const { left, right, hidden } = prefs.barLayout
-  const centered = prefs.centerClock && !hidden.includes('calendar')
-  const statusClock = centered && prefs.clockStatus
+  const files = useBarFileDrop({ call, hidden, quickOpen, quickMode })
   const { preview, handlers } = useBarDrag(prefs.barLayout, centered, prefs.barDragSnap, change => call('pref',change))
 
   function button(action, tooltip, Icon, fn, children, extra = {}) {
@@ -98,6 +108,8 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
         }}
         {...extra}
       >
+        {files.drag && (action === 'folders' || action === 'shelf') &&
+          <DropGlass action={action} over={files.drag === action}/>}
         {Icon && <Icon size={prefs.barIconSize} strokeWidth={2.05} />}
         {children}
       </button>
@@ -105,7 +117,6 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
   }
 
   const entries = {
-    media: <MediaPlayer clickMotion={prefs.clickMotion} media={media} size={prefs.barIconSize} moving={preview?.id === 'media'} expanded={quickOpen && quickMode === 'media'} onOpen={e => open(e, 'media')} call={call} />,
     active: (
       <strong key="active" data-action="active" title="拖动调整位置" data-moving={preview?.id === "active" || undefined}>
         {active === '桌面' ? '访达' : active || 'Luma Dock'}
@@ -115,7 +126,7 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
     desktop: button('desktop', '通知中心', Bell, () => call('system', 'notifications'), <span>通知中心</span>),
     shelf: button('shelf', '文件暂存架 · 可拖入文件', Layers, e => open(e, 'shelf'),
       shelfCount ? <span className="shelf-count">{shelfCount}</span> : null, selected('shelf')),
-    folders: button('folders', '常用文件夹', FolderOpen, e => open(e, 'folders'), null, selected('folders')),
+    folders: button('folders', '常用文件夹 · 可拖入文件夹收藏', FolderOpen, e => open(e, 'folders'), null, selected('folders')),
     settings: button('settings', 'Luma 外观与行为', null, () => call('system', 'settings'), '偏好设置'),
     brightness: button(
       'brightness',
@@ -158,19 +169,15 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
       selected('battery'),
     ),
     controls: button('controls', '控制中心', SlidersHorizontal, e => open(e), null, selected('controls')),
-    calendar: button(
-      'calendar',
-      statusClock ? [clock.date, clock.time, '打开月历'].filter(Boolean).join(' · ') : '月历',
-      null,
-      e => open(e, 'calendar'),
-      statusClock ? <StatusClock clock={clock} now={now} prefs={prefs} devices={d} power={power}
-        media={media} shelfCount={shelfCount} moving={!!preview} light={skin === 'light'}
-        opened={quickOpen && quickMode === 'calendar'} /> : <>
-        {clock.date && <span>{clock.date}</span>}
-        <time>{clock.time}</time>
-      </>,
-      statusClock ? { className: 'status-clock', ...selected('calendar'), title: '点击打开月历 · 拖动调整位置 · 右键打开日期和时间设置' } : selected('calendar'),
-    ),
+    calendar: statusClock ? (
+      <StatusClock dropNotice={files.notice} clock={clock} now={now} prefs={prefs} devices={d} power={power} media={media}
+        shelfCount={shelfCount} deadline={deadline} updateProgress={updateProgress} moving={!!preview}
+        draggingClock={preview?.id === 'calendar'} opened={quickOpen && quickMode === 'calendar'}
+        call={call} open={open}/>
+    ) : button('calendar', '月历', null, e => open(e, 'calendar'), <>
+      {clock.date && <span>{clock.date}</span>}
+      <time>{clock.time}</time>
+    </>, selected('calendar')),
   }
 
   const barRef = useRef(null)
@@ -191,9 +198,9 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
     const observer = new ResizeObserver(fit)
     for (const node of [bar, clock, ...groups]) observer.observe(node)
     return () => observer.disconnect()
-  }, [centered])
+  }, [centered, statusClock])
 
-  useFreeBarPositions(barRef, !prefs.barDragSnap, prefs.barLayout, centered, 12)
+  useFreeBarPositions(barRef, !prefs.barDragSnap, prefs.barLayout, centered, 12, statusClock)
 
   function group(keys) {
     const visible = keys.filter(key => !hidden.includes(key) && !(centered && key === 'calendar'))
@@ -207,21 +214,7 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
 
   return (
     <header
-      onDragEnter={e => {
-        if (e.dataTransfer.types.includes('Files') && !hidden.includes('shelf') && !(quickOpen && quickMode === 'shelf')) {
-          call('shelf-hover', e.clientX)
-        }
-      }}
-      onDragOver={e => {
-        if (e.dataTransfer.types.includes('Files') && !hidden.includes('shelf')) {
-          e.preventDefault()
-          e.dataTransfer.dropEffect = 'copy'
-        }
-      }}
-      onDrop={e => {
-        e.preventDefault()
-        if (!hidden.includes('shelf') && e.dataTransfer.files.length) window.dock.storeFiles(Array.from(e.dataTransfer.files))
-      }}
+      {...files.bindings} data-file-drag={files.drag} data-motion={prefs.motion}
       ref={barRef} {...handlers} data-free={!prefs.barDragSnap || undefined} data-dragging={!!preview || undefined} className={'finder ' + skin + (centered ? ' clock-centered' : '')} style={{ '--bar-gap': prefs.barGap + 'px', '--bar-drag-x': (preview?.dx || 0) + 'px' }}>
       {prefs.barOpacity > 0 && (
         <GlassCard
@@ -236,6 +229,7 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
         {d.error && <button onClick={e => open(e)}>未应用更改</button>}
         {group(right)}
       </nav>
+      {!statusClock && files.notice && <span className="file-drop-notice" role="status">{files.notice.text}</span>}
       {preview?.marker != null && <span className="finder-insertion" aria-hidden="true" style={{left:preview.marker}}/>}
     </header>
   )

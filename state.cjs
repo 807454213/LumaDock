@@ -6,15 +6,24 @@ function view(kind, s) {
   if (kind === 'quick' && !s.quickOpen) return { quickOpen: false }
   const prefs = { ...s.prefs }
   if (kind === 'dock') return { prefs, items: s.items, geo: s.geo, hidden: s.hidden }
-  if (kind === 'finder') return {
-    prefs, devices: { ...s.devices }, active: s.active, media: s.media, shelfCount: s.shelfPaths.length,
-    quickOpen: s.quickOpen, quickMode: s.quickOpen ? s.quickMode : undefined,
+  if (kind === 'finder') {
+    const progress = s.updateInfo?.progress
+    const data = {
+      prefs, devices: { ...s.devices }, active: s.active, media: s.media, shelfCount: s.shelfPaths.length,
+      deadline: s.deadline || 0, quickOpen: s.quickOpen, quickMode: s.quickOpen ? s.quickMode : undefined,
+    }
+    // Only the transfer stage reports byte counts. Do not forward speed samples,
+    // release metadata or paused downloads to the bar.
+    if (progress?.stats && Number.isFinite(progress.percent)) {
+      data.updateProgress = { label: progress.label, percent: progress.percent }
+    }
+    return data
   }
   if (kind === 'settings') {
     const updateInfo = { ...s.updateInfo }
     if (updateInfo.available) updateInfo.available = { ...updateInfo.available }
     return { prefs, devices: { ...s.devices }, displays: s.displays(), updateInfo,
-      loginRevision: s.loginRevision, activeFolderShortcut: s.activeFolderShortcut }
+      loginRevision: s.loginRevision, updateFocus: s.updateFocus, activeFolderShortcut: s.activeFolderShortcut }
   }
   const mode = s.quickMode
   const data = { prefs, quickOpen: true, quickMode: mode, fromCenter: s.fromCenter }

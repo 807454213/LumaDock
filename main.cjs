@@ -41,6 +41,7 @@ const file = path.join(app.getPath('userData'), 'dock.json')
 const barLayout = require('./bar-layout.json')
 const barKeys = [...barLayout.left, ...barLayout.right]
 const barStyle = require('./bar-style.json')
+const islandThemes = require('./island-themes.json')
 const settingsLinks = require('./settings-links.json')
 
 function validBar(value) {
@@ -60,6 +61,7 @@ function validBar(value) {
 }
 
 function validStyle(key, value) {
+  if (key === 'islandTheme') return typeof value === 'string' && Object.hasOwn(islandThemes, value)
   if (key === 'dateFormat') return ['short', 'long', 'iso', 'slash', 'md', 'none'].includes(value)
   if (key === 'timeFormat') return ['12', '24'].includes(value)
   if (key === 'barIconSize') return Number.isInteger(value) && value >= 12 && value <= 26
@@ -137,6 +139,7 @@ let pins = require('./default-pins.cjs')
 let dock = null
 let topbar = null
 let settings = null
+let updateFocus = 0
 let tray = null
 let items = []
 let active = ''
@@ -153,8 +156,12 @@ const connections = require('./connections.cjs').create({ readonly: smoke })
 
 let quick = null
 let quickOpen = false
-let quickIdleTimer
-const QUICK_IDLE_MS = 20000
+let quickIdleTimer, warmTimer
+let clockPrimed = false
+let warmRequested = false
+// Only a panel which has actually loaded secondary views needs an idle reset.
+const QUICK_IDLE_MS = 25000
+let quickToolsLoaded = false
 let quickMode = 'controls'
 let soundPage = 'output'
 let quickFromDock = false
@@ -165,7 +172,9 @@ const media = require('./media.cjs').create({ readonly: smoke, notify() {
   send()
 } })
 function syncMedia() {
-  media.enable(!closing && prefs.top && !topTucked && !prefs.barLayout.hidden.includes('media'))
+  const enabled = !closing && !topTucked && warmClockEnabled() && prefs.islandMusic
+  if (!enabled && quickOpen && quickMode === 'media') closeQuick()
+  media.enable(enabled)
 }
 
 const hotspot = require('./hotspot.cjs').create({
@@ -230,27 +239,111 @@ const panelHeights = {
   battery: 454,
 }
 
-// Keep fast panel switching, then release the hidden renderer and its GPU surfaces.
+// A same-site child shares the Dock renderer, without a separate idle Chromium
+// process. It subscribes to state but mounts no view until quickOpen becomes true.
+function warmClockEnabled() {
+  return prefs.top && prefs.centerClock && prefs.clockStatus && !prefs.barLayout.hidden.includes('calendar')
+}
+
+function scheduleWarmPanel() {
+  clearTimeout(warmTimer)
+  warmRequested = false
+  if (closing || !loaded || !warmClockEnabled() || quick) return
+  warmTimer = setTimeout(() => {
+    if (closing || quick || !dock || dock.isDestroyed() || !warmClockEnabled()) return
+    warmRequested = true
+    dock.webContents.send('prewarm-quick')
+  }, 1500)
+  warmTimer.unref()
+}
+
+function attachQuick(panel) {
+  quick = panel
+  quick.on('blur', () => {
+    if (quickOpen && !smoke && !modalOpen && !menuOpen) closeQuick()
+  })
+  quick.on('close', event => {
+    if (!closing) {
+      event.preventDefault()
+      closeQuick()
+    }
+  })
+  quick.webContents.on('before-input-event', (_, input) => {
+    if (input.type === 'keyDown' && input.key === 'Escape' && !input.isAutoRepeat) {
+      if (quickMode === 'volume' && soundPage === 'mixer') setSoundPage('output')
+      else if (fromCenter) showQuick({ mode: 'controls', x: quickX })
+      else closeQuick()
+    }
+  })
+}
+
+// Let Windows finish showing the transparent surface while the pointer is
+// over the clock. Only the lean shell can paint an inert date grid here.
+// No focus, input handling, weather requests or device readers.
+function primeClock(enter) {
+  if (!quick || quick.isDestroyed() || quickOpen || clockPrimed === enter) return
+  if (enter) {
+    if (!warmClockEnabled() || topTucked || modalOpen || quick.webContents.isLoading()) return
+    quickMode = 'calendar'
+    quickX = barBounds().width / 2
+    quickFromDock = false
+    positionQuick()
+    clockPrimed = true
+    quick.setIgnoreMouseEvents(true)
+    quick.setOpacity(0)
+    quick.showInactive()
+    if (!quickToolsLoaded) quick.webContents.send('state', {
+      quickOpen: false, primeCalendar: true, cityName: prefs.weatherCity?.name,
+    })
+  } else {
+    quick.hide()
+    if (!quickToolsLoaded) quick.webContents.send('state', { quickOpen: false })
+    resetPrime()
+  }
+}
+
+function resetPrime() {
+  if (!clockPrimed) return
+  clockPrimed = false
+  quick.setIgnoreMouseEvents(false)
+  quick.setOpacity(1)
+}
+
+// Keep the same native window and shared renderer. After using a tool, drop
+// its JS module graph and GPU resources once, keeping the island's two panels hot.
+// A click during navigation gets the latest snapshot on the new page's ready.
 function retireQuickWhenIdle() {
   clearTimeout(quickIdleTimer)
   if (!quick || quickOpen || modalOpen || closing) return
   const panel = quick
+  const warm = warmClockEnabled()
+  if (!warm) primeClock(false)
+  const shared = warm && panel.webContents.getOSProcessId() === dock.webContents.getOSProcessId()
+  if (shared && !quickToolsLoaded) return
   quickIdleTimer = setTimeout(() => {
-    if (panel === quick && !quickOpen && !modalOpen && !closing && !panel.isDestroyed()) {
-      panel.destroy()
-    }
-  }, QUICK_IDLE_MS)
+    if (panel !== quick || quickOpen || modalOpen || closing || panel.isDestroyed()) return
+    if (clockPrimed || menuOpen || panel.webContents.isLoading()) return retireQuickWhenIdle()
+    if (!shared || !warmClockEnabled()) return panel.destroy()
+    quickToolsLoaded = false
+    panel.webContents.reload()
+  }, warm ? QUICK_IDLE_MS : 20000)
   quickIdleTimer.unref()
+}
+
+const hardwarePanels = ['controls', 'brightness', 'volume', 'battery']
+const devicePanels = [...hardwarePanels, 'wifi', 'bluetooth']
+function stopPanelReaders(mode) {
+  if (mode === 'media') media.showDetails(false)
+  if (mode === 'controls') hotspot.open(false)
+  if (hardwarePanels.includes(mode)) hardware.open(null)
+  if (devicePanels.includes(mode)) devices.open(null)
 }
 
 function closeQuick() {
   if (!quickOpen) return
   quickOpen = false
-  media.showDetails(false)
   fromCenter = false
-  hotspot.open(false)
-  hardware.open(null)
-  devices.open(null)
+  stopPanelReaders(quickMode)
   quick?.hide()
   retireQuickWhenIdle()
   windowWatch?.frame()
@@ -310,40 +403,24 @@ function showQuick({ mode, x }, viaCenter = false, viaDock = false, switching = 
     return closeQuick()
   }
   clearTimeout(quickIdleTimer)
+  clearTimeout(warmTimer)
+  warmRequested = false
+  if (quickOpen && quickMode !== mode) stopPanelReaders(quickMode)
   quickFromDock = viaDock
   fromCenter = viaCenter
   quickX = x
   quickMode = mode
   if (mode === 'volume') soundPage = 'output'
   quickOpen = true
-  media.showDetails(mode === 'media')
-  if (!quick || quick.isDestroyed()) {
-    quick = create('quick')
-    quick.on('blur', () => {
-      if (quickOpen && !smoke && !modalOpen && !menuOpen) closeQuick()
-    })
-    quick.on('close', event => {
-      if (!closing) {
-        event.preventDefault()
-        closeQuick()
-      }
-    })
-    quick.webContents.on('before-input-event', (_, input) => {
-      if (input.type === 'keyDown' && input.key === 'Escape' && !input.isAutoRepeat) {
-        if (quickMode === 'volume' && soundPage === 'mixer') setSoundPage('output')
-        else if (fromCenter) showQuick({ mode: 'controls', x: quickX })
-        else closeQuick()
-      }
-    })
-  }
-  hotspot.open(mode === 'controls')
+  if (!quick || quick.isDestroyed()) attachQuick(create('quick'))
+  if (mode === 'media') media.showDetails(true)
+  if (mode === 'controls') hotspot.open(true)
   positionQuick()
-  const utility = ['shelf', 'trash', 'power', 'group'].includes(mode)
-  hardware.open(utility ? null : mode)
-  send()
-  devices.open(utility ? null : mode)
+  if (hardwarePanels.includes(mode)) hardware.open(mode)
+  send([quick, topbar])
+  resetPrime()
   quick.show()
-  quick.focus()
+  if (devicePanels.includes(mode)) devices.open(mode)
 }
 
 const cache = new Map()
@@ -466,7 +543,7 @@ function layout() {
 function send(windows = winset, ready = false) {
   if (closing) return
   const state = {
-    prefs, loginRevision, updateInfo: updates.state, items, active, hidden, geo: dockArea,
+    prefs, loginRevision, updateFocus, updateInfo: updates.state, items, active, hidden, geo: dockArea,
     devices: devices.state, hardware: hardware.state, quickOpen, quickMode, soundPage,
     media: media.state, activeFolderShortcut, shelfPaths, deadline: utilities.deadline,
     currentGroup, folderPaths, fromCenter, hotspot: hotspot.state,
@@ -482,12 +559,12 @@ function send(windows = winset, ready = false) {
   }
 }
 
-function create(kind, section) {
+function windowOptions(kind) {
   const normal = kind === 'settings'
-  const win = new BrowserWindow({
+  return {
     show: false,
-    width: normal ? 640 : 500,
-    height: normal ? Math.min(730, monitor().workArea.height - 50) : 110,
+    width: normal ? 640 : kind === 'quick' ? 372 : 500,
+    height: normal ? Math.min(730, monitor().workArea.height - 50) : kind === 'quick' ? panelHeights.calendar : 110,
     useContentSize: true,
     frame: normal,
     transparent: !normal,
@@ -507,13 +584,18 @@ function create(kind, section) {
       contextIsolation: true,
       nodeIntegration: false,
     },
-  })
+  }
+}
+
+function create(kind, section, child) {
+  const normal = kind === 'settings'
+  const win = child || new BrowserWindow(windowOptions(kind))
   if (normal) win.on('focus', () => {
     const previous = prefs.autoStart
     syncAutoStart()
     if (previous !== prefs.autoStart) { save(); send() }
   })
-  if (!normal) win.setAlwaysOnTop(true, 'floating')
+  if (!normal) win.setAlwaysOnTop(true, kind === 'quick' ? 'pop-up-menu' : 'floating')
   winset.add(win)
   win.on('closed', () => {
     winset.delete(win)
@@ -522,19 +604,30 @@ function create(kind, section) {
     } else if (kind === 'quick') {
       clearTimeout(quickIdleTimer)
       quick = null
-      hotspot.open(false)
+      quickToolsLoaded = false
+      clockPrimed = false
+      if (quickOpen) stopPanelReaders(quickMode)
       quickOpen = false
-      media.showDetails(false)
-      hardware.open(null)
-      devices.open(null)
-      if (!closing) send()
+      if (!closing) {
+        send()
+        scheduleWarmPanel()
+      }
     } else if (!closing && (win === dock || win === topbar)) {
       app.quit()
     }
   })
 
   const wc = win.webContents
-  wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+  wc.setWindowOpenHandler(({ url }) => {
+    if (kind !== 'dock' || !warmRequested || closing || quick || !warmClockEnabled() ||
+        url !== 'about:blank') return { action: 'deny' }
+    warmRequested = false
+    return { action: 'allow', overrideBrowserWindowOptions: windowOptions('quick') }
+  })
+  if (kind === 'dock') wc.on('did-create-window', panel => {
+    if (closing || quick || !warmClockEnabled()) return panel.destroy()
+    attachQuick(create('quick', undefined, panel))
+  })
   wc.on('will-navigate', event => event.preventDefault())
   if (normal) wc.on('did-finish-load', () => win.show())
 
@@ -564,6 +657,7 @@ function create(kind, section) {
     })
   }
   win.loadFile(path.join(__dirname, 'dist/index.html'), {
+    query: child ? { warm: '1' } : undefined,
     hash: section ? 'settings-' + section : kind,
   })
   return win
@@ -622,10 +716,9 @@ async function installUpdate(next) {
   function progress(label, percent, resumable = false, stats) {
     const previous = updates.state.progress
     updates.state.progress = { label, percent, resumable, stats }
-    if (!closing && settings && !settings.isDestroyed()) {
-      if (previous?.percent !== percent) settings.setProgressBar(percent / 100)
-      send([settings])
-    }
+    if (closing) return
+    if (settings && !settings.isDestroyed() && previous?.percent !== percent) settings.setProgressBar(percent / 100)
+    send([settings, topbar])
   }
   try {
     preferences()
@@ -763,14 +856,19 @@ function change(obj) {
     return
   }
 
+  const warmed = warmClockEnabled()
   const watched = watchBrightness()
   for (const [k, v] of Object.entries(obj)) {
     if (Object.hasOwn(defaults, k) && typeof v === typeof defaults[k]) {
       prefs[k] = v
     }
   }
+  if (warmed !== warmClockEnabled()) {
+    if (quick && !quickOpen) retireQuickWhenIdle()
+    scheduleWarmPanel()
+  }
   if (!watched && watchBrightness()) hardware.run({ mode: 'brightness' })
-  if ('barLayout' in obj || 'top' in obj) syncMedia()
+  if (warmed !== warmClockEnabled() || 'islandMusic' in obj || 'top' in obj) syncMedia()
   if (Object.hasOwn(obj, 'folderShortcut')) registerFolderShortcut()
   if (typeof obj.autoUpdates === 'boolean') updates.configure()
   if (typeof obj.autoStart === 'boolean') syncAutoStart(obj.autoStart)
@@ -1089,7 +1187,14 @@ ipcMain.handle('shelf-drag', async (event, paths) => {
   if (intercept('shelf:drag:' + files.length)) return
   try {
     shelfDragIcon ??= nativeImage.createFromPath(path.join(__dirname, 'luma.png')).resize({ width: 36, height: 36 })
-    event.sender.startDrag({ files, file: files[0], icon: shelfDragIcon })
+    // Windows runs its native drag loop here. Only the bar needs this cue.
+    const bar = topbar?.webContents
+    bar?.send('shelf-dragging', true)
+    try {
+      event.sender.startDrag({ files, file: files[0], icon: shelfDragIcon })
+    } finally {
+      if (bar && !bar.isDestroyed()) bar.send('shelf-dragging', false)
+    }
   } catch (err) {
     log(err)
     return '无法拖出文件，请检查原文件是否仍然可用。'
@@ -1135,13 +1240,19 @@ function storeFolders(next) {
   return {}
 }
 
+function addFolders(paths) {
+  const next = mergePaths(folderPaths, paths)
+  const added = next.length - folderPaths.length
+  if (!added) return { message: '所选文件夹已在列表中。' }
+  const result = storeFolders(next)
+  return result.message ? result : { added }
+}
+
 async function folderAction(arg) {
   if (arg?.action === 'add') {
     const paths = await pickPaths('添加常用文件夹', 'openDirectory')
     if (!paths) return {}
-    const next = mergePaths(folderPaths, paths)
-    if (next.length === folderPaths.length) return { message: '所选文件夹已在列表中。' }
-    return storeFolders(next)
+    return addFolders(paths)
   }
   if (!folderPaths.includes(arg?.path)) return {}
   if (arg.action === 'remove') return storeFolders(folderPaths.filter(p => p !== arg.path))
@@ -1163,8 +1274,21 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
   const item = items.find(p => p.path === arg) || launchers.find(p => p.path === arg)
   const inPanel = mode => event.sender === quick?.webContents && quickOpen && quickMode === mode
   switch (cmd) {
-    case 'shelf-hover':
-      if (event.sender === topbar?.webContents && !(quickOpen && quickMode === 'shelf')) showQuick({ mode: 'shelf', x: arg })
+    case 'file-hover':
+      if (sender === topbar && ['folders', 'shelf'].includes(arg?.mode) && !(quickOpen && quickMode === arg.mode)) {
+        showQuick(arg)
+      }
+      break
+    case 'folders-drop':
+      if (Array.isArray(arg) && arg.length && (sender === topbar || inPanel('folders'))) {
+        const paths = await model.droppedFolders(arg, fs.promises.stat)
+        // Merge only after validation so a concurrent add/remove isn't lost.
+        if (closing) return
+        if (!paths.length) return { message: '请拖入可访问的文件夹。' }
+        const result = addFolders(paths)
+        if (result.added) result.message = '已收藏 ' + result.added + ' 个文件夹'
+        return result
+      }
       break
     case 'shelf-drop':
       if (Array.isArray(arg) && (event.sender === topbar?.webContents || inPanel('shelf'))) {
@@ -1199,6 +1323,11 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
     case 'combine':
       if (event.sender === dock?.webContents && Array.isArray(arg)) return editDock({ action: 'combine', source: arg[0], target: arg[1] })
       break
+    case 'island-cover':
+      if (event.sender !== topbar?.webContents || !warmClockEnabled() || !prefs.islandMusic || topTucked) return null
+      // Return only the small tile to the requesting bar. Cover bytes never
+      // enter a state snapshot or a periodic broadcast.
+      return require('./island-art.cjs').thumbnail(nativeImage, await media.cover(arg))
     case 'media-cover':
       if (quickOpen && quickMode === 'media' && event.sender === quick?.webContents) return media.cover(arg)
       return null
@@ -1228,6 +1357,16 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
       send()
       return true
     }
+    case 'prime-clock':
+      if (sender === topbar && typeof arg === 'boolean') primeClock(arg)
+      return
+    case 'open-update':
+      if (sender !== topbar || !updates.state.progress?.stats) return false
+      closeQuick()
+      ++updateFocus
+      preferences()
+      send([settings])
+      return true
     case 'quick':
       if (event.sender === topbar?.webContents) return showQuick(arg)
       break
@@ -1301,11 +1440,25 @@ ipcMain.handle('dock', async (event, cmd, arg) => {
     case 'refresh':
       devices.read()
       break
+    case 'warm-ready':
+      if (sender !== quick || dock.isDestroyed()) return
+      dock.webContents.send('prewarm-quick', 'attach')
+      send([sender], true)
+      break
     case 'ready':
+      // Only the full quick app (including an early-click fallback) sends
+      // 'ready'. The shared island shell identifies itself via 'warm-ready'.
+      if (sender === quick) {
+        quickToolsLoaded = true
+        if (!quickOpen) retireQuickWhenIdle()
+      }
       send([sender], true)
       break
     case 'dock-started':
-      if (event.sender === dock?.webContents) confirmStartup()
+      if (sender === dock) {
+        confirmStartup()
+        scheduleWarmPanel()
+      }
       break
     case 'settings-link':
       return event.sender === topbar?.webContents && openSettingsLink(arg)
@@ -1418,8 +1571,10 @@ function passthrough() {
   if (tuck !== topTucked) {
     topTucked = tuck
     syncMedia()
-    if (tuck) topbar?.hide()
-    else topbar?.showInactive()
+    if (tuck) {
+      primeClock(false)
+      topbar?.hide()
+    } else topbar?.showInactive()
   }
 
   const distance = g.side ? (prefs.position === 'left' ? x : g.w - x) : g.h - y
@@ -1459,8 +1614,9 @@ async function start() {
       if (Array.isArray(saved.folderPaths)) folderPaths = mergePaths([], saved.folderPaths)
       if (!validBar(prefs.barLayout)) {
         const layout = prefs.barLayout
-        model.migrateBar(layout)
+        const oldMusic = model.migrateBar(layout)
         prefs.barLayout = validBar(layout) ? layout : barLayout
+        if (typeof saved.prefs?.islandMusic !== 'boolean') prefs.islandMusic = oldMusic === true
       }
       for (const key in barStyle) {
         if (!validStyle(key, prefs[key])) prefs[key] = barStyle[key]
@@ -1527,7 +1683,7 @@ async function start() {
       getQuick: () => quick,
       change,
       host,
-      devices,
+      devices, hardware, media, updates, utilities, send,
       tested,
       connections,
     })
@@ -1558,6 +1714,7 @@ app.on('before-quit', () => {
   }
   clearInterval(pointerTimer)
   clearTimeout(quickIdleTimer)
+  clearTimeout(warmTimer)
   if (activeFolderShortcut) globalShortcut.unregister(activeFolderShortcut)
   installing?.abort()
   updates.stop()

@@ -74,6 +74,20 @@ function mergePaths(existing, additions, limit = Infinity) {
   return [...unique.values()]
 }
 
+// Explorer and the shelf both send real filesystem paths. Limit concurrent
+// lookups (including network shares), but keep the user's drop order.
+async function droppedFolders(paths, stat) {
+  const unique = mergePaths([], paths)
+  const folders = []
+  for (let i = 0; i < unique.length; i += 8) {
+    const batch = await Promise.all(unique.slice(i, i + 8).map(async file => {
+      try { if ((await stat(file)).isDirectory()) return file } catch { /* inaccessible */ }
+    }))
+    folders.push(...batch.filter(Boolean))
+  }
+  return folders
+}
+
 async function dragPaths(shelf, requested, access) {
   const selected = new Set(requested)
   const paths = shelf.filter(file => selected.has(file))
@@ -91,10 +105,12 @@ function migrateBar(layout) {
     const side = layout.left.includes('folders') ? layout.left : layout.right
     side.splice(side.indexOf('folders') + 1, 0, 'shelf')
   }
-  if (!keys.includes('media')) {
-    layout.right.push('media')
-    layout.hidden.push('media')
-  }
+  // Keep the user's previous opt-in, but never reserve a slot for the
+  // retired player or let its free position invalidate the whole layout.
+  const music = keys.includes('media') && !layout.hidden.includes('media')
+  for (const side of ['left', 'right', 'hidden']) layout[side] = layout[side].filter(id => id !== 'media')
+  if (layout.positions && typeof layout.positions === 'object') delete layout.positions.media
+  return music
 }
 
-module.exports = { normalize, dockItems, editPins, mergePaths, migrateBar, SHELF_LIMIT, dragPaths }
+module.exports = { normalize, dockItems, editPins, mergePaths, migrateBar, SHELF_LIMIT, dragPaths, droppedFolders }

@@ -106,7 +106,7 @@ function Preview({ prefs, dockOpacity, devices }) {
   )
 }
 
-export default function Settings({ prefs, call, devices, loginRevision, updateInfo, activeFolderShortcut, displays = [] }) {
+export default function Settings({ prefs, call, devices, loginRevision, updateInfo, updateFocus, activeFolderShortcut, displays = [] }) {
   const [page, setPage] = useState(()=>location.hash==='#settings-bar'?'bar':location.hash==='#settings-icons'?'icons':'appearance')
   const progress = updateInfo?.progress
   const release = updateInfo?.available
@@ -116,7 +116,10 @@ export default function Settings({ prefs, call, devices, loginRevision, updateIn
     percent: Math.floor(release.savedBytes * 100 / release.size),
   } : progress
   const sizeText = download && downloadSize(download, release)
-  useEffect(() => { if (progress) setPage("behavior") }, [!!progress])
+  useEffect(() => { if (progress || updateFocus) setPage("behavior") }, [!!progress, updateFocus])
+  useEffect(() => {
+    if (page === 'behavior' && updateFocus) document.querySelector('.update-row')?.scrollIntoView({ block: 'nearest' })
+  }, [page, updateFocus])
   const { barOpacity = 28, dockOpacity = 48 } = prefs
   const update = key => value => call('pref', { [key]: value })
   const monitors = [

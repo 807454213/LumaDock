@@ -1,12 +1,14 @@
 import useFreeBarPositions from './useFreeBarPositions'
 import { moveBarItem } from './bar-layout.mjs'
 import React,{useState,useLayoutEffect,useRef} from 'react'
-import {Music2,Bell,Layers,FolderOpen,AppWindow,CalendarDays,ChevronUp,ChevronDown,ArrowLeft,ArrowRight,GripVertical,RotateCcw} from 'lucide-react'
+import {Check,Bell,Layers,FolderOpen,AppWindow,CalendarDays,ChevronUp,ChevronDown,ArrowLeft,ArrowRight,GripVertical,RotateCcw} from 'lucide-react'
 import {Orbit,Settings2,Sun,Volume2,Bluetooth,Wifi,BatteryFull,SlidersHorizontal} from './icons/system'
 import {GlassCard} from '@/components/liquid-glass'
 import {Switch} from '@/components/liquid-glass/controls/Switch'
 import {RangeSlider} from '@/components/liquid-glass/controls/RangeSlider'
 import styleDefaults from '../bar-style.json'
+import islandThemes from '../island-themes.json'
+import './island-themes.css'
 import useStatus from './useStatus'
 import {formatClock,formatDate} from './clock.mjs'
 import defaults from '../bar-layout.json'
@@ -14,7 +16,7 @@ import './bar-settings.css'
 
 const entries={
   menu:['快捷电源菜单',Orbit],active:['应用名称',AppWindow],desktop:['通知中心',Bell],
-  media:['简易播放器',Music2],folders:['常用文件夹',FolderOpen],shelf:['文件暂存架',Layers],settings:['偏好设置',Settings2],brightness:['亮度',Sun],volume:['音量',Volume2],
+  folders:['常用文件夹',FolderOpen],shelf:['文件暂存架',Layers],settings:['偏好设置',Settings2],brightness:['亮度',Sun],volume:['音量',Volume2],
   bluetooth:['蓝牙',Bluetooth],wifi:['Wi-Fi',Wifi],battery:['电池',BatteryFull],
   controls:['控制中心',SlidersHorizontal],calendar:['日期时间',CalendarDays]
 }
@@ -50,7 +52,7 @@ export function BarPreview({prefs,devices}){
   useFreeBarPositions(preview, !prefs.barDragSnap, layout, centered, 11)
   return <div ref={preview} className="sample-bar" data-free={!prefs.barDragSnap || undefined}>
     <GlassCard material="tinted" className="sample-surface rounded-[11px]" style={{opacity:prefs.barOpacity/100}}/>
-    {centered&&<span className={'sample-clock bar-example'+(prefs.clockStatus?' sample-status':'')} data-action="calendar"><time data-clock-preview>{[clock.date,clock.time].filter(Boolean).join(' ')}</time></span>}
+    {centered&&<span className={'sample-clock bar-example'+(prefs.clockStatus?' sample-status':'')} data-action="calendar" data-island-theme={prefs.clockStatus ? prefs.islandTheme : undefined}><time data-clock-preview>{[clock.date,clock.time].filter(Boolean).join(' ')}</time></span>}
     {sides.map(side=><span className="sample-group" data-side={side} key={side} style={{gap:prefs.barGap*.42}}>
       {layout[side].filter(id=>!layout.hidden.includes(id)&&!(centered&&id==='calendar')).map(id=>{
         const [label,Icon]=entries[id]
@@ -64,6 +66,8 @@ export function BarPreview({prefs,devices}){
 }
 function ClockSettings({prefs,call}){
   const today=new Date()
+  const island=prefs.centerClock&&prefs.clockStatus&&!prefs.barLayout.hidden.includes('calendar')
+  const disabled=key=>key==='clockStatus'?!prefs.centerClock:key==='islandMusic'&&!island
   return <div className="bar-clock" role="group" aria-label="日期和时间">
     <label>日期
       <select data-date-format value={prefs.dateFormat} onChange={e=>call('pref',{dateFormat:e.target.value})}>
@@ -78,13 +82,23 @@ function ClockSettings({prefs,call}){
       </select>
     </label>
     <div className="clock-options">
-    {[['showWeekday','星期'],['showSeconds','秒'],['centerClock','居中'],['clockStatus','动态状态']].map(([key,label])=>
+    {[['showWeekday','星期'],['showSeconds','秒'],['centerClock','居中'],['clockStatus','动态状态'],['islandMusic','灵动岛音乐']].map(([key,label])=>
       <div key={key} data-clock={key}>
-        <Switch label={label} disabled={key==='clockStatus'&&!prefs.centerClock} labelSide="left" name={key} size="sm" theme="light" color="#2676ed"
-          checked={prefs[key]&&(key!=='clockStatus'||prefs.centerClock)} onChange={value=>call('pref',{[key]:value})}/>
+        <Switch label={label} disabled={disabled(key)} labelSide="left" name={key} size="sm" theme="light" color="#2676ed"
+          checked={prefs[key]&&!disabled(key)} onChange={value=>call('pref',{[key]:value})}/>
       </div>)}
     </div>
-    {!prefs.centerClock&&<p className="clock-status-hint" role="note">开启「居中」后可使用「动态状态」，调节音量或亮度时，时钟会短暂展开。</p>}
+    <div className="island-choices" role="group" aria-label="灵动岛主题">
+      <span>灵动岛主题</span>
+      {Object.entries(islandThemes).map(([id, name]) => {
+        const selected = id === prefs.islandTheme
+        return <button key={id} type="button" data-island-theme={id} aria-pressed={selected}
+          onClick={() => { if (!selected) call('pref', { islandTheme: id }) }}>
+          <span aria-hidden="true">{selected && <Check size={13} strokeWidth={3}/>}</span>{name}
+        </button>
+      })}
+    </div>
+    {!island&&<p className="clock-status-hint" role="note">显示「日期时间」并开启「居中」和「动态状态」后，所选主题生效，也可开启灵动岛音乐。</p>}
   </div>
 }
 export default function BarSettings({prefs,call,devices}){

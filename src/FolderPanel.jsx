@@ -2,23 +2,32 @@ import React, { useEffect, useState } from 'react'
 import { Folder, FolderPlus, Minus, Plus, X } from 'lucide-react'
 
 export default function FolderPanel({ paths, shortcut, call }) {
+  const [hover, setHover] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const [result, setResult] = useState(null)
+  const message = result?.message
   const [preview, setPreview] = useState(null)
   const previewPath = paths.includes(preview) ? preview : paths[0]
-  async function act(action, path) {
+  async function act(action, value) {
     if (busy) return
     setBusy(true)
-    setMessage('')
+    setResult(null)
     try {
-      const result = await call('folder-shortcut', { action, path })
-      if (result?.message) setMessage(result.message)
+      setResult(action === 'drop'
+        ? await window.dock.storeFolders(value)
+        : await call('folder-shortcut', { action, path: value }))
     } catch {
-      setMessage('操作未完成，请重试。')
+      setResult({ message: '操作未完成，请重试。' })
     } finally {
       setBusy(false)
     }
   }
+
+  useEffect(() => {
+    if (!result?.added || !message) return
+    const timer = setTimeout(() => setResult(null), 2100)
+    return () => clearTimeout(timer)
+  }, [result, message])
 
   useEffect(() => {
     function openByNumber(event) {
@@ -34,7 +43,20 @@ export default function FolderPanel({ paths, shortcut, call }) {
     return () => window.removeEventListener('keydown', openByNumber)
   }, [paths, busy, call])
 
-  return <section className="panel-content folder-panel" aria-label="常用文件夹">
+  return <section className="panel-content folder-panel" aria-label="常用文件夹"
+    onDragOver={e => {
+      if (!e.dataTransfer.types.includes('Files')) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = busy ? 'none' : 'copy'
+      setHover(!busy)
+    }}
+    onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setHover(false) }}
+    onDrop={e => {
+      e.preventDefault()
+      setHover(false)
+      if (e.dataTransfer.files.length) act('drop', Array.from(e.dataTransfer.files))
+    }}>
+    {hover && <div className="folder-drop"><FolderPlus size={19}/>松手收藏文件夹</div>}
     <header className="folder-heading">
       <h1>常用文件夹</h1>
       {shortcut && <kbd title="打开或收起面板">{shortcut}</kbd>}
@@ -56,9 +78,9 @@ export default function FolderPanel({ paths, shortcut, call }) {
         </li>
       })}
     </ul> : <button className="folder-empty folder-add" disabled={busy} onClick={() => act('add')}>
-      <FolderPlus size={16}/>添加文件夹
+      <FolderPlus size={16}/><span role="status">{message || '添加或拖入文件夹'}</span>
     </button>}
-    {message ? <div role="status" className="folder-message" title={message}>{message}</div> :
+    {message && paths.length > 0 ? <div role="status" className="folder-message" title={message} data-success={!!result.added}>{message}</div> :
       previewPath && <div className="folder-path" title={previewPath}><Folder size={12}/><span>{previewPath}</span></div>}
   </section>
 }

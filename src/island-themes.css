@@ -1,0 +1,41 @@
+/* Shared by the live clock, its satellites and the settings samples. */
+[data-island-theme] {
+  --island-surface: linear-gradient(#101116, #050508 75%);
+  --island-ink: #fcfcfe;
+  --island-edge: inset 0 1px .5px #ffffff29, inset 0 -1px .5px #ffffff0a;
+}
+[data-island-theme=glass] {
+  --island-surface: radial-gradient(ellipse 58% 100% at 8% -10%, #b2eeff7a, transparent 84%),
+    radial-gradient(ellipse 54% 115% at 86% 122%, #60c9ff6b, transparent 95%),
+    linear-gradient(148deg, #557699e0, #122c46c7 53%, #334b71de);
+  --island-edge: inset 0 1px .6px #ffffffac, inset 0 -1px 1px #92defd77;
+  --island-muted: #e2f3ff;
+  --dial-face: #c2edff;
+  --dial-hand: #0d314a;
+}
+[data-island-theme=pearl] {
+  --island-surface: linear-gradient(168deg, #fff, #edf4ff 57%, #dae5f8);
+  --island-ink: #10233e;
+  --island-muted: #425879;
+  --island-edge: inset 0 1px 1px #fff, inset 0 0 0 1px #6d8bae64;
+  --dial-face: #19365a;
+  --dial-hand: #fff;
+  --dial-tick: #adcce8;
+}
+[data-island-theme=aurora] {
+  --island-surface: radial-gradient(ellipse 68% 170% at 9% 118%, #15877d, transparent 70%),
+    radial-gradient(ellipse 71% 180% at 94% -45%, #7646ab, transparent 78%),
+    linear-gradient(128deg, #093840, #0a2141 58%, #241a55);
+  --island-edge: inset 0 1px .5px #98fff881, inset 0 -1px 1px #88accd66;
+  --island-muted: #c9f6f0;
+  --dial-face: #8af4d7;
+  --dial-hand: #0b3044;
+}
+[data-island-theme=sunset] {
+  --island-surface: radial-gradient(ellipse 55% 160% at 4% 112%, #d8572b, transparent 85%),
+    linear-gradient(112deg, #942a40, #632744 49%, #352147 95%);
+  --island-edge: inset 0 1px .5px #ffbd98a1, inset 0 -1px 1px #ffc9ae47;
+  --island-muted: #ffdfce;
+  --dial-face: #ffd390;
+  --dial-hand: #501933;
+}

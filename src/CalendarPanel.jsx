@@ -124,7 +124,7 @@ function Forecast({ city, date, call, choose, openWeek }) {
   const [retry,refresh] = useState(0)
   const key = [city?.lat,city?.lon,city?.zone,date,retry].join('/')
   useEffect(()=>{
-    if (!city) return
+    if (!city || !call) return
     let live=true
     const timer=setTimeout(async()=>{
       try {

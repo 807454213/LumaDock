@@ -2,7 +2,7 @@ const path = require('node:path')
 const { channel } = require('./devices.cjs')
 
 function create({ notify, readonly = false, factory = channel }) {
-  let helper = null
+  let helper = null, pendingCover = null
   let state = {}
   let details = false
   let timer, reading, writing = false
@@ -59,6 +59,7 @@ function create({ notify, readonly = false, factory = channel }) {
     if (on === !!helper) return
     if (!on) {
       const old = helper
+      pendingCover = null
       helper = reading = null
       writing = pending = watching = false
       clearInterval(timer)
@@ -87,8 +88,18 @@ function create({ notify, readonly = false, factory = channel }) {
   async function cover(track) {
     const command = trackCommand('cover', track)
     if (!helper || !command) return null
-    const result = await helper.ask(JSON.stringify(command), 12000)
-    return result?.cover || null
+    const current = helper
+    const key = JSON.stringify(command)
+    // The island and the details view can ask for the same track together.
+    // Coalesce only in flight. Never cache a full-size cover after delivery.
+    if (pendingCover?.key === key) return pendingCover.promise
+    const token = { key }
+    pendingCover = token
+    token.promise = Promise.resolve(current.ask(key, 12000)).then(result => {
+      if (helper !== current || !trackCommand('cover', command)) return null
+      return result?.cover || null
+    }).finally(() => { if (pendingCover === token) pendingCover = null })
+    return token.promise
   }
 
   async function control(action, source, track) {

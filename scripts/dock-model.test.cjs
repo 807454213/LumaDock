@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { editPins, normalize, dockItems, mergePaths, migrateBar, SHELF_LIMIT, dragPaths } = require('../dock-model.cjs')
+const { editPins, normalize, dockItems, mergePaths, migrateBar, SHELF_LIMIT, dragPaths, droppedFolders } = require('../dock-model.cjs')
 const { create } = require('../utilities.cjs')
 const initial = ['A', 'B', 'C', 'D'].map(path => ({ path, name: path, args: ['--profile', path], wins: [path] }))
 const form = pins => editPins(pins, { action: 'combine', target: 'B', source: 'A' })
@@ -36,6 +36,31 @@ test('favorites deduplicate normalized Windows paths without inheriting the shel
   assert.equal(mergePaths([], Array.from({length: 210}, (_, i) => 'D:/folder/' + i)).length, 210)
 })
 
+test('folder drops keep only accessible directories in order and deduplicate before stat', async () => {
+  const calls = []
+  const paths = ['D:/音乐', 'd:/音乐/', 'D:/a.txt', 'missing', 'D:/denied', '\\\\pc\\share\\work', 'D:/gone', null]
+  const result = await droppedFolders(paths, async file => {
+    calls.push(file)
+    if (/denied|gone/.test(file)) throw Error('inaccessible')
+    return { isDirectory: () => !file.endsWith('.txt') }
+  })
+  assert.deepEqual(result, ['D:\\音乐', '\\\\pc\\share\\work'])
+  assert.equal(calls.length, 5)
+  assert.deepEqual(await droppedFolders([], () => assert.fail()), [])
+})
+
+test('large folder drops bound concurrent reads without inheriting the shelf capacity', async () => {
+  let active = 0, peak = 0
+  const paths = Array.from({ length: 210 }, (_, i) => 'D:\\folder\\' + i)
+  assert.deepEqual(await droppedFolders(paths, async () => {
+    peak = Math.max(peak, ++active)
+    await new Promise(resolve => setImmediate(resolve))
+    active--
+    return { isDirectory: () => true }
+  }), paths)
+  assert.ok(peak <= 8)
+})
+
 test('shelf bounds unique entries and stops processing a large drag at the limit', () => {
   assert.equal(SHELF_LIMIT, 200)
   function *many() {
@@ -67,7 +92,19 @@ test('old custom layout keeps hidden, side and free positions', () => {
   const layout = {left:['settings'],right:['folders','desktop'],hidden:['desktop'],positions:{desktop:.7}}
   migrateBar(layout)
   migrateBar(layout)
-  assert.deepEqual(layout, {left:['settings'],right:['folders','shelf','desktop','media'],hidden:['desktop','media'],positions:{desktop:.7}})
+  assert.deepEqual(layout, {left:['settings'],right:['folders','shelf','desktop'],hidden:['desktop'],positions:{desktop:.7}})
+})
+
+test('retiring the player preserves the previous music opt-in and all unrelated free positions', () => {
+  for (const side of ['left','right']) for (const hidden of [true,false]) {
+    const layout = {left:['folders','shelf'],right:['calendar','wifi'],hidden:['wifi'],positions:{wifi:.8,media:.65}}
+    layout[side].splice(1,0,'media')
+    if (hidden) layout.hidden.push('media')
+    assert.equal(migrateBar(layout), !hidden)
+    assert.deepEqual(layout, {left:['folders','shelf'],right:['calendar','wifi'],hidden:['wifi'],positions:{wifi:.8}})
+  }
+  assert.equal(require('../bar-style.json').islandMusic,false)
+  assert.ok(!Object.values(require('../bar-layout.json')).flat().includes('media'))
 })
 
 function mock(confirm) {

@@ -285,3 +285,34 @@ test('AppBar uses the existing host, scales physical bounds, discards stale moni
   assert.deepEqual(requests, ['bar 1 800 600 78', 'bar 2 -800 600 78', 'bar 3 -800 600 78',
     'bar off', 'bar 5 800 600 78', 'bar off'])
 })
+
+test('artwork is shared in flight and old track or disconnected replies are discarded', async t => {
+  let finish, song = {source:'player',title:'One',artist:'Host',album:'Test'}
+  const { api, calls } = player(t, line => line === 'status' ? song : new Promise(resolve => { finish = resolve }))
+  await flush()
+  assert.equal(await api.cover({...song,album:'Different'}),null)
+  const first = api.cover(song), second = api.cover({...song,position:2})
+  assert.equal(calls.length,2)
+  assert.equal(JSON.parse(calls[1]).action,'cover')
+  finish({cover:'one'})
+  assert.deepEqual(await Promise.all([first,second]),['one','one'])
+  const old = api.cover(song)
+  song = {...song,title:'Two'}
+  await api.refresh()
+  finish({cover:'one'})
+  assert.equal(await old,null)
+  const stopped = api.cover(song)
+  api.enable(false)
+  finish({cover:'two'})
+  assert.equal(await stopped,null)
+})
+
+test('thumbnail tint reads BGRA, skips borders, and falls back for monochrome and missing art', () => {
+  const { albumTint, thumbnail } = require('../island-art.cjs')
+  assert.equal(albumTint(Buffer.from([25,25,230,255,255,255,255,255])), '#ff8383')
+  assert.equal(albumTint(Buffer.from([110,55,55,255,10,240,90,0])), '#8383ff')
+  assert.equal(albumTint(Buffer.from([35,35,35,255,248,248,248,255])),null)
+  assert.equal(thumbnail({},null),null)
+  assert.equal(thumbnail({},'https://example.com/album.png'),null)
+  assert.equal(thumbnail({createFromDataURL:()=>({isEmpty:()=>true})},'data:image/png;base64,AAAA'),null)
+})

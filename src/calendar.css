@@ -1,3 +1,9 @@
+/* A single painted surface keeps the interactive calendar off the WebGL startup path. */
+.calendar-panel {
+  border-radius:25px;
+  background:linear-gradient(145deg,#fbfdfff5,#eaf2fff7 72%,#f2f7fff7);
+  box-shadow:inset 0 1px 0 #fff,inset 0 0 0 1px #ffffff85,0 4px 9px #1936552b;
+}
 .calendar-panel .cal-content{padding:16px 18px;gap:9px}
 .cal-content>*{flex:none}
 .cal-header,.cal-nav,.cal-detail,.cal-reading,.cal-weather-head,.cal-weather-head button,.cal-search form,.cal-result{display:flex;align-items:center;gap:8px}

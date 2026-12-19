@@ -10,5 +10,7 @@
   "showWeekday": true,
   "showSeconds": false,
   "centerClock": true,
-  "clockStatus": true
+  "clockStatus": true,
+  "islandTheme": "obsidian",
+  "islandMusic": false
 }

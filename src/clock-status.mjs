@@ -25,3 +25,51 @@ export function clockChange(before, next) {
   }
   return null
 }
+
+export function liveActivities({ media, mediaEnabled, deadline, updateProgress, now }) {
+  const activities = []
+  const title = media?.title?.trim()
+  if (mediaEnabled && media?.source && title && media.status !== 'Stopped' &&
+      (media.playing || media.status === 'Paused' || media.play)) {
+    activities.push({ kind: 'music', text: title, description: [title, media.artist].filter(Boolean).join(' · ') })
+  }
+  const left = deadline - now
+  if (Number.isFinite(left) && left > 0) {
+    const remaining = left < 60000 ? Math.ceil(left / 1000) + '秒' : Math.ceil(left / 60000) + '分'
+    activities.push({ kind: 'power', text: '关机 ' + remaining })
+  }
+  if (Number.isFinite(updateProgress?.percent)) {
+    const level = Math.max(0, Math.min(100, Math.floor(updateProgress.percent)))
+    activities.push({ kind: 'update', text: '更新', level, description: updateProgress.label + ' ' + level + '%' })
+  }
+  return activities
+}
+
+export function clockContent({ activities, notice, moving, dropping, detail }) {
+  if (moving) return { kind: 'idle', badges: [] }
+  if (dropping) return { kind: 'drop', text: '松手暂存', badges: [] }
+  const current = notice || activities[0]
+  if (!current) return { kind: detail ? 'date' : 'idle', badges: [] }
+  return { ...current, badges: notice ? [] : activities.slice(1) }
+}
+
+export const panelFor = {
+  music: 'media', power: 'power', update: 'update', shelf: 'shelf', folders: 'folders',
+  volume: 'volume', mute: 'volume', brightness: 'brightness', battery: 'battery',
+}
+
+// A stable visual signature for a song, not a microphone or loopback capture.
+// Playback ticks and pause/resume leave the shape and phase unchanged.
+export function trackStyle(source, title, artist, album) {
+  const key = JSON.stringify([source, title, artist, album])
+  let hash = 2166136261
+  for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619) >>> 0
+  const colors = ['#ff9dba', '#8ce4dd', '#c6aeff', '#ffc389', '#91ccff', '#b8e989']
+  const tint = colors[hash % colors.length]
+  const bars = [6, 11, 15, 12, 16, 11, 7].map((peak, i) => {
+    const seed = (hash >>> (4 * i)) & 255
+    return { height: peak - seed % 4, animationDuration: (460 + seed * 2) + 'ms',
+      animationDelay: -(i * 91 + seed) + 'ms' }
+  })
+  return { key, tint, bars }
+}
