@@ -27,6 +27,11 @@ import { formatClock } from './clock.mjs'
 const dropOptics = { light: 1, bevel: .7, reflection: 1.25, rim: 1.15, inner: .5, fresnel: 1.2 }
 
 function DropGlass({ action, over }) {
+  // A new GPU context here can stall Explorer's drag feedback and both
+  // WebView2 windows sharing this renderer. Use the CSS lens during a drag.
+  if (document.documentElement.dataset.compositor === 'webview2') {
+    return <div className="drop-glass drop-lens" data-over={over} aria-hidden="true"/>
+  }
   const tint = !over ? 'bg-[#112a47]' : action === 'folders' ? 'bg-[#ffcf72]' : 'bg-[#7adfff]'
   return <div className="drop-glass" data-over={over} aria-hidden="true">
     <GlassCard material="tinted" optics={dropOptics} className={'absolute inset-0 rounded-full ' + tint}/>
@@ -54,7 +59,7 @@ function useDirect(devices, call) {
   }
 }
 
-export default function Finder({ shelfCount, active, media, devices: d, call, prefs, quickOpen, quickMode, deadline, updateProgress }) {
+export default function Finder({ shelfCount, active, media, devices: d, call, prefs, quickOpen, quickMode, deadline, updateProgress, nativePlate }) {
   const { left, right, hidden } = prefs.barLayout
   const centered = prefs.centerClock && !hidden.includes('calendar')
   const statusClock = centered && prefs.clockStatus
@@ -216,7 +221,7 @@ export default function Finder({ shelfCount, active, media, devices: d, call, pr
     <header
       {...files.bindings} data-file-drag={files.drag} data-motion={prefs.motion}
       ref={barRef} {...handlers} data-free={!prefs.barDragSnap || undefined} data-dragging={!!preview || undefined} className={'finder ' + skin + (centered ? ' clock-centered' : '')} style={{ '--bar-gap': prefs.barGap + 'px', '--bar-drag-x': (preview?.dx || 0) + 'px' }}>
-      {prefs.barOpacity > 0 && (
+      {prefs.barOpacity > 0 && !nativePlate && (
         <GlassCard
           material="tinted"
           className={'finder-glass rounded-[12px] ' + colors[prefs.theme]}

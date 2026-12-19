@@ -6,11 +6,17 @@
   "main": "main.cjs",
   "scripts": {
     "build": "vite build",
-    "start": "electron .",
-    "pack": "node scripts/pack.cjs",
-    "pack:public": "node scripts/pack.cjs --public --zip",
+    "start": "node scripts/desktop.cjs start",
+    "desktop": "node scripts/desktop.cjs build",
+    "test:rust": "node scripts/desktop.cjs test",
+    "smoke": "node scripts/desktop.cjs smoke",
+    "bench": "node scripts/desktop.cjs benchmark",
+    "pack": "node scripts/desktop.cjs pack",
+    "pack:public": "node scripts/desktop.cjs pack --public",
+    "start:legacy": "electron .",
+    "pack:legacy": "node scripts/pack.cjs",
     "native": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-native.ps1",
-    "test": "node --test scripts/state.test.cjs scripts/native-regression.test.cjs scripts/dock-model.test.cjs scripts/weather.test.cjs scripts/clock.test.mjs scripts/power.test.cjs scripts/devices.test.cjs scripts/events.test.cjs scripts/installer.test.cjs scripts/updates.test.cjs scripts/startup.test.cjs scripts/hotspot.test.cjs && node scripts/test-hardware.cjs && node scripts/test-connections.cjs"
+    "test": "node --test scripts/desktop-bridge.test.mjs scripts/desktop-report.test.mjs scripts/state.test.cjs scripts/native-regression.test.cjs scripts/dock-model.test.cjs scripts/weather.test.cjs scripts/clock.test.mjs scripts/power.test.cjs scripts/devices.test.cjs scripts/events.test.cjs scripts/installer.test.cjs scripts/updates.test.cjs scripts/startup.test.cjs scripts/hotspot.test.cjs && node scripts/test-hardware.cjs && node scripts/test-connections.cjs"
   },
   "devDependencies": {
     "electron": "^42.0.0",

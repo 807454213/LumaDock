@@ -229,6 +229,16 @@ export function RangeSlider({
               height: (MARGIN.top + MARGIN.bottom) * unit,
             }}
           />
+          <span className="control-placeholder" aria-hidden="true" style={{
+            height: TRACK * unit, top: (areaH - TRACK * unit) / 2,
+            background: `linear-gradient(to right, ${color ?? '#2676ed'} ${fraction * 100}%, #c6c6cb ${fraction * 100}%)`,
+          }}>
+            <span style={{
+              width: REST.w * unit, height: REST.h * unit,
+              left: `clamp(${REST.w * unit / 2}px, ${fraction * 100}%, calc(100% - ${REST.w * unit / 2}px))`,
+              transform: 'translate(-50%, -50%)',
+            }}/>
+          </span>
           {/* The thumb carries the input that takes focus; the canvas draws the glass. */}
           <SliderThumb className="pointer-events-none size-px" />
         </SliderTrack>

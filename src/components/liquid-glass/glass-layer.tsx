@@ -50,6 +50,7 @@ import {
   clamp,
   cohesionSoftness,
   getGlassEngine,
+  onGlassReady, glassRevision,
   lerp,
   mixRgb,
   rgbCss,
@@ -520,6 +521,7 @@ export function GlassLayer({
   restHeight,
   optics,
 }: GlassLayerProps) {
+  const rendererVersion = useSyncExternalStore(onGlassReady, glassRevision, glassRevision)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // The droplet mode changes without rebuilding the glass, so the change itself animates.
   const dropletRef = useRef(droplet)
@@ -1296,7 +1298,7 @@ export function GlassLayer({
       nodRef.current = null
       unlit()
     }
-  }, [material, backdrop, live, roomX, roomY, fixedWidth, except, trigger, disabled, swell, pull])
+  }, [material, backdrop, live, roomX, roomY, fixedWidth, except, trigger, disabled, swell, pull, rendererVersion])
 
   return (
     <>

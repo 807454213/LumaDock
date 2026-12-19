@@ -138,7 +138,11 @@ export default function StatusClock({ clock, now, prefs, devices, power, media =
   const { kind, badges } = activity
   const date = kind === 'date' ? formatClock(now, { ...prefs, dateFormat: 'long', showWeekday: true }).date : clock.date
   const motion = prefs.motion && !moving
-  const shell = useCapsule(motion)
+  // Rebase the lens on both edges of a file drag. Animating the clipped
+  // gradient through every intermediate width can stall the shared renderer.
+  // Keep the note animation, and restore normal expansion for other events.
+  const fileCue = (dropNotice || dropping) && document.documentElement.dataset.compositor === 'webview2'
+  const shell = useCapsule(motion && !fileCue)
   const hasNote = !!activity.text
   const controls = kind === 'music' && (overSong || keyboard)
   // Don't slide a skip button underneath an immediate click on the track.

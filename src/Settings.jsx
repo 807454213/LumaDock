@@ -11,7 +11,7 @@ import { Switch } from '@/components/liquid-glass/controls/Switch'
 import folderShortcuts from '../folder-shortcuts.json'
 import './settings.css'
 
-const icons=import.meta.glob('../personal-icons/*.png',{eager:true,import:'default'})
+import icons from '#preview-icons'
 const examples = [
   ['访达','explorer'],['Microsoft Edge','msedge'],['钉钉','dingtalklauncher'],
   ['QQ','qq'],['哔哩哔哩','哔哩哔哩'],['抖音','douyin']
@@ -173,7 +173,7 @@ export default function Settings({ prefs, call, devices, loginRevision, updateIn
             value={prefs.display} placeholder="选择显示器" onValueChange={value => value && update('display')(value)} />
           <div className="option-group">
             <div className="option-row update-row">
-              <span>Luma Dock v{updateInfo?.current}</span>
+              <span>Luma Dock v{updateInfo?.current}{updateInfo?.runtime && ' · ' + updateInfo.runtime}</span>
               {progress ? <button disabled={progress.label === '正在重启'} onClick={() => call('cancel-update')}>
                 {progress.resumable ? '暂停下载' : '取消更新'}
               </button> : <button disabled={updateInfo?.checking} onClick={() => call('review-update')}>

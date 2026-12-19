@@ -1,0 +1,5 @@
+{
+  "title": "Luma Dock 启动失败",
+  "missing": "资源文件不完整，请解压整个 Luma Dock 目录。",
+  "other": "检测到另一个 Luma Dock 正在运行。请先从托盘退出旧版，再启动此版本。"
+}

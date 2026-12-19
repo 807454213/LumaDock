@@ -716,6 +716,7 @@ async function createRuntime() {
     gl.drawArrays(gl.TRIANGLES, 0, 6)
     v.ctx.clearRect(0, 0, v.devW, v.devH)
     v.ctx.drawImage(glCanvas, 0, 0, v.devW, v.devH, 0, 0, v.devW, v.devH)
+    if (!v.canvas.hasAttribute('data-painted')) v.canvas.setAttribute('data-painted', '')
   }
 
   function render(v: View, refresh: boolean) {

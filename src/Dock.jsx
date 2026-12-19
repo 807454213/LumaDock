@@ -25,7 +25,7 @@ function Calendar() {
   )
 }
 
-export default function Dock({ items, prefs: p, hidden, geo: g }) {
+export default function Dock({ items, prefs: p, hidden, geo: g, nativePlate }) {
   const [over, setOver] = useState(-1)
   const [shown, setShown] = useState(false)
   const [page, setPage] = useState(0)
@@ -121,7 +121,7 @@ export default function Dock({ items, prefs: p, hidden, geo: g }) {
   return (
     <main
       data-click-motion={p.clickMotion}
-      className={'shelf ' + p.position + ' ' + p.theme + (hidden ? ' hidden-dock' : '')}
+      className={'shelf ' + p.position + ' ' + p.theme + (hidden && !nativePlate ? ' hidden-dock' : '')}
       style={{
         '--size': g.size + 'px',
         '--step': g.step + 'px',
@@ -140,7 +140,7 @@ export default function Dock({ items, prefs: p, hidden, geo: g }) {
         if (e.dataTransfer.files.length) drop(Array.from(e.dataTransfer.files))
       }}
     >
-      {p.dockOpacity > 0 && (
+      {p.dockOpacity > 0 && !nativePlate && (
         <GlassCard
           material="tinted"
           style={{ opacity: p.dockOpacity / 100 }}

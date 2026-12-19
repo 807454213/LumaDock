@@ -187,6 +187,10 @@ export function Switch({
           height: (TRACK.h + MARGIN.top + MARGIN.bottom) * unit,
         }}
       />
+      <span className="control-placeholder" aria-hidden="true"
+        style={{ top: 0, height: h, background: on ? color ?? '#2676ed' : '#c6c6cb' }}>
+        <span style={{ width: KNOB.w * unit, height: KNOB.h * unit, left: (PAD + (on ? travel : 0)) * unit }}/>
+      </span>
     </SwitchControl>
   )
 

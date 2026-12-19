@@ -14,6 +14,7 @@ export default function useBarFileDrop({ call, hidden, quickOpen, quickMode }) {
   const [exporting, setExporting] = useState(false)
   const [result, setResult] = useState(null)
   const current = useRef(null)
+  const light = useRef(null)
   const dismiss = useRef()
   const shelf = !hidden.includes('shelf')
   useEffect(() => {
@@ -34,13 +35,20 @@ export default function useBarFileDrop({ call, hidden, quickOpen, quickMode }) {
       e.preventDefault()
       e.dataTransfer.dropEffect = 'copy'
     }
-    // Move the small glass highlight, never the destination's hit box.
+    // Target boxes stay fixed while dragging. Read the box once on entry,
+    // before writing CSS, and skip repeated OLE events at the same point.
     if (to === 'folders' || to === 'shelf') {
       const button = e.target.closest('[data-action]')
-      const box = button.getBoundingClientRect()
-      const ratio = Math.round(100 * (e.clientX - box.left) / box.width)
-      button.style.setProperty('--drop-light', Math.max(0, Math.min(100, ratio)) + '%')
-    }
+      if (light.current?.button !== button) {
+        light.current = { button, box: button.getBoundingClientRect() }
+      }
+      const { box, ratio } = light.current
+      const next = Math.max(0, Math.min(100, Math.round(100 * (e.clientX - box.left) / (box.width || 1))))
+      if (ratio !== next) {
+        light.current.ratio = next
+        button.style.setProperty('--drop-light', next + '%')
+      }
+    } else light.current = null
     if (to === current.current) return
     // A wider island cue or a new foreground title can otherwise shift the
     // buttons out from under a stationary cursor on a crowded bar.
@@ -61,7 +69,7 @@ export default function useBarFileDrop({ call, hidden, quickOpen, quickMode }) {
     // Send transitions only. The main process owns the dwell timer across
     // both windows, including when Chromium throttles the transparent bar.
     if (to === 'folders') {
-      const r = e.target.closest('[data-action]').getBoundingClientRect()
+      const r = light.current.box
       call('file-hover', { mode: to, x: r.left + r.width / 2 })
     } else if (to !== 'island' && !exporting && shelf &&
         !(to === 'bar' && quickOpen && quickMode === 'folders')) {
@@ -72,6 +80,7 @@ export default function useBarFileDrop({ call, hidden, quickOpen, quickMode }) {
   function reset() {
     if (current.current) call('file-hover', null)
     current.current = null
+    light.current = null
     setTarget(null)
   }
 

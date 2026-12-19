@@ -3,7 +3,7 @@ import {
   Layers, Power, Clock3, RotateCw, Moon, LockKeyhole, X, FolderPlus, FilePlus2, File,
   FolderSearch, RefreshCw, Trash2, ArrowUpRight, Check, Pencil, Ungroup, LayoutGrid,
 } from 'lucide-react'
-import { GlassCard } from '@/components/liquid-glass/glass-card'
+import PanelGlass from './PanelGlass'
 import DockIcon from './icons/DockIcon'
 import './utilities.css'
 
@@ -169,7 +169,7 @@ export default function Utilities(props) {
   const { mode, call, group, paths, children } = props
   const [title, Icon] = modes[mode]
   return <main className={children ? 'quick' : 'quick utilities utility-' + mode}>
-    <GlassCard className={'panel-glass bg-[#f2f7ff]/95 ' + (children ? 'rounded-[15px]' : 'rounded-[25px]')} material="tinted" />
+    <PanelGlass folders={!!children} shelf={mode === 'shelf'}/>
     <section className="panel-content" hidden={!!children}>
       <div className="quick-heading">
         <Icon size={19}/><h1>{group?.name || title}</h1>

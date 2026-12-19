@@ -1618,7 +1618,34 @@ function createEngine(): GlassEngine | null {
   if (!vs || !fs || !program) return null
   gl.attachShader(program, vs)
   gl.attachShader(program, fs)
+  const asyncLink = document.documentElement.dataset.compositor === 'webview2'
+    ? gl.getExtension('KHR_parallel_shader_compile') : null
   gl.linkProgram(program)
+  if (asyncLink) {
+    // The first link can take seconds on a fresh Windows GPU profile.
+    // Keep the functional CSS controls live while the GPU compiles.
+    const until = performance.now() + 30000
+    const finish = () => {
+      if (gl.isContextLost() || performance.now() > until) return
+      if (!gl.getProgramParameter(program, asyncLink.COMPLETION_STATUS_KHR)) {
+        window.setTimeout(finish, 60)
+        return
+      }
+      engine = linkedEngine(glCanvas, gl, program, vs, fs)
+      if (engine) {
+        revision++
+        for (const fn of listeners) fn()
+      }
+    }
+    gl.flush()
+    window.setTimeout(finish, 60)
+    return null
+  }
+  return linkedEngine(glCanvas, gl, program, vs, fs)
+}
+
+function linkedEngine(glCanvas: HTMLCanvasElement, gl: WebGL2RenderingContext,
+  program: WebGLProgram, vs: WebGLShader, fs: WebGLShader): GlassEngine | null {
   // A shader's own status is asked for only when linking fails: every such question waits for
   // the GPU, and a program that linked has answered it.
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
@@ -3186,6 +3213,13 @@ function createEngine(): GlassEngine | null {
 }
 
 let engine: GlassEngine | null | undefined
+let revision = 0
+const listeners = new Set<() => void>()
+export const glassRevision = () => revision
+export function onGlassReady(fn: () => void) {
+  listeners.add(fn)
+  return () => { listeners.delete(fn) }
+}
 
 /** The shared engine (created on first use, client only). `null` = no WebGL2: use the CSS look. */
 export function getGlassEngine(): GlassEngine | null {

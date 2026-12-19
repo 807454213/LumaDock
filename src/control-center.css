@@ -30,6 +30,24 @@
 .cc-levels .hw-title button svg{color:#246bd3}
 .cc-actions{overflow:clip;overflow-clip-margin:14px;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .cc-actions button{height:64px;padding:0;min-width:0}
+/* Match the tinted shortcuts while WebView2 compiles glass. Keep the
+   gradient on a pseudo-element so the engine can sample a flat host fill. */
+[data-compositor=webview2] .cc-actions button:not([data-glass-ready]){
+  position:relative;
+  isolation:isolate;
+  box-shadow:0 4px 7px #1e335422;
+}
+[data-compositor=webview2] .cc-actions button:not([data-glass-ready])::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  pointer-events:none;
+  border-radius:inherit;
+  background:linear-gradient(165deg,#dadbe2,#e6e6ed 51%,#f5f6f9 73%,#fff);
+  box-shadow:inset 0 1px 1px #1524492a,inset 0 -3px 2px #ffffffed,
+    inset 1px 0 1px 1px #ffffff85,inset 0 0 12px 2px #1e26421c;
+}
 .cc-action{flex-direction:column;gap:6px;white-space:nowrap;font:550 12px/1.2 "Microsoft YaHei UI",sans-serif}
 .cc-action svg{width:20px;height:20px}
 .cc-note{font-size:12px;line-height:17px;color:#805326;padding:0 4px}

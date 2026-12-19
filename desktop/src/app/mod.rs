@@ -1,0 +1,515 @@
+//! Single writer for desktop state. Blocking work and helper pipes post
+//! completions back to this STA. No drawing or COM object crosses a thread.
+mod actions;
+mod files;
+mod utilities;
+mod weather;
+use ipc::Reply;
+#[cfg(feature = "verification")]
+mod checks;
+mod desktop;
+mod devices;
+mod hardware;
+mod ipc;
+mod media;
+mod panel;
+mod radios;
+mod updates;
+mod workspace;
+
+use crate::{
+    model::{
+        self,
+        geometry::{Dock, Mode, Monitor, Panel, Rect, Sound},
+        pins,
+        views::{Role, Ui},
+        Store,
+    },
+    platform::{self, Event, Source, Windows},
+    services::pipes::{Helper, Hub, Outcome},
+    Paths, Result,
+};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    fs,
+    io::Write,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+type Handler = Box<dyn FnOnce(&mut App, Value)>;
+type Task = Box<dyn FnOnce(&mut App) + Send>;
+#[derive(Clone)]
+pub(crate) struct Mailbox {
+    tx: mpsc::Sender<Task>,
+    hwnd: isize,
+}
+impl Mailbox {
+    pub fn post(&self, f: impl FnOnce(&mut App) + Send + 'static) {
+        if self.tx.send(Box::new(f)).is_ok() {
+            unsafe {
+                windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
+                    self.hwnd as _,
+                    platform::WAKE,
+                    0,
+                    0,
+                );
+            }
+        }
+    }
+}
+fn epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+fn delayed(ms: u64) -> Instant {
+    Instant::now() + Duration::from_millis(ms)
+}
+fn string(v: &Value) -> &str {
+    v.as_str().unwrap_or_default()
+}
+fn strings(v: &Value) -> Vec<String> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+enum Timer {
+    Pointer,
+    Frame,
+    Windows,
+    Displays,
+    Reserve,
+    Hover,
+    Power,
+    Control,
+    Radio,
+    RadioResult,
+    Hardware,
+    Brightness,
+    Hotspot,
+    Peak,
+    Media,
+    Update,
+    Transfer,
+    Region,
+    Layout,
+}
+
+pub struct App {
+    paths: Paths,
+    store: Store,
+    ui: Ui,
+    desktop: desktop::Desktop,
+    panel: panel::Popup,
+    devices: devices::Devices,
+    media: media::Player,
+    weather: weather::Weather,
+    updates: updates::Updates,
+    actions: actions::Actions,
+
+    pipes: Hub<Handler>,
+    mailbox: Mailbox,
+    inbox: mpsc::Receiver<Task>,
+    timers: HashMap<Timer, Instant>,
+    dirty: HashSet<Role>,
+    shell: Windows,
+    _graphics: crate::ui::Runtime,
+    closing: bool,
+    #[cfg(feature = "verification")]
+    checks: Option<crate::verify::Check>,
+}
+
+impl App {
+    pub fn create(paths: Paths) -> Result<Self> {
+        let mut store = Store::load(&paths.profile, &paths.resources)?;
+        if paths.test {
+            let transparent = std::env::var("LUMA_FLAT").ok().as_deref() == Some("1");
+            store.set(|c| {
+                c.prefs["showRunning"] = json!(false);
+                #[cfg(feature = "verification")]
+                if std::env::var_os("LUMA_WARP").is_some() {
+                    c.prefs["lowMemoryRendering"] = json!(true);
+                }
+                c.prefs["islandMusic"] =
+                    json!(paths.bench && std::env::var("LUMA_MUSIC").as_deref() == Ok("1"));
+                if transparent {
+                    c.prefs["dockOpacity"] = json!(0);
+                    c.prefs["barOpacity"] = json!(0);
+                }
+            })?;
+        }
+        let graphics = crate::ui::Runtime::start(store.on("lowMemoryRendering"))?;
+        let screens = platform::monitors();
+        let screen = screens.first().ok_or("找不到显示器")?.clone();
+        let ui = Ui::new(Dock::new(&store, screen.work(), store.pins.len()));
+        let shell = Windows::new()?;
+        let (tx, inbox) = mpsc::channel();
+        #[cfg(feature = "verification")]
+        let checks = paths.test.then(|| crate::verify::Check::new(&paths));
+        let mut app = Self {
+            desktop: desktop::Desktop::new(screen),
+            panel: Default::default(),
+            devices: Default::default(),
+            media: Default::default(),
+            weather: Default::default(),
+            updates: Default::default(),
+            actions: Default::default(),
+
+            pipes: Hub::new(paths.native(), shell.shell),
+            timers: HashMap::new(),
+            mailbox: Mailbox {
+                tx,
+                hwnd: shell.shell as isize,
+            },
+            inbox,
+            dirty: HashSet::new(),
+            store,
+            ui,
+            paths,
+            shell,
+            _graphics: graphics,
+            closing: false,
+            #[cfg(feature = "verification")]
+            checks,
+        };
+        app.select_screen(screens);
+        app.rebuild();
+        app.layout()?;
+        app.register_shortcut();
+        if !app.paths.test {
+            app.tray();
+            if crate::switch("--luma-rollback") {
+                app.shell.tray(
+                    &format!("Luma Dock v{}", env!("CARGO_PKG_VERSION")),
+                    Some(("更新未完成", "已恢复原版本。请稍后重试。")),
+                );
+            }
+            app.init_startup();
+            app.start_updates();
+            if crate::switch("--icons") {
+                app.preferences(Some("icons"))?;
+            }
+            if crate::switch("--bar") {
+                app.preferences(Some("bar"))?;
+            }
+        }
+        app.start_devices();
+        app.sync_media();
+        app.refresh_windows();
+        app.tick_pointer();
+        Ok(app)
+    }
+
+    pub fn run(mut self) -> Result<()> {
+        while !self.closing {
+            while let Some(event) = platform::poll() {
+                if let Err(e) = self.event(event) {
+                    if self.paths.test {
+                        return Err(e);
+                    }
+                    self.report("界面操作失败", e);
+                }
+                if self.closing {
+                    break;
+                }
+            }
+            if self.closing {
+                break;
+            }
+            for _ in 0..128 {
+                let Ok(task) = self.inbox.try_recv() else {
+                    break;
+                };
+                task(&mut self);
+            }
+            for ev in self.pipes.poll() {
+                match ev {
+                    Outcome::Reply(done, result) => done(&mut self, result.unwrap_or(Value::Null)),
+                    Outcome::Notification(key, v) => self.notification(key, v),
+                    Outcome::Lost(key) => self.disconnected(key),
+                }
+            }
+            let now = Instant::now();
+            let due: Vec<_> = self
+                .timers
+                .iter()
+                .filter_map(|(&k, &deadline)| (deadline <= now).then_some(k))
+                .collect();
+            for timer in due {
+                // Earlier callbacks may have replaced another due timer.
+                if self.timers.get(&timer).is_some_and(|&t| t <= now) {
+                    self.timers.remove(&timer);
+                    self.tick(timer)?;
+                }
+            }
+            self.flush()?;
+            #[cfg(feature = "verification")]
+            if let Some(mut check) = self.checks.take() {
+                self.verify(&mut check)?;
+                self.checks = Some(check);
+            }
+            if self.closing {
+                break;
+            }
+            let timeout = self
+                .timers
+                .values()
+                .min()
+                .map(|t| t.saturating_duration_since(Instant::now()))
+                .unwrap_or(Duration::from_millis(250));
+            #[cfg(feature = "verification")]
+            let timeout = if let Some(c) = self.checks.as_ref() {
+                timeout.min(c.next.saturating_duration_since(Instant::now()))
+            } else {
+                timeout
+            };
+            let timeout = self
+                .shell
+                .windows
+                .values()
+                .filter(|w| w.visible)
+                .filter_map(|w| w.ui.wait())
+                .fold(timeout, Duration::min);
+            self.shell
+                .pump(timeout.min(Duration::from_millis(if self.paths.test { 8 } else { 250 })));
+        }
+        self.cancel_transfer();
+        if let Some((_, off)) = self.desktop.reservation.sync(None, false) {
+            self.win_cmd(off, |_, _| {});
+        }
+        Ok(())
+    }
+
+    fn notification(&mut self, h: Helper, v: Value) {
+        match h {
+            Helper::Windows => self.window_event(v),
+            Helper::Media => self.media_event(string(&v["event"])),
+            Helper::Controls if v["event"] == "audio" => self.schedule(Timer::Control, 65),
+            Helper::Controls if v["event"] == "radios" => self.schedule(Timer::Radio, 150),
+            _ => {}
+        }
+    }
+    fn disconnected(&mut self, h: Helper) {
+        self.log(format!("{} 连接中断", h.program()));
+        match h {
+            Helper::Windows => self.lost_watch(),
+            Helper::Media => self.media_event("unavailable"),
+            _ => {}
+        }
+    }
+    fn tick(&mut self, t: Timer) -> Result<()> {
+        match t {
+            Timer::Pointer
+            | Timer::Region
+            | Timer::Frame
+            | Timer::Windows
+            | Timer::Displays
+            | Timer::Reserve
+            | Timer::Layout => self.desktop_timer(t)?,
+            Timer::Hover => self.panel_timer(t)?,
+            Timer::Power => self.deadline(false),
+
+            Timer::Control
+            | Timer::Radio
+            | Timer::RadioResult
+            | Timer::Hardware
+            | Timer::Brightness
+            | Timer::Hotspot
+            | Timer::Peak => self.device_timer(t),
+            Timer::Media => self.media_refresh(),
+            Timer::Update => self.check_update(false),
+            Timer::Transfer => self.transfer_progress(),
+        }
+        Ok(())
+    }
+    fn event(&mut self, event: Event) -> Result<()> {
+        match event {
+            Event::Quit => self.closing = true,
+            Event::Close(Role::Settings) => self.destroy(Role::Settings),
+            Event::Close(Role::Quick) => self.escape()?,
+            Event::Close(_) => self.closing = true,
+            Event::Preferences => self.preferences(None)?,
+            Event::FocusSettings => self.check_startup(),
+            Event::Hotkey => self.open_panel(
+                Mode::Folders,
+                self.bar().width / 2.,
+                panel::Origin::Shortcut,
+            )?,
+            Event::Update => self.review_update(false)?,
+            Event::Menu => self.menu(None)?,
+            Event::TrayRestart => {
+                if !self.paths.test {
+                    self.tray();
+                    self.schedule(Timer::Reserve, 250);
+                }
+            }
+            Event::Blur(frame) => {
+                if !self.paths.test
+                    && !self.actions.dragging
+                    && self
+                        .ui
+                        .panel
+                        .as_ref()
+                        .is_some_and(|p| p.frame == frame && !p.preview)
+                {
+                    self.close_panel();
+                }
+            }
+
+            Event::Resume => self.resume(),
+            Event::Display(changed) => {
+                self.schedule(Timer::Layout, 75);
+                if changed {
+                    self.schedule(Timer::Displays, 350);
+                }
+            }
+            Event::Notice(src, val) => {
+                if self.shell.current(src) {
+                    self.shell
+                        .windows
+                        .get_mut(&src.role)
+                        .unwrap()
+                        .ui
+                        .notice(val);
+                }
+            }
+            Event::Input(r, h, i) => {
+                if let Some(w) = self
+                    .shell
+                    .windows
+                    .get_mut(&r)
+                    .filter(|w| w.hwnd == h && w.visible)
+                {
+                    if r == Role::Dock && matches!(&i, crate::ui::Input::Move(..)) {
+                        self.desktop.last_inside = Instant::now();
+                    }
+                    w.ui.input(i, h);
+                }
+            }
+            Event::Message(source, request) => {
+                if self.shell.current(source) {
+                    self.message(source, request)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn ask(
+        &mut self,
+        key: Helper,
+        line: impl Into<String>,
+        ms: u64,
+        done: impl FnOnce(&mut App, Value) + 'static,
+    ) {
+        self.pipes.ask(key, line.into(), ms, Box::new(done));
+    }
+    fn win_cmd(&mut self, line: impl Into<String>, done: impl FnOnce(&mut App, Value) + 'static) {
+        self.ask(Helper::Windows, line, 3000, done);
+    }
+    fn worker<R: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> R + Send + 'static,
+        done: impl FnOnce(&mut App, R) + Send + 'static,
+    ) {
+        let mailbox = self.mailbox.clone();
+        thread::spawn(move || {
+            let result = work();
+            mailbox.post(move |app| done(app, result));
+        });
+    }
+    fn schedule(&mut self, key: Timer, ms: u64) {
+        self.timers.insert(key, delayed(ms));
+    }
+    fn cancel(&mut self, key: Timer) {
+        self.timers.remove(&key);
+    }
+    fn mark(&mut self, r: Role) {
+        self.dirty.insert(r);
+    }
+    fn mark_all(&mut self) {
+        self.dirty.extend(self.shell.windows.keys().copied());
+    }
+    fn flush(&mut self) -> Result<()> {
+        // A display adapter reset invalidates every visual on its DComp device.
+        // Recreate as a unit, preserving controls, pending requests and hit targets.
+        let mut result = self.draw_windows();
+        for software in [self.store.on("lowMemoryRendering"), true] {
+            let Err(error) = result else { break };
+            if error.downcast_ref::<windows::core::Error>().is_none() {
+                return Err(error);
+            }
+            self.log(format!("重新创建绘图设备 (WARP={software}): {error}"));
+            self.release_graphics();
+            result = crate::ui::Runtime::reset(software).and_then(|_| self.draw_windows());
+        }
+        result
+    }
+    fn release_graphics(&mut self) {
+        for w in self.shell.windows.values_mut() {
+            w.ui.reset_graphics();
+        }
+    }
+    fn draw_windows(&mut self) -> Result<()> {
+        let mut started = false;
+        for (&role, w) in &mut self.shell.windows {
+            let update = self.dirty.remove(&role);
+            if update {
+                w.ui.update(self.ui.snapshot(role, &self.store));
+            }
+            if role == Role::Finder && self.desktop.tucked {
+                continue;
+            }
+            if !w.visible || w.ui.due() {
+                w.ui.draw(
+                    w.hwnd,
+                    w.bounds,
+                    self.desktop.screen.scale as f32,
+                    &self.desktop.icons,
+                )?;
+                let focus = w.ui.take_focus();
+                if !w.visible || focus {
+                    w.show(focus)?;
+                }
+                if role == Role::Dock && w.ui.frames == 1 {
+                    started = true;
+                }
+            }
+        }
+        if started {
+            self.confirm_startup()
+        }
+        Ok(())
+    }
+    fn log(&self, s: impl std::fmt::Display) {
+        let path = self.paths.profile.join("errors.log");
+        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "{} {s}", chrono::Local::now().to_rfc3339());
+        }
+    }
+    fn report(&self, title: &str, error: impl std::fmt::Display) {
+        self.log(format!("{title} {error}"));
+        if !self.paths.test {
+            self.shell.modal(true);
+            platform::show_error(title, &error.to_string());
+            self.shell.modal(false);
+        }
+    }
+    fn save(&mut self, change: impl FnOnce(&mut model::Config)) -> bool {
+        match self.store.set(change) {
+            Ok(changed) => changed,
+            Err(e) => {
+                self.report("保存设置失败", e);
+                false
+            }
+        }
+    }
+}

@@ -4,6 +4,10 @@
 :root{font-family:"Segoe UI","Microsoft YaHei UI",sans-serif}
 body{margin:0;background:transparent;overflow:hidden;user-select:none}
 button{cursor:pointer}
+/* Keep the controls usable from the first frame, including without WebGL. */
+.control-placeholder{position:absolute;left:0;right:0;border-radius:999px;pointer-events:none}
+.control-placeholder>span{position:absolute;top:50%;transform:translateY(-50%);border-radius:inherit;background:#fff;box-shadow:0 1px 4px #14213d30,inset 0 0 1px #14213d45}
+canvas[data-painted]+.control-placeholder{display:none}
 .shelf{position:absolute;display:grid;place-items:center;transition:translate .24s cubic-bezier(.2,.75,.16,1);color:white;--dot:#c6f6ff}
 .shelf.bottom{bottom:8px;left:50%;transform:translateX(-50%);width:var(--span);height:var(--thick)}
 .shelf.left,.shelf.right{top:50%;transform:translateY(-50%);height:var(--span);width:var(--thick)}
