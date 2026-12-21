@@ -1,0 +1,404 @@
+use super::*;
+use windows_sys::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
+impl View {
+    fn at(&self) -> Option<Hit> {
+        self.hits.iter().rev().find(|h| self.hot(h.r)).cloned()
+    }
+    fn point(&mut self, x: i32, y: i32) {
+        self.point = (x as f32 / self.scale, y as f32 / self.scale);
+    }
+    fn motion(&mut self) {
+        // High-frequency WM_MOUSEMOVE needs only the hit id, not a clone of the
+        // entire action payload (file paths, session metadata, etc.).
+        let next = self
+            .hits
+            .iter()
+            .rev()
+            .find(|h| self.hot(h.r))
+            .map_or("", |h| h.id.as_str());
+        let change = next != self.hover;
+        if change {
+            let next = next.to_owned();
+            self.hover_time = Instant::now();
+            if self.source.role == Role::Dock {
+                if self.hover.is_empty() != next.is_empty() {
+                    self.call("hover", json!(!next.is_empty()));
+                }
+                if self.tip.is_some() && !next.starts_with("tip:") {
+                    self.call("unpreview", V::Null);
+                    self.tip = None;
+                }
+            }
+            self.fx.previous = std::mem::replace(&mut self.hover, next);
+        }
+        if change || self.pressed.is_some() || self.source.role == Role::Dock {
+            self.request_pointer_frame()
+        }
+    }
+    fn request_pointer_frame(&mut self) {
+        let now = Instant::now();
+        if let Some(t) = self.next_frame.filter(|t| *t > now) {
+            self.wake(t)
+        } else {
+            self.dirty = true
+        }
+    }
+    fn slide_action(&mut self, hit: &Hit) {
+        let mut a = hit.arg.clone();
+        let f = hit.r.slider_fraction(self.point.0);
+        let key = s(&a["field"]).to_owned();
+        let step = n(&a["step"]).max(0.01);
+        let v = ((n(&a["lo"]) + f * (n(&a["hi"]) - n(&a["lo"]))) / step).round() * step;
+        let mut value = if step >= 1. {
+            json!(v as i64)
+        } else {
+            json!((v * 100.).round() as f64 / 100.)
+        };
+        let cmd = s(&a["cmd"]).to_owned();
+        if cmd == "media" {
+            value = json!(v.clamp(n(&a["param"]["seekMin"]), n(&a["param"]["seekMax"])))
+        }
+        if a["param"]["action"] == "threshold" {
+            value = json!(value.to_string());
+        }
+        a["param"][&key] = value;
+        self.call(&cmd, a["param"].take());
+    }
+    fn reorder(&mut self, from: &Hit, to: &Hit) {
+        match self.source.role {
+            Role::Dock
+                if from.id.starts_with("app:") && to.id.starts_with("app:") && from.id != to.id =>
+            {
+                let i = from.id[4..].parse::<usize>().unwrap_or(0);
+                let j = to.id[4..].parse::<usize>().unwrap_or(0);
+                let cmd = if unsafe { GetKeyState(VK_CONTROL as i32) } < 0 {
+                    "combine"
+                } else {
+                    "move"
+                };
+                self.call(
+                    cmd,
+                    json!([self.data["items"][i]["path"], self.data["items"][j]["path"]]),
+                );
+            }
+            Role::Finder => {
+                let mut a = self.data["prefs"]["barLayout"].clone();
+                let key = if from.id.starts_with("island") {
+                    "calendar"
+                } else {
+                    &from.id
+                };
+                let target = if to.id.starts_with("island") {
+                    "calendar"
+                } else {
+                    &to.id
+                };
+                if !["left", "right"]
+                    .iter()
+                    .any(|k| list(&a[*k]).iter().any(|x| x == key))
+                {
+                    return;
+                }
+                let mut side = if self.point.0 < self.w / 2. {
+                    "left"
+                } else {
+                    "right"
+                };
+                for k in ["left", "right"] {
+                    if list(&a[k]).iter().any(|x| x == target) && key != target {
+                        side = k;
+                    }
+                    if let Some(arr) = a[k].as_array_mut() {
+                        arr.retain(|v| v != key);
+                    }
+                }
+                if let Some(arr) = a[side].as_array_mut() {
+                    let ix = arr
+                        .iter()
+                        .position(|x| x == target)
+                        .map(|i| i + usize::from(self.point.0 > to.r.cx()))
+                        .unwrap_or_else(|| if side == "right" { 0 } else { arr.len() });
+                    arr.insert(ix, json!(key));
+                }
+                if self.data["prefs"]["barDragSnap"] == false {
+                    a["positions"][key] = json!((self.point.0 / self.w).clamp(0., 1.))
+                } else if let Some(m) = a["positions"].as_object_mut() {
+                    m.remove(key);
+                }
+                let mut value = json!({"barLayout":a});
+                if key == "calendar" {
+                    value["centerClock"] = json!(false);
+                }
+                self.call("pref", value);
+            }
+            _ => (),
+        }
+    }
+    pub(super) fn field(&self) -> String {
+        String::from_utf16_lossy(&self.buffer)
+    }
+    fn dispatch(&mut self, hit: Hit) {
+        let a = hit.arg;
+        self.dirty = true;
+        self.click = hit.id.clone();
+        self.click_time = Instant::now();
+        match hit.cmd {
+            "tab" => {
+                if self.tab != s(&a) {
+                    self.fx.page = Some(Instant::now());
+                }
+                self.tab = s(&a).into();
+                self.scroll = 0.;
+                self.edit.clear();
+                self.extra = json!({});
+            }
+            "field" => {
+                self.edit = hit.id;
+                self.buffer = s(&a).encode_utf16().collect();
+            }
+            "search" => {
+                self.call("weather-search", json!(self.field()));
+                self.extra["search"] = json!(true);
+            }
+            "day" => {
+                self.extra["day"] = a;
+            }
+            "city" => {
+                self.extra["search"] = json!(false);
+                self.edit.clear();
+                self.call("weather-city", a);
+            }
+            "month" => {
+                if hit.id == "month1" {
+                    self.extra["day"] = V::Null;
+                }
+                self.extra["month"] = a;
+            }
+            "rename" => self.call("group", json!({"action":"rename","name":self.field()})),
+            "schedule" => self.call(
+                "power",
+                json!({"action":"schedule","minutes":self.field().parse::<u64>().unwrap_or(0)}),
+            ),
+            "select-net" => {
+                self.extra["network"] = a;
+                self.edit = "password".into();
+                self.buffer.clear();
+            }
+            "join" => {
+                let mut req = self.extra["network"].take();
+                if !self.buffer.is_empty() {
+                    req["password"] = json!(self.field());
+                }
+                self.buffer.fill(0);
+                self.buffer.clear();
+                self.edit.clear();
+                self.call("connections", req);
+            }
+            "multi" => {
+                let path = s(&a).to_string();
+                if self.selection.contains(&path) {
+                    self.selection.retain(|p| p != &path)
+                } else {
+                    self.selection.push(path);
+                }
+            }
+            "slider" => self.slide_action(&Hit { arg: a, ..hit }),
+            "close-settings" => platform::send(Event::Close(Role::Settings)),
+            "noop" => (),
+            _ => self.call(hit.cmd, a),
+        }
+    }
+    fn offer(&mut self, next: &str) {
+        if next == self.over {
+            return;
+        }
+        self.over = next.into();
+        self.drag_time = Instant::now();
+        self.dirty = true;
+        match self.source.role {
+            Role::Finder => {
+                let t = match next {
+                    "folders" | "shelf" => json!({"mode":next,"x":self.point.0}),
+                    "bar" if self.data["quickMode"] != "folders" => {
+                        json!({"mode":"shelf","x":self.point.0})
+                    }
+                    _ => V::Null,
+                };
+                self.call("file-hover", t);
+            }
+            Role::Quick if self.data["folderPreview"] == true => {
+                self.call("file-hover", json!(!next.is_empty()))
+            }
+            _ => (),
+        }
+    }
+    pub fn input(&mut self, i: Input, hwnd: HWND) {
+        match i {
+            Input::Move(x, y) => {
+                self.point(x, y);
+                self.motion();
+                if let Some((h, x0, y0)) = self.pressed.clone() {
+                    if h.cmd == "slider"
+                        && h.arg["cmd"] != "pref"
+                        && h.arg["cmd"] != "media"
+                        && h.arg["param"]["action"] != "threshold"
+                    {
+                        self.slide_action(&h);
+                    }
+                    if h.id.starts_with("file:")
+                        && (self.point.0 - x0).hypot(self.point.1 - y0) > 5.
+                    {
+                        self.pressed = None;
+                        unsafe {
+                            ReleaseCapture();
+                        }
+                        let path = s(&h.arg["path"]).to_string();
+                        let paths = if self.selection.contains(&path) {
+                            self.selection.clone()
+                        } else {
+                            vec![path]
+                        };
+                        self.call("shelf-drag", json!(paths));
+                    }
+                }
+            }
+            Input::Leave => {
+                self.point = (-1000., -1000.);
+                self.motion();
+            }
+            Input::Down(x, y) => {
+                self.point(x, y);
+                self.motion();
+                self.dirty = true;
+                if let Some(hit) = self.at() {
+                    self.pressed = Some((hit, self.point.0, self.point.1));
+                } else if self.source.role == Role::Settings && self.point.1 < 56. {
+                    unsafe {
+                        ReleaseCapture();
+                        PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as usize, 0);
+                    }
+                }
+            }
+            Input::Up(x, y) => {
+                self.point(x, y);
+                self.dirty = true;
+                if let Some((h, u, v)) = self.pressed.take() {
+                    if h.cmd == "slider" {
+                        self.slide_action(&h);
+                    } else if (self.point.0 - u).hypot(self.point.1 - v) > 7.
+                        && matches!(self.source.role, Role::Dock | Role::Finder)
+                    {
+                        self.reorder(&h, &self.at().unwrap_or_else(|| h.clone()));
+                    } else if self.at().is_some_and(|t| t.id == h.id) {
+                        self.dispatch(h);
+                    }
+                }
+            }
+            Input::Right(x, y) => {
+                self.point(x, y);
+                let ht = self.at();
+                match self.source.role {
+                    Role::Finder => {
+                        if let Some(h) = ht {
+                            self.call(
+                                "settings-link",
+                                json!(if h.id.starts_with("island") {
+                                    "calendar"
+                                } else {
+                                    &h.id
+                                }),
+                            )
+                        }
+                    }
+                    Role::Dock if ht.as_ref().is_some_and(|h| h.id == "trash") => {
+                        self.call("trash", json!("open"))
+                    }
+                    Role::Dock => self.call(
+                        "menu",
+                        ht.filter(|h| h.cmd == "open").map_or(V::Null, |h| h.arg),
+                    ),
+                    Role::Quick if self.data["quickMode"] == "group" => {
+                        if let Some(h) = ht.filter(|h| h.cmd == "open") {
+                            self.call("menu", h.arg)
+                        }
+                    }
+                    _ => (),
+                }
+            }
+            Input::Wheel(x, y, delta) => {
+                self.point(x, y);
+                if let Some(h) = self
+                    .at()
+                    .filter(|q| matches!(q.id.as_str(), "brightness" | "volume"))
+                {
+                    let v = n(&self.data["devices"][&h.id]);
+                    let step = delta.signum() * 2;
+                    self.call(
+                        "device",
+                        json!({"key":h.id,"value":(v+step as f32).clamp(0.,100.),"delta":step}),
+                    );
+                } else {
+                    self.scroll = (self.scroll - delta as f32 * 0.42).clamp(0., self.limit);
+                    self.request_pointer_frame();
+                }
+            }
+            Input::Char(c) if !self.edit.is_empty() => {
+                if c == 8 {
+                    if self
+                        .buffer
+                        .pop()
+                        .is_some_and(|u| (0xdc00..=0xdfff).contains(&u))
+                    {
+                        self.buffer.pop();
+                    }
+                } else if c == 13 {
+                    let id = match self.edit.as_str() {
+                        "password" => "join",
+                        "query" => "search",
+                        "name" => "rename",
+                        _ => "schedule",
+                    };
+                    if let Some(h) = self.hits.iter().find(|h| h.cmd == id).cloned() {
+                        self.dispatch(h);
+                    }
+                } else if c >= 32 && self.buffer.len() < 128 {
+                    self.buffer.push(c);
+                }
+                self.dirty = true;
+            }
+            Input::Over(x, y) => {
+                self.point(x, y);
+                let id = self.at().map_or(String::new(), |h| h.id);
+                let key = match id.as_str() {
+                    "folders" | "shelf" | "trash" => id.as_str(),
+                    k if k.starts_with("island") => "island",
+                    _ => "bar",
+                };
+                self.offer(key);
+            }
+            Input::Files(x, y, paths) => {
+                self.point(x, y);
+                let id = self.at().map_or_else(String::new, |h| h.id);
+                let cmd = match self.source.role {
+                    Role::Dock if id == "trash" => "recycle",
+                    Role::Dock => "drop",
+                    Role::Finder if id == "folders" => "folders-drop",
+                    Role::Finder => "shelf-drop",
+                    Role::Quick => match s(&self.data["quickMode"]) {
+                        "folders" => "folders-drop",
+                        "shelf" => "shelf-drop",
+                        "trash" => "recycle",
+                        _ => "",
+                    },
+                    _ => "",
+                };
+                if !cmd.is_empty() && !paths.is_empty() {
+                    self.call(cmd, json!(paths));
+                }
+                self.offer("");
+            }
+            Input::Out => self.offer(""),
+            _ => (),
+        }
+    }
+}

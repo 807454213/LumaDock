@@ -1,0 +1,44 @@
+# Luma Dock · 混合渲染与进程内设备服务
+
+这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.18.0 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
+
+## 构建和验证
+
+在项目根目录、已配置 x64 Rust 工具链和本地依赖缓存的 Windows 终端中运行以下命令。生成便携目录需要 Node.js 及原有的兼容程序和升级器。如果这些程序缺失，请先使用仓库现有的 `npm.cmd run native` 构建。
+
+```powershell
+cargo test --manifest-path desktop-gdi/Cargo.toml --locked --offline --features verification
+cargo test --manifest-path desktop-gdi/Cargo.toml --locked --offline --features verification system_readback -- --ignored --test-threads=1
+node.exe desktop-gdi/build-local.cjs
+```
+
+第二条命令适用于有桌面会话的机器。它只读取本机设备和音频状态，并与旧助手的结果对照。系统的设备访问权限仍然有效。无须为测试修改网络、音量或电源计划。最后一条命令生成新的本地便携目录并检查完整性，不会切换运行中的实例。使用本地打包模式时会沿用仓库已有的个人预设，请勿对外分发个人便携包。
+
+## 代码位置
+
+- `src/services/devices/` 按设备类型拆分音频、亮度、热点、电源、Wi-Fi 和蓝牙。设备请求在工作线程处理，音量快捷操作和无线权限请求保留独立队列。麦克风只在收到电平请求后打开采样，离开输入页或失效时释放。
+- `src/services/pipes.rs` 保留请求序号、超时和退出保护。超时后旧线程的返回值不能完成新一代请求，未结束的同类故障线程会阻止重复创建。已交给系统的写操作不会自动重放。
+- `src/services/cloud.rs` 在系统媒体时间轴不完整时按需读取网易云进度。调用前验证进程、曲目和进度控件。只在详情页有需要时读取本地播放队列。
+- `src/platform/shell.rs` 和 `src/app/utilities.rs` 使用 Windows 本机接口执行清空回收站及睡眠。原确认步骤和测试拦截保留。
+- `src/ui/` 对动画和连续指针输入使用相同的帧时间基准。小幅调度延迟不会持续累加，暂停或长阻塞后重新定时，不连续补画。沿用 GDI+ 的抗锯齿、插值和透明度设置。
+
+本地包保留旧版安装校验需要的兼容程序。运行时默认使用 Rust 服务，初始化不可用时可在接收请求前回退。可用 `--compat-helpers` 手动对照旧通道。更新器只在更新安装阶段独立运行，因为它需要等主程序退出后替换文件并处理失败回退。不要在程序运行时覆盖安装目录。
+
+## GDI+ 玻璃界面
+
+在「偏好设置 → 通用」里选择深海、珍珠或墨黑，顶部栏与底部 Dock 各有独立的不透明度滑块。深海主题的参考值为顶部栏 28%、Dock 48%。设为零会跳过该底板和边缘的绘制，图标和灵动岛仍可操作。灵动岛的外观、图标与排列页的 Dock 图标包均可预览。已有的透明度、位置和偏好会继续使用。
+
+- `src/ui/material.rs` 根据圆角法线计算边缘的明暗和聚光，保持四角尺寸，仅拉伸直边。高光来自程序生成的小贴图，不读取桌面或其他应用的画面。每个窗口最多缓存 12 张边缘贴图，总像素缓冲区不超过 96 KiB。原生对象、字体和窗口本身另计。
+- `src/ui/canvas.rs` 使用预乘透明度、GDI+ 和分层窗口。顶部栏按实际字体测量文字，封面按窗口只保留当前曲目的一张。设置页和实际控制按钮复用同一组图标绘制函数。
+- 控制中心的电池与应用偏好设置入口在右上角。网络图标切换状态，名称打开详情。音量标题打开声音与麦克风面板，控件与拖动命中范围共用滑块行程。
+
+## 混合渲染
+
+- `src/ui/studio.rs` 在 UI 线程上用 Direct2D 的 WIC 位图目标绘制材质和 DirectWrite 字形。GDI+ 将这些预乘透明度图层和应用图标合成到窗口位图，最后通过 `UpdateLayeredWindow` 显示。无需 WebView2、D3D 交换链或 DirectComposition 提交。Direct2D 图层创建失败时保留相应的 GDI+ 绘制路径。
+- 共享缓存按最近使用顺序淘汰图层，图层像素合计最多 2 MiB，空白面板底板另有 2 MiB 上限。最后一个面板关闭 8 秒后释放空白底板与 WIC 绘图临时位图，保留字体、图标与光照。文字仅缓存非透明内容的包围盒，按原像素位置绘制。顶部栏在现有位图内复用底板，图标与文字独立绘制。窗口、字形格式、绘图临时缓冲等在此之外。最后一个窗口释放时清理共享绘制资源。滑块仅折射自身窗口内的轨道像素。
+- 选择「偏好设置 → 图标与排列 → 流光渐变」可启用彩色图标。自定义图标优先显示。修改项目中的 `src/icons/brands.jsx` 后，执行 `pwsh -STA -File desktop-gdi/prepare-marks.ps1` 可重新生成图标遮罩和别名。图标来源见 [ICON-SOURCES.md](../licenses/ICON-SOURCES.md)。本机打包需保留安装目录 `resources/app/personal-icons` 中与设置匹配的图标，个人文件不随公共包分发。
+- 验证构建在隔离桌面上可运行 `--benchmark --motion-check --capture-motion`。此模式记录 50 帧 Dock 动画，计时基准单独执行。
+
+## 基准
+
+启用 `verification` 特性后，通过仓库的 `scripts/TestDesktop.cs` 隔离测试桌面及配置。设备场景使用 `--benchmark --device-benchmark`，启动后依次检查控制中心、音量和电池，关闭后分别采样 30 秒及 46 秒时的进程树。帧时间场景沿用 `--dock-benchmark` 和 `--drag-benchmark`。验证入口不编入正式便携程序。

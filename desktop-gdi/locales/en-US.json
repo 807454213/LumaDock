@@ -1,0 +1,5 @@
+{
+  "title": "Luma Dock could not start",
+  "missing": "Some application files are missing. Extract the entire archive before running Luma Dock.",
+  "other": "Another copy of Luma Dock is running. Exit it from the system tray before starting this version."
+}

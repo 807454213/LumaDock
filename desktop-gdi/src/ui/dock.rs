@@ -1,0 +1,490 @@
+use super::*;
+use chrono::{Datelike, Local};
+// The gradient palette follows src/icons/DockIcon.jsx. Original and
+// user-provided images continue to come from the bounded shell icon cache.
+fn palette(key: &str) -> (u32, u32) {
+    match key {
+        "finder" => (0xffffcf5c, 0xffe97812),
+        "edge" => (0xff37e9bd, 0xff0758d7),
+        "dingtalk" | "telegram" => (0xff52c5ff, 0xff1550ee),
+        "qq" => (0xff627696, 0xff0e162d),
+        "bilibili" => (0xffff9bbd, 0xffee3477),
+        "douyin" | "steam" => (0xff32324e, 0xff09091b),
+        "wechat" | "spotify" => (0xff68e87f, 0xff00a458),
+        "netease" | "youtube" => (0xffff9374, 0xffd72141),
+        "github" | "discord" | "terminal" => (0xff766fbc, 0xff28204f),
+        "chatgpt" => (0xff68e4c9, 0xff016c6c),
+        "calendar" => (0xffff9681, 0xffe72c48),
+        "trash" => (0xffa7c6d8, 0xff3f617d),
+        _ => (0xff82bfff, 0xff5150da),
+    }
+}
+impl View {
+    fn jewel(&self, r: R, key: &str) {
+        let (a, b) = palette(key);
+        if !self.canvas.light(r.zoom(1. / 0.9), 0., Ink::Jewel(a, b)) {
+            let radius = r.2 * 0.246;
+            self.canvas.shadow(r, radius);
+            self.canvas.gradient(r, radius, a, b);
+            self.canvas.rim(r, radius, 0.54);
+        }
+    }
+    pub(super) fn tile(&mut self, r: R, item: &V, icons: &HashMap<String, String>, pack: &str) {
+        let path = s(&item["path"]);
+        let all = list(&item["members"]);
+        let radius = r.2 * 0.244;
+        if !all.is_empty() {
+            self.canvas.gradient(r, radius, 0xffd6e8ff, 0xff7e99bc);
+            self.canvas.rim(r, radius, 0.72);
+            self.canvas.edge(r, radius, 0xc2ffffff);
+            let step = r.2 * 0.44;
+            for (i, t) in all.iter().take(4).enumerate() {
+                self.tile(
+                    R(
+                        r.0 + r.2 * 0.08 + (i % 2) as f32 * step,
+                        r.1 + r.2 * 0.08 + (i / 2) as f32 * step,
+                        step * 0.91,
+                        step * 0.91,
+                    ),
+                    t,
+                    icons,
+                    "original",
+                );
+            }
+            return;
+        }
+        let name = item["name"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("L");
+        let custom = item["customIcon"] == true;
+        let url = icons.get(path).map_or("", String::as_str);
+        if pack == "aurora" {
+            let mark = if self.source.role != Role::Dock || path.is_empty() {
+                studio::brand(name, path)
+            } else if let Some(&cached) = self.dock_brands.get(path) {
+                cached
+            } else {
+                let found = studio::brand(name, path);
+                self.dock_brands.insert(path.to_owned(), found);
+                found
+            };
+            let key = mark.map_or("", |(_, key)| key);
+            let tile = r.zoom(0.96);
+            self.jewel(tile, key);
+            if !custom {
+                if let Some((i, _)) = mark {
+                    if self.canvas.mark(tile.zoom(0.66), i, WHITE) {
+                        return;
+                    }
+                }
+            }
+            if !url.is_empty() {
+                let art = tile.zoom(0.73);
+                self.canvas
+                    .illuminate(tile, tile.pad(-2.), radius, Ink::Gleam, 0.46);
+                if self.canvas.image(art, path, url) {
+                    return;
+                }
+            }
+            self.canvas.text(
+                tile,
+                &name.chars().next().unwrap_or('L').to_string(),
+                r.2 * 0.48,
+                WHITE,
+                1,
+                1,
+            );
+            return;
+        }
+        let (top, bot) = match pack {
+            "night" => (0xff344158, 0xff0b172d),
+            "mono" => (0xff455568, 0xff243042),
+            _ => (0xfffdfefe, 0xffdfebfa),
+        };
+        let styled = pack != "original";
+        if styled {
+            self.canvas.shadow(r, radius);
+            self.canvas.gradient(r, radius, top, bot);
+            self.canvas.rim(r, radius, 0.6);
+            self.canvas.edge(r, radius, 0x99ffffff);
+        }
+        if (pack != "mono" || custom)
+            && self.canvas.image(
+                if styled { r.pad(r.2 * 0.105) } else { r },
+                path,
+                icons.get(path).map_or("", String::as_str),
+            )
+        {
+            return;
+        }
+        if !styled {
+            self.canvas.gradient(r, radius, 0xff79a8fe, 0xff285bce);
+        }
+        self.canvas.text(
+            r,
+            &name.chars().take(1).collect::<String>(),
+            r.2 * 0.5,
+            if pack == "porcelain" { INK } else { WHITE },
+            1,
+            1,
+        );
+    }
+    pub(super) fn builtin(&mut self, tile: R, id: &str, pack: &str) {
+        let tile = if pack == "aurora" {
+            tile.zoom(0.96)
+        } else {
+            tile
+        };
+        let z = tile.2;
+        let radius = z * 0.25;
+        let dark = matches!(pack, "night" | "mono");
+        let (top, bottom) = match (id, pack) {
+            (_, "mono") => (0xff536479, 0xff202d40),
+            (_, "night") => (0xff34445a, 0xff101928),
+            ("calendar", _) => (WHITE, 0xfff5f9ff),
+            (_, "porcelain") => (WHITE, 0xffcfdef0),
+            ("settings", _) => (0xff56c3ff, 0xff274fce),
+            _ => (0xffebf8ff, 0xffa5c2da),
+        };
+        if pack == "aurora" {
+            self.jewel(tile, id)
+        } else {
+            self.canvas.shadow(tile, radius);
+            self.canvas.gradient(tile, radius, top, bottom);
+        }
+        let fg = if dark || pack == "aurora" || id == "settings" && pack != "porcelain" {
+            WHITE
+        } else {
+            0xff395575
+        };
+        if id == "calendar" {
+            let now = Local::now();
+            let cap = R(tile.0, tile.1, z, z * 0.335);
+            if pack != "aurora" {
+                self.canvas.clip(cap);
+                self.canvas.gradient(
+                    tile,
+                    radius,
+                    if dark { 0xff953845 } else { 0xffff675e },
+                    0xffcf1335,
+                );
+                self.canvas.reset();
+            }
+            self.canvas.text(
+                if pack == "aurora" {
+                    cap.shift(0., z * 0.025)
+                } else {
+                    cap
+                },
+                [
+                    "星期一",
+                    "星期二",
+                    "星期三",
+                    "星期四",
+                    "星期五",
+                    "星期六",
+                    "星期日",
+                ][now.weekday().num_days_from_monday() as usize],
+                (z * if pack == "aurora" { 0.175 } else { 0.194 }).max(7.),
+                WHITE,
+                1,
+                1,
+            );
+            self.canvas.text(
+                R(tile.0, tile.1 + z * 0.27, z, z * 0.70),
+                &now.day().to_string(),
+                z * 0.53,
+                if dark || pack == "aurora" {
+                    WHITE
+                } else {
+                    0xff192132
+                },
+                3,
+                1,
+            );
+            self.later(60000)
+        } else if id == "settings" {
+            for (dy, dx) in [(0.36, 0.40), (0.64, 0.61)] {
+                let y = tile.1 + dy * z;
+                let x = tile.0 + dx * z;
+                self.canvas
+                    .line((tile.0 + z * 0.25, y), (x - 0.07 * z, y), 0.048 * z, fg);
+                self.canvas
+                    .line((x + 0.07 * z, y), (tile.0 + z * 0.75, y), 0.048 * z, fg);
+                self.canvas.outline(
+                    R(x - z * 0.093, y - z * 0.093, z * 0.186, z * 0.186),
+                    z,
+                    z * 0.047,
+                    fg,
+                );
+            }
+        } else {
+            self.icon(tile, id, z * 0.615, fg);
+        }
+        if pack == "aurora" {
+            return;
+        }
+        self.canvas.rim(tile, radius, 0.52);
+        self.canvas.edge(tile, radius, 0x82ffffff)
+    }
+    pub(super) fn dock(&mut self, d: &V, icons: &HashMap<String, String>, dt: f32) {
+        let p = &d["prefs"];
+        let g = &d["geo"];
+        let a = list(&d["items"]);
+        let size = n(&g["size"]);
+        let step = n(&g["step"]);
+        let span = n(&g["span"]);
+        let thick = n(&g["thick"]);
+        let side = g["side"] == true;
+        let left = p["position"] == "left";
+        let axis = if side { self.point.1 } else { self.point.0 };
+        let move_on = p["motion"] == true;
+        let target = if d["hidden"] == true { 1. } else { 0. };
+        let zoom = if !self.hover.is_empty() && target == 0. {
+            1.
+        } else {
+            0.
+        };
+        for (v, end) in [(&mut self.slide, target), (&mut self.zoom, zoom)] {
+            if !move_on || (*v - end).abs() < 0.006 {
+                *v = end;
+            } else {
+                *v += (end - *v) * (1. - (-dt * 25.).exp());
+            }
+        }
+        if self.slide != target || self.zoom != zoom {
+            self.animate()
+        }
+        // Keep the focus where the pointer left as the last magnified
+        // icons settle. No stale position on re-entry, no input filtering.
+        if zoom > 0. {
+            self.fx.dock_axis = Some(axis);
+        } else if self.zoom == 0. {
+            self.fx.dock_axis = None;
+        }
+        let focus = self.fx.dock_axis.unwrap_or(axis);
+        if self.slide == 1. {
+            return;
+        }
+        let dir = if left { -1. } else { 1. };
+        let edge = if side {
+            if left {
+                8.
+            } else {
+                self.w - 8. - thick
+            }
+        } else {
+            self.h - 8. - thick
+        } + dir * (thick + 12.) * self.slide;
+        let length = if side { self.h } else { self.w };
+        let start = (length - span) * 0.5;
+        let xy = |x: f32, y: f32, w: f32, h: f32| if side { R(y, x, h, w) } else { R(x, y, w, h) };
+        let plate = xy(start, edge, span, thick);
+        const TOOLS: [(&str, &str); 3] = [
+            ("calendar", "日历"),
+            ("settings", "Luma 设置"),
+            ("trash", "回收站"),
+        ];
+        let keys = &TOOLS[usize::from(p["calendar"] != true)..];
+        let mut info = None;
+        self.canvas.prune(icons);
+        // Reuse the same geometry buffer on every magnification frame.
+        let mut weights = std::mem::take(&mut self.dock_weights);
+        weights.clear();
+        for i in 0..a.len() + keys.len() {
+            let x = start + 13. + step * (0.5 + i as f32) + if i >= a.len() { 12. } else { 0. };
+            let dist = (x - focus) / step.max(1.);
+            weights.push((
+                x,
+                (n(&p["zoom"]) - 1.) * self.zoom * (-dist * dist * 0.6).exp() * size,
+            ));
+        }
+        let sum = weights.iter().map(|(_, m)| m).sum::<f32>();
+        let stretch = (sum * 0.5).min((start - 5.).max(0.));
+        let glass = if side {
+            R(plate.0, plate.1 - stretch, thick, span + stretch * 2.)
+        } else {
+            R(plate.0 - stretch, plate.1, span + stretch * 2., thick)
+        };
+        if !self.canvas.base_sheet(glass, 25., p, false) {
+            super::bar::glass(&mut self.canvas, glass, 25., p, false);
+        }
+        if self.zoom > 0. && move_on && n(&p["dockOpacity"]) > 0. {
+            let width = size * 3.4;
+            let beam = xy(focus - width / 2., edge - thick * 0.21, width, thick * 1.2);
+            let amount = self.zoom * (n(&p["dockOpacity"]) / 48.).min(1.);
+            self.canvas
+                .illuminate(glass, beam, 25., Ink::Focus, amount * 0.54);
+            self.canvas.illuminate(
+                glass,
+                xy(focus - width / 2., edge - 1., width, 4.2),
+                25.,
+                Ink::Edge,
+                amount,
+            );
+        }
+        let mut shift = -sum / 2.;
+        let mut active = None;
+        for (i, (base, grow)) in weights.iter().copied().enumerate() {
+            let mut x = base + shift + grow / 2.;
+            shift += grow;
+            let builtin = i >= a.len();
+            let id = if builtin {
+                keys[i - a.len()].0.to_owned()
+            } else {
+                format!("app:{i}")
+            };
+            if i == a.len() {
+                self.canvas.fill(
+                    xy(x - (step + grow) / 2. - 6., edge + 11., 1., thick - 22.),
+                    0.,
+                    0x8298aec9,
+                );
+            }
+            let down = self.pressed.as_ref().is_some_and(|q| q.0.id == id);
+            let mut z = size + grow;
+            let mut lift = 0.;
+            if down {
+                z *= 0.93;
+                x = axis;
+            }
+            let mut ring = None;
+            if self.click == id && move_on && !down {
+                let since = self.click_time.elapsed().as_secs_f32();
+                if p["bounce"] == true && since < 0.48 {
+                    lift = z * motion::jump(since / 0.48);
+                    self.animate();
+                }
+                if self.fx.clicks && since < 0.29 {
+                    ring = Some(since / 0.29);
+                    z *= motion::tap(since / 0.245, true);
+                    self.animate();
+                }
+            }
+            let y = edge + thick / 2. - dir * ((z - size) * 0.5 + lift);
+            x = x.clamp(z * 0.5, length.max(z) - z * 0.5);
+            let tile = xy(x - z / 2., y - z / 2., z, z);
+            if let Some(t) = ring {
+                let u = motion::ease(t);
+                let halo = tile.zoom(0.78 + 0.38 * u);
+                self.canvas
+                    .fill(halo, halo.2 * 0.31, motion::tint(0x616bcbff, 1. - t));
+                self.canvas
+                    .outline(halo, halo.2 * 0.31, 1.8, motion::tint(0xf5d7f7ff, 1. - t));
+            }
+            let hit = xy(
+                base - step / 2.,
+                edge - (if !left { grow } else { 0. }),
+                step,
+                thick + grow,
+            );
+            if self.hover == id || self.tip == Some(i) {
+                let name = if builtin {
+                    keys[i - a.len()].1.to_owned()
+                } else {
+                    label(&a[i]["name"], "应用")
+                };
+                info = Some((i, x, name, size + grow, z + lift));
+            }
+            if builtin {
+                self.builtin(tile, &id, s(&p["dockPack"]));
+                self.hit(hit, &id, "system", json!(id));
+            } else {
+                if !list(&a[i]["wins"]).is_empty() {
+                    self.canvas.fill(
+                        xy(
+                            x - 2.5,
+                            edge + thick / 2. + dir * (thick / 2. - 6.) - 2.,
+                            5.,
+                            4.,
+                        ),
+                        2.,
+                        0xe875baff,
+                    );
+                }
+                if down {
+                    active = Some((i, tile));
+                } else {
+                    self.tile(tile, &a[i], icons, s(&p["dockPack"]));
+                }
+                self.hit(hit, &id, "open", a[i]["path"].clone());
+            }
+        }
+        self.dock_weights = weights;
+        if let Some((i, tile)) = active {
+            self.tile(tile, &a[i], icons, s(&p["dockPack"]));
+        }
+        if let Some((i, x, name, base_size, extent)) = info {
+            if self.pressed.is_some() {
+                return;
+            }
+            let window = a.get(i).and_then(|item| list(&item["wins"]).first());
+            let show = window.is_some() && p["preview"] == true;
+            let waited = self.hover_time.elapsed().as_millis() as u64;
+            let preview = show && (self.tip == Some(i) || waited >= 300);
+            if show && !preview {
+                self.later(301 - waited);
+            }
+            let (w, h) = if preview {
+                (190., 134.)
+            } else {
+                (
+                    (name.chars().count() as f32 * 11. + 32.).clamp(68., 174.),
+                    30.,
+                )
+            };
+            // DWM owns the thumbnail coordinates; keep that target stable.
+            // A plain label can travel with the icon, including the click halo.
+            let z = if preview {
+                base_size
+            } else {
+                base_size.max(extent)
+            };
+            let ofs = (z + 11.).max(thick) + 18.;
+            let boxr = if side {
+                R(if left { ofs } else { self.w - ofs - w }, x - h / 2., w, h)
+            } else {
+                R(x - w / 2., self.h - ofs - h, w, h)
+            };
+            let reveal = if self.fx.enabled && waited < 145 && !preview {
+                self.animate();
+                motion::ease(waited as f32 / 145.)
+            } else {
+                1.
+            };
+            let r = R(
+                boxr.0.clamp(2., (self.w - w - 2.).max(2.)),
+                boxr.1.clamp(2., (self.h - h - 2.).max(2.)),
+                w,
+                h,
+            );
+            let r = if !preview {
+                let dist = dir * 4. * (1. - reveal);
+                if side {
+                    r.shift(dist, 0.)
+                } else {
+                    r.shift(0., dist)
+                }
+            } else {
+                r
+            };
+            self.canvas.shadow(r, 13.);
+            self.canvas.gradient(r, 13., 0xed263b55, 0xe910192c);
+            self.canvas.rim(r, 13., 0.42);
+            self.canvas.edge(r, 13., 0x50ffffff);
+            self.canvas
+                .text(R(r.0 + 6., r.1, w - 12., 29.), &name, 12., WHITE, 1, 1);
+            if let Some(win) = window.filter(|_| preview) {
+                self.hit(r, &format!("tip:{i}"), "toggle", win["hwnd"].clone());
+                if self.tip != Some(i) {
+                    self.tip = Some(i);
+                    self.call(
+                        "preview",
+                        json!({"hwnd":win["hwnd"],"rect":[r.0+6.,r.1+29.,w-12.,h-35.]}),
+                    );
+                }
+            }
+        }
+    }
+}
