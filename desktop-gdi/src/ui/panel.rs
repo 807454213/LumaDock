@@ -534,6 +534,7 @@ impl View {
                         item,
                         icons,
                         s(&d["prefs"]["dockPack"]),
+                        0.,
                     );
                     self.canvas
                         .text(R(69., yy, w - 165., 46.), s(&item["name"]), 13., INK, 1, 0);

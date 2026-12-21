@@ -2,9 +2,15 @@
 
 Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口预览、音乐、日历、设备和临时文件放在桌面上下两端。
 
-**[下载 v0.18.0 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.18.0/LumaDock-0.18.0-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.18.0/LumaDock-0.18.0-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.18.1 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.18.1/LumaDock-0.18.1-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.18.1/LumaDock-0.18.1-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
 
 ![流光渐变图标与悬停放大效果](docs/images/hybrid-dock.png)
+
+## v0.18.1 的变化
+
+- 「流光渐变」去掉应用图标外面的渐变底色，保留原图轮廓和透明区域，在边缘加上细高光。
+- 鼠标悬停时，光晕跟随图标的颜色和形状。快速移开时，光晕从当前亮度淡出。图标加载时就会准备好光效，放大时直接复用。
+- 在「偏好设置 → 图标与排列 → Dock 图标」中选择「流光渐变」。已经选用这套图标的用户升级后直接生效。
 
 ## v0.18.0 的变化
 

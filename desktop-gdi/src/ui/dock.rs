@@ -29,11 +29,25 @@ impl View {
             self.canvas.rim(r, radius, 0.54);
         }
     }
-    pub(super) fn tile(&mut self, r: R, item: &V, icons: &HashMap<String, String>, pack: &str) {
+    fn tool_halo(&self, r: R, key: &str, light: f32) {
+        if light > 0.002 {
+            self.canvas
+                .illuminate(r, r.zoom(1.66), 0., Ink::Halo(palette(key).0), light * 0.65);
+        }
+    }
+    pub(super) fn tile(
+        &mut self,
+        r: R,
+        item: &V,
+        icons: &HashMap<String, String>,
+        pack: &str,
+        light: f32,
+    ) {
         let path = s(&item["path"]);
         let all = list(&item["members"]);
         let radius = r.2 * 0.244;
         if !all.is_empty() {
+            self.tool_halo(r, "", light);
             self.canvas.gradient(r, radius, 0xffd6e8ff, 0xff7e99bc);
             self.canvas.rim(r, radius, 0.72);
             self.canvas.edge(r, radius, 0xc2ffffff);
@@ -49,6 +63,7 @@ impl View {
                     t,
                     icons,
                     "original",
+                    0.,
                 );
             }
             return;
@@ -60,6 +75,11 @@ impl View {
         let custom = item["customIcon"] == true;
         let url = icons.get(path).map_or("", String::as_str);
         if pack == "aurora" {
+            // The original (including personal art) owns the entire tile.
+            // Only synthesize a brand tile when there is no usable bitmap.
+            if self.canvas.app_image(r, path, url, Some(light)) {
+                return;
+            }
             let mark = if self.source.role != Role::Dock || path.is_empty() {
                 studio::brand(name, path)
             } else if let Some(&cached) = self.dock_brands.get(path) {
@@ -71,20 +91,13 @@ impl View {
             };
             let key = mark.map_or("", |(_, key)| key);
             let tile = r.zoom(0.96);
+            self.tool_halo(tile, key, light);
             self.jewel(tile, key);
             if !custom {
                 if let Some((i, _)) = mark {
                     if self.canvas.mark(tile.zoom(0.66), i, WHITE) {
                         return;
                     }
-                }
-            }
-            if !url.is_empty() {
-                let art = tile.zoom(0.73);
-                self.canvas
-                    .illuminate(tile, tile.pad(-2.), radius, Ink::Gleam, 0.46);
-                if self.canvas.image(art, path, url) {
-                    return;
                 }
             }
             self.canvas.text(
@@ -110,11 +123,9 @@ impl View {
             self.canvas.edge(r, radius, 0x99ffffff);
         }
         if (pack != "mono" || custom)
-            && self.canvas.image(
-                if styled { r.pad(r.2 * 0.105) } else { r },
-                path,
-                icons.get(path).map_or("", String::as_str),
-            )
+            && self
+                .canvas
+                .image(if styled { r.pad(r.2 * 0.105) } else { r }, path, url)
         {
             return;
         }
@@ -265,6 +276,7 @@ impl View {
         }
         let focus = self.fx.dock_axis.unwrap_or(axis);
         if self.slide == 1. {
+            self.dock_weights.clear();
             return;
         }
         let dir = if left { -1. } else { 1. };
@@ -291,16 +303,13 @@ impl View {
         self.canvas.prune(icons);
         // Reuse the same geometry buffer on every magnification frame.
         let mut weights = std::mem::take(&mut self.dock_weights);
-        weights.clear();
-        for i in 0..a.len() + keys.len() {
-            let x = start + 13. + step * (0.5 + i as f32) + if i >= a.len() { 12. } else { 0. };
-            let dist = (x - focus) / step.max(1.);
-            weights.push((
-                x,
-                (n(&p["zoom"]) - 1.) * self.zoom * (-dist * dist * 0.6).exp() * size,
-            ));
+        weights.resize(a.len() + keys.len(), (0., 0., 0.));
+        for (i, (x, grow, _)) in weights.iter_mut().enumerate() {
+            *x = start + 13. + step * (0.5 + i as f32) + if i >= a.len() { 12. } else { 0. };
+            let dist = (*x - focus) / step.max(1.);
+            *grow = (n(&p["zoom"]) - 1.) * self.zoom * (-dist * dist * 0.6).exp() * size;
         }
-        let sum = weights.iter().map(|(_, m)| m).sum::<f32>();
+        let sum = weights.iter().map(|(_, m, _)| m).sum::<f32>();
         let stretch = (sum * 0.5).min((start - 5.).max(0.));
         let glass = if side {
             R(plate.0, plate.1 - stretch, thick, span + stretch * 2.)
@@ -326,7 +335,9 @@ impl View {
         }
         let mut shift = -sum / 2.;
         let mut active = None;
-        for (i, (base, grow)) in weights.iter().copied().enumerate() {
+        let pack = s(&p["dockPack"]);
+        for (i, weight) in weights.iter_mut().enumerate() {
+            let (base, grow, _) = *weight;
             let mut x = base + shift + grow / 2.;
             shift += grow;
             let builtin = i >= a.len();
@@ -387,8 +398,25 @@ impl View {
                 };
                 info = Some((i, x, name, size + grow, z + lift));
             }
+            // A quick sweep can reverse a fade before it reaches full strength.
+            // Continue from each icon's last frame to avoid a flash on exit.
+            let aurora = pack == "aurora";
+            let lit = aurora && self.hover == id && target == 0.;
+            weight.2 = if aurora && move_on {
+                aurora::fade(weight.2, lit, dt)
+            } else if lit {
+                1.
+            } else {
+                0.
+            };
+            let t = weight.2;
+            if t > 0. && t < 1. {
+                self.animate();
+            }
+            let light = t * t * (3. - 2. * t);
             if builtin {
-                self.builtin(tile, &id, s(&p["dockPack"]));
+                self.tool_halo(tile, &id, light);
+                self.builtin(tile, &id, pack);
                 self.hit(hit, &id, "system", json!(id));
             } else {
                 if !list(&a[i]["wins"]).is_empty() {
@@ -404,16 +432,16 @@ impl View {
                     );
                 }
                 if down {
-                    active = Some((i, tile));
+                    active = Some((i, tile, light));
                 } else {
-                    self.tile(tile, &a[i], icons, s(&p["dockPack"]));
+                    self.tile(tile, &a[i], icons, pack, light);
                 }
                 self.hit(hit, &id, "open", a[i]["path"].clone());
             }
         }
         self.dock_weights = weights;
-        if let Some((i, tile)) = active {
-            self.tile(tile, &a[i], icons, s(&p["dockPack"]));
+        if let Some((i, tile, light)) = active {
+            self.tile(tile, &a[i], icons, pack, light);
         }
         if let Some((i, x, name, base_size, extent)) = info {
             if self.pressed.is_some() {

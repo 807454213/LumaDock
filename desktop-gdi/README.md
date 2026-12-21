@@ -1,6 +1,6 @@
 # Luma Dock · 混合渲染与进程内设备服务
 
-这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.18.0 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
+这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.18.1 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
 
 ## 构建和验证
 

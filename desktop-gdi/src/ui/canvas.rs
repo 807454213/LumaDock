@@ -118,6 +118,11 @@ impl Image {
         }
     }
 }
+enum CachedIcon {
+    Plain(Image),
+    Aurora(Box<super::studio::AuroraIcon>),
+    Unlit(Image),
+}
 #[derive(Default)]
 pub struct Canvas {
     dc: HDC,
@@ -141,7 +146,7 @@ pub struct Canvas {
     pub(super) path: *mut GpPath,
     brush: *mut GpSolidFill,
     fonts: HashMap<(u8, u16), *mut GpFont>,
-    icons: HashMap<String, Image>,
+    icons: HashMap<String, CachedIcon>,
 }
 impl Drop for Canvas {
     fn drop(&mut self) {
@@ -437,22 +442,44 @@ impl Canvas {
         }
     }
     pub fn image(&mut self, a: R, key: &str, url: &str) -> bool {
+        self.app_image(a, key, url, None)
+    }
+    pub(super) fn app_image(&mut self, a: R, key: &str, url: &str, light: Option<f32>) -> bool {
         if url.is_empty() {
             return false;
         }
-        if !self.icons.contains_key(key) {
+        let aurora = light.is_some();
+        let needs_load = match self.icons.get(key) {
+            None => true,
+            Some(CachedIcon::Plain(_)) => aurora,
+            Some(_) => !aurora,
+        };
+        if needs_load {
             let Some(image) = Image::load(url) else {
                 return false;
             };
-            if self.icons.len() >= 128 {
+            let icon = if aurora {
+                match super::studio::AuroraIcon::make(image.raw) {
+                    Some(lit) => CachedIcon::Aurora(Box::new(lit)),
+                    None => CachedIcon::Unlit(image),
+                }
+            } else {
+                CachedIcon::Plain(image)
+            };
+            if self.icons.len() >= 128 && !self.icons.contains_key(key) {
                 self.icons.clear();
             }
-            self.icons.insert(key.into(), image);
+            self.icons.insert(key.into(), icon);
         }
-        let Some(im) = self.icons.get(key) else {
-            return false;
-        };
-        unsafe { GdipDrawImageRect(self.g, im.raw, a.0, a.1, a.2, a.3) == 0 }
+        match self.icons.get(key) {
+            Some(CachedIcon::Aurora(im)) => {
+                im.draw(self.g, a, self.scale, light.unwrap_or_default())
+            }
+            Some(CachedIcon::Plain(im) | CachedIcon::Unlit(im)) => unsafe {
+                GdipDrawImageRect(self.g, im.raw, a.0, a.1, a.2, a.3) == 0
+            },
+            None => false,
+        }
     }
     pub fn prune(&mut self, icons: &HashMap<String, String>) {
         self.icons.retain(|k, _| icons.contains_key(k));
@@ -892,6 +919,50 @@ mod tests {
                 0
             );
             assert_eq!(value, expected);
+        }
+    }
+    #[test]
+    fn aurora_hover_only_lights_the_surround_and_drops_with_the_icon() {
+        let _com = crate::platform::Apartment::worker().unwrap();
+        let _runtime = Runtime::start().unwrap();
+        let mut c = Canvas::default();
+        let mut rgba = vec![0; 64 * 64 * 4];
+        for y in 8..56 {
+            for x in 8..56 {
+                let i = 4 * (y * 64 + x);
+                rgba[i..i + 4].copy_from_slice(&[11, 155, 241, 255]);
+            }
+        }
+        let src = crate::services::icons::rgba_uri(64, &rgba).unwrap();
+        for dpi in [1, 2] {
+            let mut sample = |light| {
+                let width = 96 * dpi;
+                c.begin(width, width, dpi as f32).unwrap();
+                assert!(c.app_image(R(16., 16., 64., 64.), "app", &src, light));
+                unsafe {
+                    GdipFlush(c.g, FlushIntentionSync);
+                    let offset = |x| 4 * ((48 * width + x) * dpi) as usize;
+                    (
+                        *c.ptr.add(offset(21) + 3),
+                        *c.ptr.add(offset(24) + 2),
+                        *c.ptr.add(offset(48) + 2),
+                    )
+                }
+            };
+            let orig = sample(None);
+            let rest = sample(Some(0.));
+            let hot = sample(Some(1.));
+            // Canvas::begin keeps alpha 1 for hit-testing transparent areas.
+            assert_eq!(orig.0, 1);
+            assert_eq!(rest.0, orig.0);
+            assert!(rest.1 > orig.1);
+            assert_eq!(rest.2, orig.2);
+            assert!(hot.0 > rest.0);
+            assert_eq!(sample(Some(0.)), rest);
+            assert_eq!(sample(None), orig);
+            assert_eq!(c.icons.len(), 1);
+            c.prune(&HashMap::new());
+            assert!(c.icons.is_empty());
         }
     }
     #[test]

@@ -1,5 +1,6 @@
 //! All user-facing surfaces share a native painter and a single STA.
 //! Pixels are redrawn only for changed state, input or a scheduled animation.
+mod aurora;
 mod bar;
 mod canvas;
 mod devices;
@@ -124,7 +125,7 @@ pub struct View {
     last: Option<Instant>,
     period: Duration,
     next_frame: Option<Instant>,
-    dock_weights: Vec<(f32, f32)>,
+    dock_weights: Vec<(f32, f32, f32)>,
     dock_brands: HashMap<String, Option<(usize, &'static str)>>,
     epoch: Instant,
     pub frames: u64,

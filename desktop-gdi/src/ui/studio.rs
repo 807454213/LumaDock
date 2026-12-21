@@ -53,6 +53,7 @@ pub(super) enum Ink {
     Selected,
     Focus,
     Gleam,
+    Halo(u32),
     Tile(u32, u32),
     Jewel(u32, u32),
     Edge,
@@ -65,6 +66,7 @@ enum Key {
         ink: u32,
         align: i32,
     },
+    Artwork,
     Light(Ink),
     Mark(usize, u32),
 }
@@ -219,6 +221,64 @@ impl Layer {
             GdipRestoreGraphics(g, state);
             ok == 0
         }
+    }
+}
+// Held by the same per-path cache as plain icons. Only opacity and the
+// destination rect change during magnification; the decoded input can drop.
+pub(super) struct AuroraIcon {
+    art: Layer,
+    halo: Layer,
+}
+impl AuroraIcon {
+    pub(super) fn make(image: *mut GpImage) -> Option<Self> {
+        use super::aurora;
+        let (mut w, mut h) = (0, 0);
+        unsafe {
+            if GdipGetImageWidth(image, &mut w) != 0
+                || GdipGetImageHeight(image, &mut h) != 0
+                || w == 0
+                || h == 0
+            {
+                return None;
+            }
+        }
+        let downsample = w > 256 || h > 256;
+        let (w, h) = (w.min(256), h.min(256));
+        let mut art = Layer::new(Key::Artwork, (w, h), vec![0; (w * h * 4) as usize])?;
+        unsafe {
+            let mut g = null_mut();
+            if GdipGetImageGraphicsContext(art.raw.cast(), &mut g) != 0 {
+                return None;
+            }
+            GdipSetCompositingMode(g, CompositingModeSourceCopy);
+            GdipSetPageUnit(g, UnitPixel);
+            GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+            GdipSetInterpolationMode(
+                g,
+                if downsample {
+                    InterpolationModeHighQualityBicubic
+                } else {
+                    InterpolationModeNearestNeighbor
+                },
+            );
+            let ok = GdipDrawImageRectI(g, image, 0, 0, w as i32, h as i32) == 0
+                && GdipFlush(g, FlushIntentionSync) == 0;
+            GdipDeleteGraphics(g);
+            if !ok {
+                return None;
+            }
+        }
+        let pixels = aurora::finish(&mut art.buffer, w as usize, h as usize);
+        let side = aurora::SIDE as u32;
+        let halo = Layer::new(Key::Artwork, (side, side), pixels)?;
+        Some(Self { art, halo })
+    }
+    pub(super) fn draw(&self, g: *mut GpGraphics, r: R, scale: f32, light: f32) -> bool {
+        if light > 0.002 {
+            self.halo
+                .paint(g, r.zoom(super::aurora::SCALE), scale, false, light);
+        }
+        unsafe { GdipDrawImageRect(g, self.art.raw.cast(), r.0, r.1, r.2, r.3) == 0 }
     }
 }
 struct Surface {
@@ -633,6 +693,7 @@ fn field(t: &ID2D1RenderTarget, kind: Ink, dim: (u32, u32)) -> Result<()> {
             )?;
             wash(0.16, -0.15, 0.33, 0.86, 0x1d97cfff)
         }
+        Ink::Halo(tint) => wash(0.5, 0.5, 0.49, 0.49, tint),
         Ink::Gleam => wash(0.5, 0.5, 0.49, 0.49, 0xbff5ffff),
         Ink::Edge => wash(0.5, 0.55, 0.49, 0.56, 0xebffffff),
         Ink::Focus => {
