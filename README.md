@@ -2,9 +2,24 @@
 
 Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口预览、音乐、日历、设备和临时文件放在桌面上下两端。
 
-**[下载 v0.18.1 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.18.1/LumaDock-0.18.1-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.18.1/LumaDock-0.18.1-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.19.0 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.0/LumaDock-0.19.0-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.0/LumaDock-0.19.0-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
 
 ![流光渐变图标与悬停放大效果](docs/images/hybrid-dock.png)
+
+## v0.19.0 灵动岛联动与天气预报
+
+- **滚轮切换活动**　鼠标停在灵动岛上，滚动查看音乐、定时关机、更新与下载进度、蓝牙设备、暂存架、电源和日期。约 8 秒后回到默认活动。
+- **长按控制音乐**　有曲目时，长按主胶囊即可展开大封面、播放控制和进度条。点时间仍可打开日历。
+- **设备与下载提醒**　连接耳机、插拔电源或拖入暂存文件时，灵动岛会短暂显示状态。支持识别系统下载目录中正在增长的 `.crdownload` 和 `.part` 文件，点击可打开下载目录。
+- **蓝牙设备图标**　自动识别耳机、音箱、鼠标、键盘等设备，也可手动指定图标。设备和驱动支持时会显示电量。
+- **七天天气**　查询并选择城市，点「七天」即可查看每天的最低温、最高温、天气图标与中文描述。点「收起」返回月历。
+
+<p align="center">
+  <img src="docs/images/0190-music.png" width="46%" alt="长按灵动岛展开音乐卡片">
+  <img src="docs/images/0190-weather.png" width="43%" alt="七天预报的温度和天气图标">
+</p>
+
+以上为原生窗口截图，曲目与天气均使用示例数据。灵动岛功能可在「偏好设置 → 灵动岛」中开启时间居中、动态状态和音乐活动后使用。
 
 ## v0.18.1 的变化
 

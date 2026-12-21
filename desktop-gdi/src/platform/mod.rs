@@ -45,6 +45,7 @@ pub enum Event {
     Hotkey,
     Display(bool),
     Resume,
+    PowerChanged,
     TrayRestart,
     Blur(u64),
 

@@ -256,6 +256,7 @@ pub struct Panel {
     pub frame: u64,
     pub from_dock: bool,
     pub from_center: bool,
+    pub expanded: bool,
     pub preview: bool,
     pub shelf_x: Option<f64>,
     pub group: Option<String>,
@@ -269,6 +270,7 @@ impl Panel {
             frame,
             from_dock: false,
             from_center: false,
+            expanded: false,
             preview: false,
             shelf_x: None,
             group: None,
@@ -355,7 +357,11 @@ impl Panel {
                         h += 45.;
                     }
                 }
-                (372., h)
+                if self.expanded && h >= 248. {
+                    (396., h + if h > 248. { 54. } else { 76. })
+                } else {
+                    (372., h)
+                }
             }
             Mode::Folders => {
                 let rows = folders.div_ceil(2).min(6) as f64;

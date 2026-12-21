@@ -71,6 +71,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, m: u32, w: WPARAM, l: LPARAM) 
             WM_DISPLAYCHANGE => send(Event::Display(true)),
             WM_SETTINGCHANGE if w == SPI_SETWORKAREA as usize => send(Event::Display(false)),
             WM_WTSSESSION_CHANGE if w == 8 => send(Event::Resume),
+            WM_POWERBROADCAST if w == PBT_APMPOWERSTATUSCHANGE as usize => {
+                send(Event::PowerChanged)
+            }
             WM_POWERBROADCAST if matches!(w, 7 | 18) => send(Event::Resume),
             WM_DEVICECHANGE if w == 0x0007 => send(Event::Display(true)),
             TRAY => match l as u32 {

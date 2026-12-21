@@ -22,7 +22,7 @@ impl App {
                 c.frames.push(start.elapsed().as_secs_f64() * 1000.);
                 c.paint.push(w.ui.paint_ms);
             }
-            if c.trace_role == Finder {
+            if c.trace_role == Finder && !crate::switch("--island-benchmark") {
                 w.ui.trace_frame();
             }
         }
@@ -78,6 +78,9 @@ impl App {
                 .canvas
                 .capture(&c.dir.join(format!("{name}.png")))?,
             Step::Hover(r, k) => {
+                if c.measuring.is_some() && r == Finder {
+                    c.changed += 1;
+                }
                 let (x, y) = find(r, k)?;
                 let w = self.shell.windows.get_mut(&r).unwrap();
                 w.ui.input(Input::Move(x, y), w.hwnd);
@@ -178,6 +181,74 @@ impl App {
                 self.ui.media["seekMax"] = json!(100);
                 self.mark(Quick);
             }
+            Step::Weather => self.seed_weather_check()?,
+            Step::Query => {
+                let w = self
+                    .shell
+                    .windows
+                    .get_mut(&Quick)
+                    .ok_or("missing calendar")?;
+                for c in "杭州".encode_utf16() {
+                    w.ui.input(Input::Char(c), w.hwnd);
+                }
+            }
+            Step::Scroll(delta) => {
+                let w = self.shell.windows.get_mut(&Quick).ok_or("missing panel")?;
+                w.ui.input(Input::Wheel(150, 235, delta), w.hwnd);
+            }
+            Step::Island(action) => {
+                let part = c.dir.join("downloads/fixture.crdownload");
+                match action {
+                    "press" | "up" | "forward" | "back" | "drop" => {
+                        let (x, y) = find(Finder, "island-time")?;
+                        let w = self.shell.windows.get_mut(&Finder).unwrap();
+                        let input = match action {
+                            "press" => Input::Down(x, y),
+                            "up" => Input::Up(x, y),
+                            "drop" => Input::Files(
+                                x,
+                                y,
+                                vec![c.dir.join("fixture.bin").to_string_lossy().to_string()],
+                            ),
+                            _ => Input::Wheel(x, y, if action == "forward" { -120 } else { 120 }),
+                        };
+                        w.ui.input(input, w.hwnd);
+                    }
+                    "unplug" | "plug" => self
+                        .shell
+                        .windows
+                        .get_mut(&Finder)
+                        .unwrap()
+                        .ui
+                        .test_supply(action == "plug"),
+                    "timer" => {
+                        self.ui.deadline = epoch_ms() + 28 * 60000;
+                        self.mark(Finder);
+                    }
+                    "buds" => {
+                        self.observe_accessories(&[], false);
+                        self.observe_accessories(&[json!({"id":"fixture-buds","name":"Xiaomi Buds 6","battery":76,"deviceIcon":"headphones","connected":true})],false);
+                    }
+                    "file" => {
+                        fs::File::create_new(&part)?.set_len(26_214_400)?;
+                    }
+                    "finish" => fs::rename(&part, c.dir.join("fixture.bin"))?,
+                    "finished" if self.ui.download.is_none() => (),
+                    "music" if find(Finder, "island-song").is_ok() => (),
+                    "download"
+                        if self.ui.download == Some((1, 26_214_400))
+                            && self.shell.windows[&Finder].ui.island_target("download") => {}
+                    key if key != "download"
+                        && self.shell.windows[&Finder].ui.island_target(key) => {}
+                    _ => {
+                        return Err(format!(
+                            "island target {action} absent, download {:?}",
+                            self.ui.download
+                        )
+                        .into())
+                    }
+                }
+            }
             Step::Music => {
                 self.store.set(|v| {
                     v.prefs["islandMusic"] = json!(true);
@@ -202,6 +273,27 @@ impl App {
                         .panel
                         .as_ref()
                         .is_some_and(|p| p.preview && p.mode == Mode::Folders),
+                    "bt-manual" | "bt-restored" => w.is_some_and(|q| {
+                        q.ui.has_device_override(if k == "bt-manual" {
+                            Some("watch")
+                        } else {
+                            None
+                        })
+                    }),
+                    "expanded" | "compact" => {
+                        self.ui.panel.as_ref().is_some_and(|p| {
+                            p.mode == Mode::Media && p.expanded == (k == "expanded")
+                        }) && w
+                            .is_some_and(|w| w.visible && w.ui.hits.iter().any(|h| h.id == "seek"))
+                    }
+                    "forecast-visible" => {
+                        find(Quick, "week").is_ok()
+                            && find(Quick, "source").is_ok()
+                            && find(Quick, "date41").is_err()
+                    }
+                    "cities-visible" => {
+                        find(Quick, "city0").is_ok() && find(Quick, "city7").is_ok()
+                    }
                     "fits" => w.is_some_and(|q| q.ui.content_fits()),
                     "day" => w.is_some_and(|q| q.ui.has_day()),
                     "settled" => {

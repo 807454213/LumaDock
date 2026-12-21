@@ -2,16 +2,19 @@
 //! Pixels are redrawn only for changed state, input or a scheduled animation.
 mod aurora;
 mod bar;
+mod bluetooth;
 mod canvas;
 mod devices;
 mod dock;
 mod interaction;
+mod island;
 mod material;
 mod motion;
 mod panel;
 mod settings;
 mod studio;
 mod symbols;
+mod weather;
 use crate::{
     model::{geometry::Rect, views::Role},
     platform::{self, Event, Source},
@@ -122,6 +125,7 @@ pub struct View {
     dirty: bool,
     focus: bool,
     deadline: Option<Instant>,
+    bluetooth_due: Option<Instant>,
     last: Option<Instant>,
     period: Duration,
     next_frame: Option<Instant>,
@@ -146,6 +150,7 @@ pub struct View {
     extra: V,
     edit: String,
     buffer: Vec<u16>,
+    island: island::State,
     toast: String,
     until: Instant,
     click: String,
@@ -172,6 +177,7 @@ impl View {
             dirty: true,
             focus: false,
             deadline: None,
+            bluetooth_due: None,
             last: None,
             period: refresh(),
             next_frame: None,
@@ -196,6 +202,7 @@ impl View {
             extra: json!({}),
             edit: String::new(),
             buffer: vec![],
+            island: Default::default(),
             toast: String::new(),
             until: now,
             click: String::new(),
@@ -261,6 +268,7 @@ impl View {
             self.frame = f;
             self.extra = json!({});
             self.requests.clear();
+            self.bluetooth_due = None;
             self.scroll = 0.;
             self.pressed = None;
             self.hover.clear();
@@ -284,7 +292,10 @@ impl View {
         {
             let (a, b) = (&self.data["devices"], &d["devices"]);
             let msg = if n(&d["shelfCount"]) > n(&self.data["shelfCount"]) {
-                Some("已暂存".into())
+                Some(format!(
+                    "已暂存 {} 项",
+                    n(&d["shelfCount"]) - n(&self.data["shelfCount"])
+                ))
             } else if a["muted"].is_boolean() && b["muted"] == true && a["muted"] != b["muted"] {
                 Some("已静音".into())
             } else if a["volume"].is_number()
@@ -302,7 +313,17 @@ impl View {
             };
             if let Some(msg) = msg {
                 self.notify(&msg);
+                self.island.event = if msg.contains("暂存") {
+                    "shelf"
+                } else if msg.contains("亮度") {
+                    "brightness"
+                } else {
+                    "volume"
+                };
             }
+        }
+        if self.source.role == Role::Finder {
+            self.island_events(&d);
         }
         if self.source.role == Role::Finder && self.data == d && self.frames > 0 {
             return;
@@ -326,6 +347,7 @@ impl View {
         ));
     }
     fn notify(&mut self, t: &str) {
+        self.island.event = "";
         self.toast = t.into();
         self.until = Instant::now() + Duration::from_secs(2);
         self.dirty = true;
@@ -346,9 +368,18 @@ impl View {
                         self.dirty = true;
                     }
                 }
+                "bluetooth-icon" => self.icon_saved(a),
                 "connections" | "weather-week" | "weather-day" | "weather-search"
                 | "weather-city" | "weather-source" => {
                     if !a.is_null() {
+                        if cmd == "connections" && self.data["quickMode"] == "bluetooth" {
+                            self.bluetooth_due = Some(Instant::now() + Duration::from_secs(12));
+                        }
+                        if (cmd == "weather-week" && self.extra["search"] != true)
+                            || (cmd == "weather-search" && self.extra["search"] == true)
+                        {
+                            self.extra["weather-reveal"] = json!(true);
+                        }
                         self.extra[&cmd] = a.clone();
                         self.dirty = true;
                     }
@@ -568,6 +599,16 @@ fn refresh() -> Duration {
 
 #[cfg(feature = "verification")]
 impl View {
+    pub fn island_target(&self, key: &str) -> bool {
+        self.hits.iter().any(|h| {
+            h.id == "island-activity"
+                && (if key == "download" {
+                    h.cmd == "downloads"
+                } else {
+                    h.arg["mode"] == key
+                })
+        })
+    }
     pub fn content_fits(&self) -> bool {
         self.limit < 1.
             && self

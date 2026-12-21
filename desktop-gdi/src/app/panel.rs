@@ -5,6 +5,7 @@ use super::*;
 #[derive(Debug, PartialEq)]
 pub(super) enum Origin {
     Bar,
+    Expanded,
     Dock(Option<String>),
     Center,
     Shortcut,
@@ -67,7 +68,7 @@ impl App {
                 Origin::Dock(g) => g == &old.group,
                 _ => true,
             };
-            if same_group {
+            if same_group && (origin != Origin::Expanded || old.expanded) {
                 if !matches!(origin, Origin::Preview | Origin::Passive) {
                     self.close_panel();
                 }
@@ -78,6 +79,7 @@ impl App {
         let mut p = Panel::new(mode, x, self.panel.serial);
         p.preview = origin == Origin::Preview;
         p.from_center = origin == Origin::Center;
+        p.expanded = origin == Origin::Expanded;
         p.from_dock = dock;
         if p.preview {
             p.shelf_x = current.filter(|p| p.mode == Mode::Shelf).map(|p| p.x);
@@ -105,6 +107,9 @@ impl App {
     fn readers(&mut self, old: Option<Mode>, next: Option<Mode>) {
         if old == next {
             return;
+        }
+        if old == Some(Mode::Bluetooth) {
+            self.devices.networks.close_bluetooth();
         }
         if old.is_some_and(Mode::device) || next.is_some_and(Mode::device) {
             self.device_page(old, next);
@@ -139,6 +144,15 @@ impl App {
         }
     }
     pub(super) fn escape(&mut self) -> Result<()> {
+        if self.ui.is(Mode::Bluetooth)
+            && self
+                .shell
+                .windows
+                .get_mut(&Role::Quick)
+                .is_some_and(|w| w.ui.back_to_devices())
+        {
+            return Ok(());
+        }
         if let Some(p) = &self.ui.panel {
             if p.mode == Mode::Volume && p.sound == Sound::Mixer {
                 self.sound_page(Sound::Output);

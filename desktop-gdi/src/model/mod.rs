@@ -1,3 +1,4 @@
+pub mod bluetooth;
 pub mod geometry;
 pub mod pins;
 pub mod views;

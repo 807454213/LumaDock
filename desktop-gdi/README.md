@@ -1,6 +1,10 @@
 # Luma Dock · 混合渲染与进程内设备服务
 
-这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.18.1 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
+这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.19.0 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
+
+## 灵动岛联动验证
+
+`app/island.rs` 只向顶部栏传递设备摘要和下载大小。后台不扫描附近蓝牙设备，热插拔、音频端点和现有无线状态刷新共用合并读取。下载目录用系统变更通知唤醒短任务，关闭动态状态后释放监听。手势与活动优先级在 `ui/island.rs`。验证构建使用 `--benchmark --island-check` 在隔离配置下检查交互，使用 `--benchmark --island-benchmark` 采集连续展开收起的帧间隔。请勿在日常使用配置上运行验证。
 
 ## 构建和验证
 

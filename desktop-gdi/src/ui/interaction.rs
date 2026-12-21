@@ -143,6 +143,26 @@ impl View {
         self.click = hit.id.clone();
         self.click_time = Instant::now();
         match hit.cmd {
+            "bt-pick" => {
+                let Some(device) = list(&self.extra["connections"]["items"])
+                    .iter()
+                    .find(|r| r["id"] == a)
+                    .cloned()
+                else {
+                    return;
+                };
+                self.extra["btPick"] = device;
+                self.extra["btScroll"] = json!(self.scroll);
+                self.scroll = 0.;
+            }
+            "bt-back" => {
+                self.back_to_devices();
+            }
+            "bluetooth-icon"
+                if self
+                    .requests
+                    .values()
+                    .any(|(cmd, _)| cmd == "bluetooth-icon") => {}
             "tab" => {
                 if self.tab != s(&a) {
                     self.fx.page = Some(Instant::now());
@@ -156,7 +176,18 @@ impl View {
                 self.edit = hit.id;
                 self.buffer = s(&a).encode_utf16().collect();
             }
+            "weather-week" => {
+                self.edit.clear();
+                self.extra["search"] = json!(false);
+                if list(&self.extra["weather-week"]).is_empty() {
+                    self.call("weather-week", V::Null);
+                } else {
+                    self.extra["weather-week"] = V::Null;
+                }
+            }
             "search" => {
+                self.extra["weather-search"] = V::Null;
+                self.requests.retain(|_, (cmd, _)| cmd != "weather-search");
                 self.call("weather-search", json!(self.field()));
                 self.extra["search"] = json!(true);
             }
@@ -164,6 +195,11 @@ impl View {
                 self.extra["day"] = a;
             }
             "city" => {
+                // Ignore replies for the previous city, even if its name matches.
+                self.requests
+                    .retain(|_, (cmd, _)| !matches!(cmd.as_str(), "weather-week" | "weather-day"));
+                self.extra["weather-week"] = V::Null;
+                self.extra["weather-key"] = V::Null;
                 self.extra["search"] = json!(false);
                 self.edit.clear();
                 self.call("weather-city", a);
@@ -238,6 +274,9 @@ impl View {
                 self.point(x, y);
                 self.motion();
                 if let Some((h, x0, y0)) = self.pressed.clone() {
+                    if (self.point.0 - x0).hypot(self.point.1 - y0) > 6. {
+                        self.island.hold = None;
+                    }
                     if h.cmd == "slider"
                         && h.arg["cmd"] != "pref"
                         && h.arg["cmd"] != "media"
@@ -263,6 +302,7 @@ impl View {
                 }
             }
             Input::Leave => {
+                self.island.hold = None;
                 self.point = (-1000., -1000.);
                 self.motion();
             }
@@ -271,6 +311,11 @@ impl View {
                 self.motion();
                 self.dirty = true;
                 if let Some(hit) = self.at() {
+                    self.island.hold = matches!(
+                        hit.id.as_str(),
+                        "island-time" | "island-song" | "island-activity"
+                    )
+                    .then(|| Instant::now() + Duration::from_millis(440));
                     self.pressed = Some((hit, self.point.0, self.point.1));
                 } else if self.source.role == Role::Settings && self.point.1 < 56. {
                     unsafe {
@@ -280,6 +325,7 @@ impl View {
                 }
             }
             Input::Up(x, y) => {
+                self.island.hold = None;
                 self.point(x, y);
                 self.dirty = true;
                 if let Some((h, u, v)) = self.pressed.take() {
@@ -295,6 +341,7 @@ impl View {
                 }
             }
             Input::Right(x, y) => {
+                self.island.hold = None;
                 self.point(x, y);
                 let ht = self.at();
                 match self.source.role {
@@ -327,6 +374,12 @@ impl View {
             }
             Input::Wheel(x, y, delta) => {
                 self.point(x, y);
+                if self.source.role == Role::Finder
+                    && self.at().is_some_and(|h| h.id.starts_with("island-"))
+                {
+                    self.cycle_activity(delta);
+                    return;
+                }
                 if let Some(h) = self
                     .at()
                     .filter(|q| matches!(q.id.as_str(), "brightness" | "volume"))
@@ -367,6 +420,7 @@ impl View {
                 self.dirty = true;
             }
             Input::Over(x, y) => {
+                self.island.hold = None;
                 self.point(x, y);
                 let id = self.at().map_or(String::new(), |h| h.id);
                 let key = match id.as_str() {

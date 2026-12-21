@@ -121,6 +121,14 @@ impl App {
                 );
             }
             Timer::Radio => {
+                // Reuse the radio cadence as a fallback for missed hotplug messages.
+                if self
+                    .island
+                    .last_read
+                    .is_some_and(|t| t.elapsed() >= Duration::from_secs(29))
+                {
+                    self.accessory_event();
+                }
                 self.lane(1, None);
                 self.schedule(
                     t,

@@ -46,7 +46,7 @@ fn read(daily: &Value, day: NaiveDate) -> Value {
     if !low.is_number() || !high.is_number() {
         return Value::Null;
     }
-    json!({"min":low,"max":high,"code":daily["weather_code"][i],"rain":daily["precipitation_sum"][i],"probability":daily["precipitation_probability_max"][i]})
+    json!({"min":low,"max":high,"code":daily["weather_code"][i]})
 }
 fn render(lookup: Lookup, response: &Value) -> Value {
     let daily = &response["daily"];
@@ -110,7 +110,7 @@ fn build(cmd: &str, arg: &Value, city: &Value) -> std::result::Result<Request, V
         }
         Lookup::Day(date, offset)
     };
-    let params=format!("latitude={}&longitude={}&timezone={}&daily=weather_code,temperature_2m_min,temperature_2m_max,precipitation_sum",city["lat"],city["lon"],encode(zone.name()));
+    let params=format!("latitude={}&longitude={}&timezone={}&daily=weather_code,temperature_2m_min,temperature_2m_max",city["lat"],city["lon"],encode(zone.name()));
     if let Some(d) = archive {
         Ok(Request {
             host: "archive-api.open-meteo.com",
@@ -121,15 +121,44 @@ fn build(cmd: &str, arg: &Value, city: &Value) -> std::result::Result<Request, V
     } else {
         Ok(Request {
             host: "api.open-meteo.com",
-            path: format!(
-                "/v1/forecast?{params},precipitation_probability_max&past_days=7&forecast_days=16"
-            ),
+            path: format!("/v1/forecast?{params}&past_days=7&forecast_days=16"),
             ttl: 900,
             lookup,
         })
     }
 }
 impl App {
+    // Exercise the real calendar request, cache and renderer without a network
+    // dependency or changes to the desktop profile.
+    #[cfg(feature = "verification")]
+    pub(super) fn seed_weather_check(&mut self) -> Result<()> {
+        let city =
+            json!({"name":"杭州","region":"浙江","zone":"Asia/Shanghai","lat":30.27,"lon":120.16});
+        self.store.set(|c| c.prefs["weatherCity"] = city.clone())?;
+        let search =
+            build("weather-search", &json!("杭州"), &city).map_err(|_| "invalid test query")?;
+        let cities:Vec<_>=(0..8).map(|i|json!({"name":"杭州","admin1":format!("候选 {}",i+1),"country":"中国","latitude":30.27,"longitude":120.16,"timezone":"Asia/Shanghai"})).collect();
+        self.weather
+            .cache
+            .insert(search.path, (delayed(60000), json!({"results":cities})));
+        let q = build("weather-week", &Value::Null, &city).map_err(|_| "invalid test city")?;
+        let Lookup::Week(start) = q.lookup else {
+            return Err("invalid week".into());
+        };
+        let dates: Vec<_> = (0..7).map(|i| (start + Days::new(i)).to_string()).collect();
+        self.weather.cache.insert(
+            q.path,
+            (
+                delayed(60000),
+                json!({"daily":{
+                    "time":dates,"temperature_2m_min":[-6.3,-2.3,2.6,5.7,0.2,-3.4,-4.9],
+                    "temperature_2m_max":[5.5,10.6,12.7,10.1,9.9,3.8,6.8],
+                    "weather_code":[2,0,3,61,96,71,45]
+                }}),
+            ),
+        );
+        Ok(())
+    }
     pub(super) fn weather(&mut self, req: Reply, cmd: &str, arg: &Value) {
         if cmd == "weather-source" {
             self.external("https://open-meteo.com/", 0);
@@ -228,6 +257,15 @@ mod tests {
             .unwrap()
             .iter()
             .all(|d| d["weather"]["max"].is_number()));
+    }
+    #[test]
+    fn selected_day_and_week_use_the_same_weather_code() {
+        let start = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        let data = json!({"daily":{"time":["2026-12-21","2026-12-22"],"temperature_2m_min":[-6.3,-2.3],"temperature_2m_max":[5.5,10.6],"weather_code":[2,0]}});
+        let week = render(Lookup::Week(start), &data);
+        assert_eq!(week[0]["weather"]["code"], 2);
+        assert_eq!(week[1]["weather"]["code"], 0);
+        assert_eq!(render(Lookup::Day(start, 0), &data)["code"], 2);
     }
     #[test]
     fn validates_city_calendar_and_history() {

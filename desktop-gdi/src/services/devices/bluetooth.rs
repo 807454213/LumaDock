@@ -1,6 +1,8 @@
 //! Classic Bluetooth, BLE discovery and audio topology share one radio worker.
 //! Only Windows displays consent UI. Never pair or connect based on a display name.
+mod battery;
 use super::{super::live::wait, audio};
+use crate::model::bluetooth as icons;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -22,12 +24,13 @@ use windows_sys::Win32::{Devices::Bluetooth::*, Foundation::GetLastError};
 
 struct Device {
     row: Value,
+    address: Option<u64>,
     info: Option<BLUETOOTH_DEVICE_INFO>,
     filters: Vec<String>,
 }
 #[derive(Default)]
 pub struct Bluetooth {
-    nearby: HashMap<String, DeviceInformation>,
+    nearby: HashMap<String, (DeviceInformation, u16)>,
     expires: Option<Instant>,
 }
 struct Find(HBLUETOOTH_DEVICE_FIND);
@@ -83,9 +86,13 @@ fn classic(scan: bool) -> Result<Vec<Device>, &'static str> {
                 5 => "input",
                 _ => "other",
             };
-            let row = json!({"id":id,"name":if name.trim().is_empty(){"未命名蓝牙设备"}else{name.trim()},"kind":kind,
+            let mut row = json!({"id":id,"name":if name.trim().is_empty(){"未命名蓝牙设备"}else{name.trim()},"kind":kind,
                 "paired":paired,"connected":connected,"canPair":!paired&&!connected,"canConnect":false,"canDisconnect":false});
+            if let Some(icon) = icons::classic(d.ulClassofDevice) {
+                row["deviceIcon"] = json!(icon);
+            }
             devices.push(Device {
+                address: Some(addr),
                 row,
                 info: Some(d),
                 filters: vec![],
@@ -96,6 +103,13 @@ fn classic(scan: bool) -> Result<Vec<Device>, &'static str> {
         }
     }
     Ok(devices)
+}
+/// A cached local lookup only. No pairing, discovery, WinRT or audio topology.
+pub(crate) fn connected_classic() -> Option<Vec<Value>> {
+    let mut rows = classic(false).ok()?;
+    rows.retain(|d| d.row["connected"] == true);
+    battery::attach(&mut rows);
+    Some(rows.into_iter().map(|d| d.row).collect())
 }
 fn audio_routes(items: &mut [Device]) -> windows::core::Result<()> {
     unsafe {
@@ -160,6 +174,13 @@ fn request(d: &Device, connect: bool) -> bool {
     }
 }
 impl Bluetooth {
+    fn le_appearance(d: &DeviceInformation) -> u16 {
+        d.Properties()
+            .and_then(|p| p.Lookup(&HSTRING::from("System.Devices.Aep.Bluetooth.Le.Appearance")))
+            .and_then(|v| v.cast::<IPropertyValue>())
+            .and_then(|p| p.GetUInt16().or_else(|_| p.GetUInt32().map(|v| v as u16)))
+            .unwrap_or_default()
+    }
     fn ble(&mut self, items: &mut Vec<Device>, scan: bool) -> crate::Result<()> {
         let selector = BluetoothLEDevice::GetDeviceSelectorFromPairingState(!scan)?;
         let fields = [
@@ -180,7 +201,8 @@ impl Bluetooth {
             let name = d.Name()?.to_string();
             if scan {
                 if !name.trim().is_empty() && d.Pairing()?.CanPair()? {
-                    self.nearby.insert(id, d);
+                    let icon = Self::le_appearance(&d);
+                    self.nearby.insert(id, (d, icon));
                 }
                 continue;
             }
@@ -198,15 +220,28 @@ impl Bluetooth {
                 .to_string()
                 .replace([':', '-'], "")
                 .to_ascii_uppercase();
-            if key.len() == 12 && items.iter().any(|i| i.row["id"] == key) {
+            let address = (key.len() == 12)
+                .then(|| u64::from_str_radix(&key, 16).ok())
+                .flatten()
+                .filter(|n| *n != 0);
+            let appearance = Self::le_appearance(&d);
+            let icon = icons::appearance(appearance);
+            if let Some(item) = items
+                .iter_mut()
+                .find(|i| address.is_some() && i.address == address)
+            {
+                if item.row["deviceIcon"].is_null() && icon.is_some() {
+                    item.row["deviceIcon"] = json!(icon);
+                }
                 continue;
             }
-            let appearance = get(2)
-                .and_then(|p| p.GetUInt16().or_else(|_| p.GetUInt32().map(|x| x as u16)))
-                .unwrap_or_default();
-            let row = json!({"name":if name.trim().is_empty(){"低功耗蓝牙设备"}else{&name},"id":id,"paired":true,"connected":connected,
+            let mut row = json!({"name":if name.trim().is_empty(){"低功耗蓝牙设备"}else{&name},"id":id,"paired":true,"connected":connected,
             "kind":if appearance>>6==15{"input"}else{"ble"},"canPair":false,"canConnect":false,"canDisconnect":false});
+            if let Some(icon) = icon {
+                row["deviceIcon"] = json!(icon);
+            }
             items.push(Device {
+                address,
                 row,
                 info: None,
                 filters: vec![],
@@ -225,10 +260,14 @@ impl Bluetooth {
             self.expires = Some(Instant::now() + Duration::from_secs(120));
             let _ = self.ble(&mut items, true);
         }
-        for (id, d) in &self.nearby {
+        for (id, (d, appearance)) in &self.nearby {
             if !items.iter().any(|i| i.row["id"] == *id) {
-                let row = json!({"id":id,"name":d.Name().unwrap_or_default().to_string(),"paired":false,"connected":false,"kind":"ble","canPair":true,"canConnect":false,"canDisconnect":false});
+                let mut row = json!({"id":id,"name":d.Name().unwrap_or_default().to_string(),"paired":false,"connected":false,"kind":"ble","canPair":true,"canConnect":false,"canDisconnect":false});
+                if let Some(icon) = icons::appearance(*appearance) {
+                    row["deviceIcon"] = json!(icon);
+                }
                 items.push(Device {
+                    address: None,
                     row,
                     info: None,
                     filters: vec![],
@@ -249,7 +288,7 @@ impl Bluetooth {
             if d.row["canPair"] != true {
                 return Err("此设备暂不支持配对。");
             }
-            if let Some(le) = self.nearby.get(id) {
+            if let Some((le, _)) = self.nearby.get(id) {
                 let op = le
                     .Pairing()
                     .and_then(|p| p.PairAsync())
@@ -314,6 +353,7 @@ impl Bluetooth {
         } else {
             self.action(&mut items, req).err()
         };
+        battery::attach(&mut items);
         json!({"items":items.into_iter().map(|i|i.row).collect::<Vec<_>>(),"error":error})
     }
 }

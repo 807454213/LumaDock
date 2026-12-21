@@ -395,6 +395,9 @@ impl App {
         if d.tucked != tucked {
             d.tucked = tucked;
             self.sync_media();
+            if !tucked {
+                self.accessory_event();
+            }
 
             if let Some(win) = self.shell.windows.get_mut(&Role::Finder) {
                 if tucked {

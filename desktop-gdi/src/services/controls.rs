@@ -37,6 +37,7 @@ impl IAudioEndpointVolumeCallback_Impl for Change_Impl {
 struct Routes(Publisher, Arc<AtomicBool>);
 impl IMMNotificationClient_Impl for Routes_Impl {
     fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> ComResult<()> {
+        (self.0)(json!({"event":"routes"}));
         Ok(())
     }
     fn OnDeviceAdded(&self, _: &PCWSTR) -> ComResult<()> {

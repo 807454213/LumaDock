@@ -1,12 +1,19 @@
 use super::*;
 use chrono::{Datelike, Local, Timelike};
 use windows_sys::Win32::System::Power::*;
-pub(super) fn power() -> (u8, bool) {
+fn supply() -> Option<(u8, bool, bool)> {
     let mut p = SYSTEM_POWER_STATUS::default();
-    unsafe {
-        GetSystemPowerStatus(&mut p);
+    if unsafe { GetSystemPowerStatus(&mut p) } == 0 || p.ACLineStatus > 1 {
+        return None;
     }
-    (p.BatteryLifePercent, p.ACLineStatus == 1)
+    Some((
+        p.BatteryLifePercent,
+        p.ACLineStatus == 1,
+        p.ACLineStatus == 1 && p.BatteryFlag != 255 && p.BatteryFlag & 8 != 0,
+    ))
+}
+pub(super) fn power() -> (u8, bool) {
+    supply().map_or((255, false), |(level, ac, _)| (level, ac))
 }
 pub(super) fn glass(c: &mut Canvas, r: R, radius: f32, p: &V, bar: bool) {
     let a = n(&p[if bar { "barOpacity" } else { "dockOpacity" }]);
@@ -257,8 +264,7 @@ impl View {
         let enabled = |id: &str| !list(&l["hidden"]).iter().any(|x| x == id);
         let center = p["centerClock"] == true && enabled("calendar");
         let dynamic = center && p["clockStatus"] == true;
-        let music =
-            p["islandMusic"] == true && !s(&m["title"]).is_empty() && !s(&m["source"]).is_empty();
+        let music = island::music_on(d);
         if (!music || !dynamic) && !self.media_key.is_empty() {
             self.canvas.release_artwork();
             self.media_key.clear();
@@ -268,48 +274,38 @@ impl View {
         let countdown =
             ((d["deadline"].as_i64().unwrap_or_default() - now.timestamp_millis() + 59999) / 60000)
                 .max(0);
-        let update = d["updateProgress"].is_object();
-        let mut note = String::new();
-        let mut mode = "calendar";
         let hover = self.hover.starts_with("island");
-        if dynamic {
-            if !self.over.is_empty() {
-                mode = if self.over == "folders" {
-                    "folders"
-                } else {
-                    "shelf"
-                };
-                note = if mode == "folders" {
-                    "松手收藏文件夹"
-                } else {
-                    "松手暂存"
-                }
-                .into();
-            } else if !self.toast.is_empty() {
-                note = self.toast.clone();
-                mode = if note.contains("收藏") {
-                    "folders"
-                } else if note.contains("暂存") {
-                    "shelf"
-                } else if note.contains("亮度") {
-                    "brightness"
-                } else {
-                    "volume"
-                }
-            } else if music {
-                note = s(&m["title"]).into();
-                mode = "media";
-            } else if countdown > 0 {
-                note = format!("关机 {countdown} 分");
-                mode = "power";
-            } else if update {
-                note = format!("更新 {}%", d["updateProgress"]["percent"]);
-                mode = "update";
-            }
+        let supply = supply();
+        #[cfg(feature = "verification")]
+        let supply = self.island.test_power.or(supply);
+        let (level, ac, charging) = supply.unwrap_or((255, false, false));
+        if dynamic && supply.is_some() && self.island.power.replace(ac).is_some_and(|old| old != ac)
+        {
+            self.notify("供电变化");
+            self.island.event = "battery";
         }
+        let face = if dynamic {
+            self.activity(d, countdown, music, (level, ac, charging))
+        } else {
+            island::Face {
+                mode: "calendar",
+                label: String::new(),
+                symbol: "",
+                detail: String::new(),
+                extra: None,
+            }
+        };
+        let mode = face.mode;
+        let note = face.label;
+        let detail_width = if face.detail.is_empty() {
+            0.
+        } else {
+            estimate(&face.detail, 12.) + 10.
+        };
         let tw = estimate(&time, 14.) + 19.;
         let nw = if !note.is_empty() {
             estimate(&note, 12.).min(150.)
+                + detail_width
                 + 40.
                 + if mode == "media" {
                     if hover {
@@ -343,13 +339,6 @@ impl View {
         }
         let cw = self.pill;
         let cy = h * 0.5;
-        let (level, ac) = power();
-        if let Some(old) = self.extra["ac"].as_bool() {
-            if old != ac {
-                self.notify(if ac { "接通电源" } else { "电池供电" })
-            }
-        }
-        self.extra["ac"] = json!(ac);
         for side in ["left", "right"] {
             let mut entries = vec![];
             for item in list(&l[side]) {
@@ -391,7 +380,13 @@ impl View {
             }
             let total: f32 = entries.iter().map(|x| x.3).sum();
             let room = if center {
-                (self.w - cw) * 0.5 - 22.
+                (self.w - cw) * 0.5
+                    - 22.
+                    - if side == "right" && face.extra.is_some() {
+                        28.
+                    } else {
+                        0.
+                    }
             } else {
                 self.w * if side == "left" { 0.42 } else { 0.58 } - 16.
             };
@@ -628,7 +623,7 @@ impl View {
             use std::hash::{Hash, Hasher};
             let mut hasher = std::hash::DefaultHasher::new();
             (mode, hover).hash(&mut hasher);
-            if mode == "media" {
+            if matches!(mode, "media" | "bluetooth" | "battery") {
                 note.hash(&mut hasher);
             }
             let fingerprint = hasher.finish();
@@ -668,6 +663,14 @@ impl View {
                 "pearl" => 0.8,
                 _ => 0.48,
             };
+            let accent = island::accent(mode, tc == INK);
+            if !matches!(mode, "calendar" | "media") {
+                self.canvas.fill(
+                    base.pad(0.7),
+                    13.5,
+                    motion::tint(accent, if tc == INK { 0.065 } else { 0.095 }),
+                );
+            }
             self.canvas.rim(base, 14., strength);
             let sweep = (1. - reveal) * 0.4;
             self.canvas.illuminate(
@@ -768,7 +771,7 @@ impl View {
                             self.canvas.fill(
                                 R(tm.0 - 19. + i as f32 * 4., cy - 4. - v * 0.5, 2.4, 8. + v),
                                 2.,
-                                0xff84ead5,
+                                accent,
                             );
                         }
                         if anim {
@@ -776,16 +779,29 @@ impl View {
                         }
                     }
                 } else {
-                    self.icon(icon, mode, 14., tc);
+                    self.canvas.fill(icon, 10., motion::tint(accent, 0.16));
+                    self.icon(icon, face.symbol, 14., accent);
+                    if detail_width > 0. {
+                        tx.2 -= detail_width;
+                        if left.2 > detail_width + 32. {
+                            self.canvas.text(
+                                R(tm.0 - detail_width - 3., a.1, detail_width, 28.),
+                                &face.detail,
+                                12.,
+                                motion::tint(accent, 0.55 + 0.45 * reveal),
+                                3,
+                                1,
+                            );
+                        }
+                    }
                     if mode == "update" {
                         self.hit(left, "island-activity", "open-update", V::Null);
                         let level =
                             self.activity_meter(mode, n(&d["updateProgress"]["percent"]), dt);
-                        self.canvas.fill(
-                            R(tx.0, cy + 10., tx.2.max(0.) * level, 2.),
-                            1.,
-                            0xff61ccfc,
-                        );
+                        self.canvas
+                            .fill(R(tx.0, cy + 10., tx.2.max(0.) * level, 2.), 1., accent);
+                    } else if mode == "download" {
+                        self.hit(left, "island-activity", "downloads", V::Null);
                     } else {
                         self.quick_hit(left, "island-activity", mode);
                     }
@@ -795,7 +811,7 @@ impl View {
                 if matches!(mode, "volume" | "brightness") && dev[mode].is_number() {
                     let level = self.activity_meter(mode, n(&dev[mode]), dt);
                     self.canvas
-                        .fill(R(tx.0, cy + 10., tx.2.max(0.) * level, 2.), 1., 0xff61ccfc);
+                        .fill(R(tx.0, cy + 10., tx.2.max(0.) * level, 2.), 1., accent);
                 }
             }
             self.canvas.text(tm, &time, 14., tc, 5, 1);
@@ -806,7 +822,7 @@ impl View {
                     tc & 0xffffff | 0x77000000,
                 );
             }
-            if (mode == "media" && (countdown > 0 || update)) || (mode == "power" && update) {
+            if let Some(extra) = face.extra {
                 let start = *self.fx.badge.get_or_insert_with(Instant::now);
                 let t = if self.fx.enabled {
                     (start.elapsed().as_secs_f32() / 0.24).min(1.)
@@ -822,12 +838,21 @@ impl View {
                 self.canvas.shadow(r, 12.);
                 self.canvas.gradient(r, 12., u, v);
                 self.canvas.rim(r, 12., strength);
-                if countdown > 0 && mode != "power" {
-                    self.icon(r, "timer", 13., tc);
-                    self.quick_hit(r, "island-extra", "power")
-                } else {
-                    self.icon(r, "update", 13., tc);
-                    self.hit(r, "island-extra", "open-update", V::Null);
+                let ink = island::accent(extra, tc == INK);
+                self.icon(
+                    r,
+                    match extra {
+                        "power" => "timer",
+                        "media" => "media",
+                        _ => "download",
+                    },
+                    13.,
+                    ink,
+                );
+                match extra {
+                    "update" => self.hit(r, "island-extra", "open-update", V::Null),
+                    "download" => self.hit(r, "island-extra", "downloads", V::Null),
+                    _ => self.quick_hit(r, "island-extra", extra),
                 }
             } else {
                 self.fx.badge = None;

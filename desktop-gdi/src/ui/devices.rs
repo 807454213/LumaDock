@@ -218,12 +218,16 @@ impl View {
                 y += 47.;
                 if !on {
                     self.extra["read"] = V::Null;
+                    self.bluetooth_due = None;
                     return y;
                 }
                 if self.extra["read"] != true {
                     self.extra["read"] = json!(true);
                     self.extra["connections"] = V::Null;
                     self.call("connections", json!({"mode":k,"action":"list"}));
+                }
+                if !wifi {
+                    self.refresh_bluetooth();
                 }
                 if self.extra["network"].is_object() {
                     self.entry(R(22., y, w - 132., 34.), "password", "Wi-Fi 密码", "");
@@ -237,7 +241,9 @@ impl View {
                     );
                     y += 46.;
                 }
-                let reply = self.extra["connections"].clone();
+                // Draw directly from the current list; do not duplicate it on
+                // every pointer frame or device update.
+                let reply = self.extra["connections"].take();
                 let rows = list(&reply["items"]);
                 if wifi
                     && reply.is_object()
@@ -266,16 +272,14 @@ impl View {
                     );
                     y += 36.;
                 }
+                if !wifi {
+                    let end = self.bluetooth_list(rows, y);
+                    self.extra["connections"] = reply;
+                    return end;
+                }
                 for (i, t) in rows.iter().enumerate() {
                     let connected = t["connected"] == true;
-                    let paired = t["paired"] == true;
-                    let action = if connected {
-                        "disconnect"
-                    } else if !wifi && !paired && t["canPair"] == true {
-                        "pair"
-                    } else {
-                        "connect"
-                    };
+                    let action = if connected { "disconnect" } else { "connect" };
                     let row = R(20., y, w - 40., 52.);
                     self.canvas.inset(row, 15., self.hot(row) || connected);
                     if connected {
@@ -286,39 +290,29 @@ impl View {
                         .text(R(60., y + 3., w - 164., 25.), s(&t["name"]), 13., INK, 1, 0);
                     let sub = if connected {
                         "已连接".into()
-                    } else if wifi {
+                    } else {
                         format!(
                             "{}%  {}",
                             n(&t["signal"]),
                             if t["saved"] == true { "已保存" } else { "" }
                         )
-                    } else if paired {
-                        "已配对".into()
-                    } else {
-                        "附近设备".into()
                     };
                     self.canvas
                         .text(R(60., y + 25., w - 163., 22.), &sub, 11., MUTED, 0, 0);
-                    let need = wifi
-                        && !connected
+                    let need = !connected
                         && t["saved"] != true
                         && (t["secure"] == true || t["needsPassword"] == true);
                     self.button(
                         R(w - 97., y + 10., 69., 32.),
                         &format!("connect{i}"),
-                        if connected {
-                            "断开"
-                        } else if action == "pair" {
-                            "配对"
-                        } else {
-                            "连接"
-                        },
+                        if connected { "断开" } else { "连接" },
                         if need { "select-net" } else { "connections" },
                         json!({"mode":k,"action":action,"id":t["id"]}),
                         !connected,
                     );
                     y += 58.;
                 }
+                self.extra["connections"] = reply;
             }
             "volume" => {
                 let input = page == "input";

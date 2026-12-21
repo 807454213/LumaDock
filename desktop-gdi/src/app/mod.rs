@@ -11,6 +11,7 @@ mod desktop;
 mod devices;
 mod hardware;
 mod ipc;
+mod island;
 mod media;
 mod panel;
 mod radios;
@@ -102,6 +103,7 @@ enum Timer {
     Region,
     Layout,
     TrimPanels,
+    Accessory,
 }
 
 pub struct App {
@@ -112,6 +114,7 @@ pub struct App {
     panel: panel::Popup,
     devices: devices::Devices,
     media: media::Player,
+    island: island::Links,
     weather: weather::Weather,
     updates: updates::Updates,
     actions: actions::Actions,
@@ -154,6 +157,7 @@ impl App {
             panel: Default::default(),
             devices: Default::default(),
             media: Default::default(),
+            island: Default::default(),
             weather: Default::default(),
             updates: Default::default(),
             actions: Default::default(),
@@ -197,6 +201,7 @@ impl App {
         }
         app.start_devices();
         app.sync_media();
+        app.sync_island();
         app.refresh_windows();
         app.tick_pointer();
         Ok(app)
@@ -232,6 +237,7 @@ impl App {
                 }
             }
             let now = Instant::now();
+            self.check_downloads(now);
             let due: Vec<_> = self
                 .timers
                 .iter()
@@ -287,7 +293,11 @@ impl App {
             Helper::Windows => self.window_event(v),
             Helper::Media => self.media_event(string(&v["event"])),
             Helper::Controls if v["event"] == "audio" => self.schedule(Timer::Control, 65),
-            Helper::Controls if v["event"] == "radios" => self.schedule(Timer::Radio, 150),
+            Helper::Controls if v["event"] == "routes" => self.accessory_event(),
+            Helper::Controls if v["event"] == "radios" => {
+                self.schedule(Timer::Radio, 150);
+                self.accessory_event();
+            }
             _ => {}
         }
     }
@@ -326,6 +336,7 @@ impl App {
             | Timer::Brightness
             | Timer::Hotspot
             | Timer::Peak => self.device_timer(t),
+            Timer::Accessory => self.read_accessories(),
             Timer::Media => self.media_refresh(),
             Timer::Update => self.check_update(false),
             Timer::Transfer => self.transfer_progress(),
@@ -366,10 +377,19 @@ impl App {
                 }
             }
 
-            Event::Resume => self.resume(),
+            Event::PowerChanged => {
+                if let Some(w) = self.shell.windows.get_mut(&Role::Finder) {
+                    w.ui.power_changed();
+                }
+            }
+            Event::Resume => {
+                self.resume();
+                self.accessory_event();
+            }
             Event::Display(changed) => {
                 self.schedule(Timer::Layout, 75);
                 if changed {
+                    self.accessory_event();
                     self.schedule(Timer::Displays, 350);
                 }
             }

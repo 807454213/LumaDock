@@ -1,5 +1,6 @@
 mod audio;
 mod bluetooth;
+pub(crate) use bluetooth::connected_classic;
 mod displays;
 mod hotspot;
 mod power;

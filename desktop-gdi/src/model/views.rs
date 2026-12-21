@@ -20,6 +20,8 @@ pub struct Ui {
     pub hardware: Value,
     pub hotspot: Value,
     pub media: Value,
+    pub accessory: Value,
+    pub download: Option<(usize, u64)>,
     pub updates: Value,
     pub displays: Vec<Value>,
     pub shortcut: Option<String>,
@@ -41,6 +43,8 @@ impl Ui {
             hardware: json!({}),
             hotspot: json!({}),
             media: json!({}),
+            accessory: Value::Null,
+            download: None,
             updates: json!({"checking":false,"current":env!("CARGO_PKG_VERSION"),"runtime":"Rust","available":null,"progress":null}),
             displays: Vec::new(),
             shortcut: None,
@@ -85,7 +89,10 @@ impl Ui {
                     v["soundPage"] = json!(panel.sound);
                 }
             }
-            Media => v["media"] = self.media.clone(),
+            Media => {
+                v["media"] = self.media.clone();
+                v["expanded"] = json!(panel.expanded);
+            }
             Controls => v["hotspot"] = self.hotspot.clone(),
             Folders => {
                 v["activeFolderShortcut"] = json!(self.shortcut);
@@ -113,6 +120,14 @@ impl Ui {
                 let mut data = json!({"prefs":c.prefs,"devices":self.devices,"active":self.active,"media":self.media,
                     "shelfCount":c.shelf_paths.len(),"deadline":self.deadline,"quickOpen":self.panel.is_some(),
                     "quickMode":self.mode(),"nativePlate":self.bar_plate});
+                if c.island() {
+                    if !self.accessory.is_null() {
+                        data["accessory"] = self.accessory.clone();
+                    }
+                    if let Some((count, bytes)) = self.download {
+                        data["download"] = json!({"count":count,"bytes":bytes});
+                    }
+                }
                 let p = &self.updates["progress"];
                 if p["stats"].is_object() && p["percent"].is_number() {
                     data["updateProgress"] = json!({"label":p["label"],"percent":p["percent"]});

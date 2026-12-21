@@ -1,5 +1,73 @@
+use super::weather::weather_condition;
 use super::*;
 use chrono::{Datelike, Days, Local, Months};
+
+// The inset, its controls and the scroll range all use the same body metrics.
+// Coordinates below are relative to the top edge of the weather card.
+struct WeatherCard {
+    height: f32,
+    week: usize,
+}
+impl WeatherCard {
+    const TOP: f32 = 262. + 36.;
+    const PAD: f32 = 9.;
+    const BODY: f32 = Self::PAD + 32. + 9.;
+    // Match the calendar's row pitch so auto-reveal doesn't cut a date in half.
+    const CITY: f32 = 32.;
+    const CITY_LABEL: f32 = 36.;
+    const CITY_GAP: f32 = 2.;
+    const ROW: f32 = 31.;
+    const HEADINGS: f32 = 32.;
+    const SUMMARY: f32 = 39.;
+    const SOURCE: f32 = 26.;
+    fn new(extra: &V, has_city: bool) -> Self {
+        let searching = extra["search"] == true;
+        let week = if has_city && !searching {
+            list(&extra["weather-week"]).len()
+        } else {
+            0
+        };
+        let content = if searching {
+            let count = list(&extra["weather-search"]).len();
+            if count == 0 {
+                30.
+            } else {
+                Self::CITY_LABEL + Self::CITY * count as f32 - Self::CITY_GAP
+            }
+        } else if has_city {
+            Self::SUMMARY
+                + if week > 0 {
+                    8. + Self::HEADINGS + Self::ROW * week as f32
+                } else {
+                    0.
+                }
+                + Self::SOURCE
+        } else {
+            36.
+        };
+        Self {
+            height: Self::BODY + content + Self::PAD,
+            week,
+        }
+    }
+    fn footer(&self) -> f32 {
+        self.height - Self::PAD - Self::SOURCE
+    }
+    fn row(i: usize) -> f32 {
+        Self::BODY + Self::SUMMARY + 4. + Self::HEADINGS + i as f32 * Self::ROW
+    }
+    fn scroll(&self, origin: f32, h: f32, current: f32, reveal: bool) -> f32 {
+        let top = origin + Self::TOP;
+        let limit = (top + self.height - h + 16.).max(0.);
+        // On short displays keep the query controls reachable; the rest
+        // stays accessible through the existing panel scroll handler.
+        if reveal {
+            limit.min((top - 47.).max(0.))
+        } else {
+            current.min(limit)
+        }
+    }
+}
 pub(super) fn name(k: &str) -> &'static str {
     match k {
         "controls" => "控制中心",
@@ -171,12 +239,18 @@ impl View {
         let w = self.w;
         let bg = R(7., 5., w - 14., self.h - 12.);
         self.canvas.paper(bg, false);
-        let back = d["fromCenter"] == true || d["soundPage"] == "mixer";
+        let selecting = k == "bluetooth" && self.extra["btPick"].is_object();
+        let back = selecting || d["fromCenter"] == true || d["soundPage"] == "mixer";
         let ir = R(20., 12., 32., 32.);
         if back {
             self.canvas.inset(ir, 16., self.hot(ir));
             self.icon(ir, "back", 14., INK);
-            self.hit(ir, "back", "escape", V::Null);
+            self.hit(
+                ir,
+                "back",
+                if selecting { "bt-back" } else { "escape" },
+                V::Null,
+            );
         }
         let x = if back { 60. } else { 26. };
         self.canvas.text(
@@ -186,7 +260,7 @@ impl View {
                 w - x - if k == "controls" { 155. } else { 58. },
                 36.,
             ),
-            name(k),
+            if selecting { "设备图标" } else { name(k) },
             if w > 300. { 17. } else { 15. },
             INK,
             1,
@@ -228,6 +302,7 @@ impl View {
         self.canvas.clip(R(12., 47., w - 24., self.h - 59.));
         let y = (if k == "controls" { 59. } else { 51. }) - self.scroll;
         let end = match k {
+            "bluetooth" if selecting => self.icon_picker(y),
             "calendar" => self.calendar(d, y),
             "controls" | "volume" | "brightness" | "battery" | "wifi" | "bluetooth" => {
                 self.devices(d, k, y)
@@ -566,39 +641,46 @@ impl View {
                         .text(R(22., y, w - 44., 47.), "暂无播放内容", 14., MUTED, 0, 1);
                     y + 55.
                 } else {
-                    let cover = R(27., y + 7., 87., 87.);
+                    let expanded = d["expanded"] == true;
+                    let extra = if expanded { 76. } else { 0. };
+                    let size = if expanded { 148. } else { 87. };
+                    let cover = R(27., y + 7., size, size);
+                    let x = cover.0 + size + 13.;
+                    let tw = w - x - 27.;
+                    let top = y + if expanded { 28. } else { 0. };
+                    if expanded {
+                        self.canvas
+                            .gradient(cover.pad(-4.), 19., 0xafffffff, 0x668cbafc);
+                        self.canvas.rim(cover.pad(-4.), 19., 0.7);
+                    }
                     self.canvas.shadow(cover, 16.);
                     self.cover(m, cover, false);
-                    self.canvas.text(
-                        R(127., y + 4., w - 154., 30.),
-                        s(&m["title"]),
-                        16.,
-                        INK,
-                        1,
-                        0,
-                    );
-                    self.canvas.text(
-                        R(127., y + 34., w - 154., 22.),
-                        s(&m["artist"]),
-                        13.,
-                        MUTED,
-                        0,
-                        0,
-                    );
-                    self.canvas.text(
-                        R(127., y + 57., w - 154., 24.),
-                        s(&m["album"]),
-                        12.,
-                        MUTED,
-                        0,
-                        0,
-                    );
-                    self.media_buttons(R(w / 2. - 100., y + 112., 200., 48.), m, INK);
+                    self.canvas
+                        .text(R(x, top + 4., tw, 30.), s(&m["title"]), 16., INK, 1, 0);
+                    self.canvas
+                        .text(R(x, top + 34., tw, 22.), s(&m["artist"]), 13., MUTED, 0, 0);
+                    self.canvas
+                        .text(R(x, top + 57., tw, 24.), s(&m["album"]), 12., MUTED, 0, 0);
+                    let can_time =
+                        m["seek"] == true || n(&m["duration"]) > 0. || m["percent"] == true;
+                    if expanded && can_time {
+                        let note = playback_time(m);
+                        self.canvas
+                            .text(R(x, top + 88., tw, 24.), &note, 12., BLUE, 3, 0);
+                    }
+                    let y = y + extra;
+                    let controls = if expanded && can_time {
+                        y + 139.
+                    } else {
+                        y + 112.
+                    };
+                    self.media_buttons(R(w / 2. - 100., controls, 200., 48.), m, INK);
+                    let rail = R(24., if expanded { y + 92. } else { y + 168. }, w - 48., 30.);
                     if m["seek"] == true {
                         let mut a = m.clone();
                         a["action"] = json!("seek");
                         self.slider(
-                            R(24., y + 168., w - 48., 30.),
+                            rail,
                             "seek",
                             n(&m["position"]),
                             [n(&m["seekMin"]), n(&m["seekMax"]), 0.1],
@@ -606,11 +688,31 @@ impl View {
                             "seconds",
                             a,
                         );
-                        let note = playback_time(m);
+                        if !expanded {
+                            let note = playback_time(m);
+                            self.canvas.text(
+                                R(22., y + 198., w - 44., 22.),
+                                &note,
+                                12.,
+                                MUTED,
+                                0,
+                                1,
+                            );
+                        }
+                    } else if expanded && can_time {
+                        let pos = (n(&m["position"]) / n(&m["duration"]).max(1.)).clamp(0., 1.);
                         self.canvas
-                            .text(R(22., y + 198., w - 44., 22.), &note, 12., MUTED, 0, 1);
+                            .fill(R(rail.0, rail.cy() - 2., rail.2, 4.), 2., 0x267899c9);
+                        self.canvas
+                            .fill(R(rail.0, rail.cy() - 2., rail.2 * pos, 4.), 2., BLUE);
                     }
-                    y + if m["seek"] == true { 222. } else { 169. }
+                    y + if expanded && can_time {
+                        190.
+                    } else if m["seek"] == true {
+                        222.
+                    } else {
+                        169.
+                    }
                 }
             }
             _ => y,
@@ -626,6 +728,12 @@ impl View {
         }
     }
     fn calendar(&mut self, d: &V, y: f32) -> f32 {
+        let city = s(&d["prefs"]["weatherCity"]["name"]);
+        let card = WeatherCard::new(&self.extra, !city.is_empty());
+        let origin = y + self.scroll;
+        let reveal = self.extra["weather-reveal"].take() == true;
+        self.scroll = card.scroll(origin, self.h, self.scroll, reveal);
+        let y = origin - self.scroll;
         let today = Local::now().date_naive();
         let shift = self.extra["month"].as_i64().unwrap_or(0).clamp(-1200, 1200);
         let t = today.with_day(1).unwrap();
@@ -707,11 +815,11 @@ impl View {
             );
             self.hit(r, &format!("date{i}"), "day", json!(a.to_string()));
         }
-        let city = s(&d["prefs"]["weatherCity"]["name"]);
         let selected = chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d").unwrap_or(today);
         let weekday = ["一", "二", "三", "四", "五", "六", "日"]
             [selected.weekday().num_days_from_monday() as usize];
-        let y = y + 262.;
+        let card_top = y + WeatherCard::TOP;
+        let y = card_top - 36.;
         self.canvas.fill(R(25., y, w - 50., 1.), 0., 0x23496896);
         self.canvas.text(
             R(25., y + 1., w - 50., 34.),
@@ -721,20 +829,25 @@ impl View {
             1,
             0,
         );
-        self.icon(R(w - 101., y + 1., 26., 34.), "sun", 15., 0xffce7904);
+        if !city.is_empty()
+            && self.extra["search"] != true
+            && self.extra["weather-key"] != json!([city, day])
+        {
+            self.extra["weather-key"] = json!([city, day]);
+            self.extra["weather-day"] = V::Null;
+            self.call("weather-day", json!(day));
+        }
+        let current = &self.extra["weather-day"];
+        if current["max"].is_number() {
+            weather_condition(&current["code"])
+                .1
+                .draw(&self.canvas, R(w - 98., y + 1., 19., 34.));
+        }
         self.canvas
             .text(R(w - 72., y + 1., 49., 34.), "天气", 12.5, MUTED, 0, 0);
-        self.canvas.inset(
-            R(
-                20.,
-                y + 36.,
-                w - 40.,
-                if city.is_empty() { 89. } else { 116. },
-            ),
-            18.,
-            false,
-        );
-        let y = y + 45.;
+        self.canvas
+            .inset(R(20., card_top, w - 40., card.height), 18., false);
+        let y = card_top + WeatherCard::PAD;
         self.entry(
             R(29., y, w - 190., 32.),
             "query",
@@ -756,28 +869,42 @@ impl View {
         self.button(
             R(w - 93., y, 64., 32.),
             "week",
-            "七天",
+            if card.week > 0 { "收起" } else { "七天" },
             "weather-week",
             V::Null,
             false,
         );
-        let mut yy = y + 41.;
+        let body = card_top + WeatherCard::BODY;
         if self.extra["search"] == true {
             let found = self.extra["weather-search"].take();
+            if !list(&found).is_empty() {
+                self.canvas.text(
+                    R(34., body, w - 68., WeatherCard::CITY_LABEL),
+                    "选择城市",
+                    12.,
+                    INK,
+                    1,
+                    0,
+                );
+            }
             for (i, a) in list(&found).iter().enumerate() {
                 self.button(
-                    R(22., yy, w - 44., 32.),
+                    R(
+                        29.,
+                        body + WeatherCard::CITY_LABEL + i as f32 * WeatherCard::CITY,
+                        w - 58.,
+                        WeatherCard::CITY - WeatherCard::CITY_GAP,
+                    ),
                     &format!("city{i}"),
                     &format!("{}  {}", s(&a["name"]), s(&a["region"])),
                     "city",
                     a.clone(),
                     false,
                 );
-                yy += 35.;
             }
             if list(&found).is_empty() {
                 self.canvas.text(
-                    R(22., yy, w - 44., 26.),
+                    R(29., body, w - 58., 30.),
                     if found.is_null() {
                         "正在查询…"
                     } else {
@@ -791,45 +918,95 @@ impl View {
             }
             self.extra["weather-search"] = found;
         } else if !city.is_empty() {
-            if self.extra["weather-key"] != json!([city, day]) {
-                self.extra["weather-key"] = json!([city, day]);
-                self.extra["weather-day"] = V::Null;
-                self.call("weather-day", json!(day));
-            }
-            let weather = |v: &V| {
-                if v["max"].is_number() {
-                    format!("{}° ~ {}°   降水 {} mm", v["min"], v["max"], n(&v["rain"]))
-                } else {
-                    label(&v["message"], "等待天气数据")
-                }
-            };
-            let line = format!("{}   {}", day, weather(&self.extra["weather-day"]));
-            self.canvas
-                .text(R(21., yy, w - 42., 34.), &line, 13., INK, 1, 1);
-            yy += 39.;
-            for row in list(&self.extra["weather-week"]) {
+            let v = &self.extra["weather-day"];
+            if v["max"].is_number() {
+                let (condition, icon) = weather_condition(&v["code"]);
+                let summary = format!("{day}   {}° ~ {}°", v["min"], v["max"]);
+                let desc = self.canvas.bar_width(condition, false);
+                let lead = self
+                    .canvas
+                    .bar_width(&summary, false)
+                    .min((w - 54. - desc - 32.).max(0.));
+                let x = (w - lead - desc - 32.) * 0.5;
+                self.canvas
+                    .text(R(x, body, lead, 34.), &summary, 13., INK, 1, 0);
+                icon.draw(&self.canvas, R(x + lead + 8., body, 20., 34.));
                 self.canvas.text(
-                    R(24., yy, w - 48., 31.),
-                    &format!("{}    {}", s(&row["date"]), weather(&row["weather"])),
-                    12.,
-                    MUTED,
-                    0,
+                    R(x + lead + 32., body, desc, 34.),
+                    condition,
+                    13.,
+                    INK,
+                    1,
                     0,
                 );
-                yy += 31.;
+            } else {
+                let note = label(&v["message"], "等待天气数据");
+                self.canvas.text(
+                    R(27., body, w - 54., 34.),
+                    &format!("{day}   {note}"),
+                    13.,
+                    INK,
+                    1,
+                    1,
+                );
+            }
+            let width = w - 68.;
+            let columns = |top: f32| {
+                move |left: f32, right: f32| {
+                    R(
+                        34. + left * width,
+                        top,
+                        (right - left) * width,
+                        WeatherCard::ROW,
+                    )
+                }
+            };
+            if card.week > 0 {
+                self.canvas.fill(
+                    R(34., body + WeatherCard::SUMMARY - 1., width, 1.),
+                    0.,
+                    0x20426894,
+                );
+                let col = columns(card_top + WeatherCard::row(0) - WeatherCard::HEADINGS);
+                self.canvas.text(col(0., 0.30), "未来七天", 12., INK, 1, 0);
+                self.canvas
+                    .text(col(0.30, 0.68), "最低 / 最高", 11.5, MUTED, 0, 1);
+                self.canvas.text(col(0.78, 1.), "天气", 11.5, MUTED, 0, 0);
+            }
+            for (i, row) in list(&self.extra["weather-week"]).iter().enumerate() {
+                let col = columns(card_top + WeatherCard::row(i));
+                let v = &row["weather"];
+                self.canvas
+                    .text(col(0., 0.30), s(&row["date"]), 12., MUTED, 0, 0);
+                if v["max"].is_number() {
+                    self.canvas.text(
+                        col(0.30, 0.68),
+                        &format!("{}° ~ {}°", v["min"], v["max"]),
+                        12.,
+                        INK,
+                        1,
+                        1,
+                    );
+                    let (condition, icon) = weather_condition(&v["code"]);
+                    let caption = col(0.78, 1.);
+                    icon.draw(&self.canvas, R(caption.0 - 25., caption.1, 20., caption.3));
+                    self.canvas.text(caption, condition, 12., MUTED, 0, 0);
+                } else {
+                    self.canvas
+                        .text(col(0.30, 1.), "暂无天气数据", 12., MUTED, 0, 1);
+                }
             }
             self.button(
-                R(23., yy, w - 46., 26.),
+                R(29., card_top + card.footer(), w - 58., WeatherCard::SOURCE),
                 "source",
                 "天气数据  ·  Open-Meteo",
                 "weather-source",
                 V::Null,
                 false,
             );
-            yy += 28.;
         } else {
             self.canvas.text(
-                R(22., yy, w - 44., 36.),
+                R(29., body, w - 58., 36.),
                 "选择城市即可查看天气和未来七天预报",
                 12.,
                 MUTED,
@@ -837,6 +1014,82 @@ impl View {
                 1,
             );
         }
-        yy
+        card_top + card.height
+    }
+}
+
+#[cfg(test)]
+mod weather_layout_tests {
+    use super::*;
+    #[test]
+    fn weather_codes_distinguish_precipitation_clouds_and_missing_data() {
+        for (code, expected) in [
+            (0, "晴"),
+            (2, "多云"),
+            (3, "阴"),
+            (45, "雾"),
+            (61, "小雨"),
+            (65, "大雨"),
+            (67, "冻雨"),
+            (73, "中雪"),
+            (80, "阵雨"),
+            (95, "雷暴"),
+            (99, "雷暴伴冰雹"),
+        ] {
+            assert_eq!(weather_condition(&json!(code)).0, expected);
+        }
+        assert_eq!(weather_condition(&json!(2.0)).0, "多云");
+        for bad in [
+            V::Null,
+            json!(-1),
+            json!(4),
+            json!(3.5),
+            json!("0"),
+            json!(100),
+        ] {
+            assert_eq!(weather_condition(&bad).0, "未知");
+        }
+    }
+    #[test]
+    fn card_encloses_every_row_and_source_and_collapses() {
+        for count in 0..=7 {
+            let c = WeatherCard::new(&json!({"weather-week":vec![V::Null;count]}), true);
+            assert!(c.footer() >= WeatherCard::BODY + 34.);
+            for i in 0..count {
+                assert!(WeatherCard::row(i) + WeatherCard::ROW <= c.footer());
+            }
+            let y = 51. + WeatherCard::TOP;
+            let scroll = c.scroll(51., 492., 0., true);
+            assert!(y - scroll >= 47. && y + c.height - scroll <= 476.);
+            if count == 0 {
+                assert_eq!(c.scroll(51., 492., 230., false), 0.);
+            }
+            let short = c.scroll(51., 300., 0., true);
+            assert!(y - short >= 47.);
+        }
+    }
+    #[test]
+    fn city_results_replace_forecast_and_fit_inside_the_card() {
+        for count in 1..=8 {
+            let c = WeatherCard::new(
+                &json!({"search":true,"weather-search":vec![V::Null;count],"weather-week":[{},{}]}),
+                true,
+            );
+            assert_eq!(c.week, 0);
+            assert!(
+                WeatherCard::BODY
+                    + WeatherCard::CITY_LABEL
+                    + (count - 1) as f32 * WeatherCard::CITY
+                    + 30.
+                    + WeatherCard::PAD
+                    <= c.height
+            );
+            let scroll = c.scroll(51., 492., 0., true);
+            let first = 51. + 60. - scroll;
+            for row in 0..6 {
+                let top = first + row as f32 * 32.;
+                assert!(top >= 47. || top + 25. <= 47., "cut date at {top}");
+            }
+        }
     }
 }

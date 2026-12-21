@@ -1,10 +1,28 @@
 //! Network scans may wait for OS consent. Requests for the same list join
 //! the in-flight operation and never hold up the volume transport.
 use super::*;
+// Keep only the permissions needed to validate a later click. The panel
+// owns the device names, icons, battery readings and display metadata.
+struct Capabilities {
+    connected: bool,
+    connect: bool,
+    disconnect: bool,
+    pair: bool,
+}
+impl From<&Value> for Capabilities {
+    fn from(item: &Value) -> Self {
+        Self {
+            connected: item["connected"] == true,
+            connect: item["canConnect"] == true,
+            disconnect: item["canDisconnect"] == true,
+            pair: item["canPair"] == true,
+        }
+    }
+}
 #[derive(Default)]
 pub(super) struct Networks {
     pending: HashMap<Helper, Vec<Reply>>,
-    seen: HashMap<Helper, HashMap<String, Value>>,
+    seen: HashMap<Helper, HashMap<String, Capabilities>>,
     ble: Option<Instant>,
 }
 fn fail(msg: &str) -> Value {
@@ -65,7 +83,31 @@ fn sort_results(h: Helper, mut v: Value) -> Value {
     let error = v["error"].as_str().filter(|s| !s.is_empty()).map(explain);
     json!({"items":v["items"].take(),"error":error})
 }
+impl Networks {
+    pub(super) fn close_bluetooth(&mut self) {
+        self.seen.remove(&Helper::Bluetooth);
+    }
+}
 impl App {
+    pub(super) fn bluetooth_icon(&mut self, arg: &Value) -> Value {
+        let id = string(&arg["id"]);
+        let icon = string(&arg["icon"]);
+        let seen = self.devices.networks.seen.get(&Helper::Bluetooth);
+        if id.is_empty() || id.len() > 1024 || !seen.is_some_and(|m| m.contains_key(id)) {
+            return json!({"error":"设备列表已变化，请重新选择"});
+        }
+        if icon != "auto" && !model::bluetooth::valid(icon) {
+            return json!({"error":"请选择有效的设备图标"});
+        }
+        if self
+            .store
+            .set(|config| config.set_bluetooth_icon(id, icon))
+            .is_err()
+        {
+            return json!({"error":"保存图标失败，请检查设置文件"});
+        }
+        json!({"id":id,"override":self.store.bluetooth_icon(id)})
+    }
     pub(super) fn connections(&mut self, req: Reply, arg: &Value) {
         let h = if arg["mode"] == "wifi" {
             Helper::Wifi
@@ -77,15 +119,10 @@ impl App {
         let mut data = json!({"action":action});
         let id = string(&arg["id"]);
         if !read {
-            let cap = match action {
-                "connect" => "canConnect",
-                "disconnect" => "canDisconnect",
-                "pair" => "canPair",
-                _ => {
-                    self.reply(req, fail("无法处理此操作。"));
-                    return;
-                }
-            };
+            if !matches!(action, "connect" | "disconnect" | "pair") {
+                self.reply(req, fail("无法处理此操作。"));
+                return;
+            }
             if self.intercept(format!("{}:{action}", h.program())) {
                 self.reply(req, fail("检查模式不会更改连接。"));
                 return;
@@ -100,13 +137,17 @@ impl App {
                 self.reply(req, fail("列表已变化，请刷新后重试。"));
                 return;
             };
-            if h == Helper::Bluetooth && i[cap] != true {
+            let allowed = match action {
+                "connect" => i.connect,
+                "disconnect" => i.disconnect,
+                "pair" => i.pair,
+                _ => false,
+            };
+            if h == Helper::Bluetooth && !allowed {
                 self.reply(req, fail("此设备不支持该操作。"));
                 return;
             }
-            if h == Helper::Wifi
-                && (action == "pair" || action == "disconnect" && i["connected"] != true)
-            {
+            if h == Helper::Wifi && (action == "pair" || action == "disconnect" && !i.connected) {
                 self.reply(req, fail("请重新选择网络。"));
                 return;
             }
@@ -157,17 +198,33 @@ impl App {
         };
         self.ask(h, request.to_string(), ms, move |app, v| {
             let mut response = sort_results(h, v);
+            if h == Helper::Bluetooth {
+                if let Some(items) = response["items"].as_array_mut() {
+                    for item in items {
+                        item["autoIcon"] = json!(model::bluetooth::detect(item));
+                        if let Some(icon) = app.store.bluetooth_icon(string(&item["id"])) {
+                            item["override"] = json!(icon);
+                        }
+                    }
+                }
+            }
             let ok = response["error"].is_null();
+            if h == Helper::Bluetooth && ok {
+                if let Some(rows) = response["items"].as_array() {
+                    app.observe_accessories(rows, true);
+                }
+                app.accessory_event();
+            }
             let networks = &mut app.devices.networks;
             let list = response["items"].as_array().unwrap();
             if h == Helper::Bluetooth && scan && ok {
                 networks.ble = Some(started);
             }
-            if ok || !list.is_empty() {
+            if (h != Helper::Bluetooth || app.ui.is(Mode::Bluetooth)) && (ok || !list.is_empty()) {
                 networks.seen.insert(
                     h,
                     list.iter()
-                        .map(|i| (string(&i["id"]).into(), i.clone()))
+                        .map(|i| (string(&i["id"]).into(), Capabilities::from(i)))
                         .collect(),
                 );
             }
@@ -186,8 +243,12 @@ impl App {
                 }
                 response["error"] = json!("设备已离开或已配对，请检查最新列表。");
             }
-            for waiter in networks.pending.remove(&h).unwrap_or_default() {
-                app.reply(waiter, response.clone());
+            let mut waiters = networks.pending.remove(&h).unwrap_or_default();
+            if let Some(last) = waiters.pop() {
+                for waiter in waiters {
+                    app.reply(waiter, response.clone());
+                }
+                app.reply(last, response);
             }
         });
     }

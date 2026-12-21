@@ -58,10 +58,35 @@ impl App {
         match cmd {
             "escape" if role == Quick => self.escape()?,
             "dismiss" if role == Quick => self.close_panel(),
+            "downloads"
+                if role == Finder
+                    && self.store.island()
+                    && self.ui.download.is_some()
+                    && !self.paths.test =>
+            {
+                self.worker(
+                    || {
+                        if let Some(path) =
+                            crate::services::transfers::directory().filter(|p| p.is_dir())
+                        {
+                            platform::shell::launch(&path.to_string_lossy(), &[]);
+                        }
+                    },
+                    |_, _| {},
+                );
+            }
             "quick" if role == Finder => {
                 if let (Some(m), Some(x)) = (Mode::parse(string(&arg["mode"])), arg["x"].as_f64()) {
                     if !matches!(m, Mode::Group | Mode::Trash) {
-                        self.open_panel(m, x, panel::Origin::Bar)?;
+                        let origin = if m == Mode::Media
+                            && arg["expanded"] == true
+                            && self.music_enabled()
+                        {
+                            panel::Origin::Expanded
+                        } else {
+                            panel::Origin::Bar
+                        };
+                        self.open_panel(m, x, origin)?;
                     }
                 }
             }
@@ -157,6 +182,7 @@ impl App {
                 self.hardware_action(req, &arg);
                 return Ok(());
             }
+            "bluetooth-icon" if r(Mode::Bluetooth) => result = self.bluetooth_icon(&arg),
             "watch-input" if r(Mode::Volume) => result = json!(self.watch_input(&arg)),
             "connections"
                 if role == Quick
@@ -244,6 +270,7 @@ impl App {
         }
         if warm != self.store.island() || v.get("islandMusic").is_some() || v.get("top").is_some() {
             self.sync_media();
+            self.sync_island();
         }
         if v.get("folderShortcut").is_some() {
             self.register_shortcut();
