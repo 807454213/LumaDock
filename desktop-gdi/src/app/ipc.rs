@@ -253,6 +253,11 @@ impl App {
         if !next.apply(v) {
             return Ok(false);
         }
+        // A valid preference already in effect is a successful no-op. Keep
+        // Store::set's "changed" contract for callers that need to redraw.
+        if next.prefs == self.store.prefs {
+            return Ok(true);
+        }
         if let Some(on) = v["autoStart"].as_bool() {
             next.prefs["autoStart"] = json!(self.set_startup(on));
         }

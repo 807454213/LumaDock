@@ -2,9 +2,15 @@
 
 Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口预览、音乐、日历、设备和临时文件放在桌面上下两端。
 
-**[下载 v0.19.0 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.0/LumaDock-0.19.0-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.0/LumaDock-0.19.0-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.19.1 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.1/LumaDock-0.19.1-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.1/LumaDock-0.19.1-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
 
 ![流光渐变图标与悬停放大效果](docs/images/hybrid-dock.png)
+
+## v0.19.1 稳定性修复
+
+- 重复点击已选中的显示器、主题或快捷键时，不再误报「操作未完成」。
+- 快速切换日期时，晚到的天气数据不会覆盖当前选择。查询失败时可直接重试当天或七天预报。
+- 系统下载目录暂时不可用时，灵动岛会自动重试监听。恢复后无需重启 Luma Dock。
 
 ## v0.19.0 灵动岛联动与天气预报
 

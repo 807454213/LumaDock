@@ -340,6 +340,11 @@ impl View {
             self.requests
                 .retain(|k, _| *k > self.seq.saturating_sub(32));
         }
+        // Different dates can use different endpoints (archive vs forecast)
+        // within the same panel frame. Only accept the latest of each kind.
+        if matches!(cmd, "weather-day" | "weather-week" | "weather-search") {
+            self.requests.retain(|_, (previous, _)| previous != cmd);
+        }
         self.requests.insert(self.seq, (cmd.into(), self.frame));
         platform::send(Event::Message(
             self.source,
@@ -369,6 +374,16 @@ impl View {
                     }
                 }
                 "bluetooth-icon" => self.icon_saved(a),
+                "weather-day" | "weather-week" | "weather-search" if a.is_null() => {
+                    // A missing reply payload means the request finished without
+                    // data. Null in the view itself is reserved for loading.
+                    self.extra[&cmd] = json!({"failed":true});
+                    if cmd == "weather-week" && self.extra["search"] != true {
+                        self.extra["weather-reveal"] = json!(true);
+                    }
+                    self.dirty = true;
+                }
+                "weather-city" if a == false => self.notify("未能保存城市，请重试"),
                 "connections" | "weather-week" | "weather-day" | "weather-search"
                 | "weather-city" | "weather-source" => {
                     if !a.is_null() {
@@ -599,6 +614,12 @@ fn refresh() -> Duration {
 
 #[cfg(feature = "verification")]
 impl View {
+    pub fn quiet_settings(&self) -> bool {
+        self.toast.is_empty() && self.requests.values().all(|(cmd, _)| cmd != "pref")
+    }
+    pub fn weather_ready(&self) -> bool {
+        self.extra["weather-day"]["max"].is_number()
+    }
     pub fn island_target(&self, key: &str) -> bool {
         self.hits.iter().any(|h| {
             h.id == "island-activity"
@@ -624,6 +645,56 @@ impl View {
     }
     pub fn trace_frame(&mut self) {
         self.animate()
+    }
+}
+
+#[cfg(test)]
+mod weather_tests {
+    use super::*;
+
+    fn calendar() -> View {
+        View::new(
+            Source {
+                role: Role::Quick,
+                generation: 1,
+            },
+            None,
+        )
+    }
+    fn request(view: &mut View, cmd: &str, arg: &str) -> u64 {
+        view.call(cmd, json!(arg));
+        assert!(matches!(platform::poll(), Some(Event::Message(_, _))));
+        view.seq
+    }
+    #[test]
+    fn late_archive_reply_cannot_replace_a_newer_day_or_cancel_the_week() {
+        let mut view = calendar();
+        let old = request(&mut view, "weather-day", "2020-01-01");
+        let week = request(&mut view, "weather-week", "");
+        let current = request(&mut view, "weather-day", "2026-12-21");
+        view.notice(json!({"type":"reply","seq":current,"data":{"max":12}}));
+        view.notice(json!({"type":"reply","seq":old,"data":{"max":-3}}));
+        view.notice(json!({"type":"reply","seq":week,"data":[{"date":"2026-12-21"}]}));
+        assert_eq!(view.extra["weather-day"]["max"], 12);
+        assert_eq!(view.extra["weather-week"].as_array().unwrap().len(), 1);
+        assert!(view.requests.is_empty());
+    }
+    #[test]
+    fn failed_weather_requests_leave_loading_and_can_be_retried() {
+        let mut view = calendar();
+        for cmd in ["weather-search", "weather-day", "weather-week"] {
+            let seq = request(&mut view, cmd, "test");
+            view.notice(json!({"type":"reply","seq":seq,"data":null}));
+            assert_eq!(view.extra[cmd]["failed"], true);
+            let retry = request(&mut view, cmd, "test");
+            let data = if cmd == "weather-day" {
+                json!({"max":18})
+            } else {
+                json!([])
+            };
+            view.notice(json!({"type":"reply","seq":retry,"data":data}));
+            assert_eq!(view.extra[cmd], data);
+        }
     }
 }
 

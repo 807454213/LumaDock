@@ -104,6 +104,7 @@ enum Timer {
     Layout,
     TrimPanels,
     Accessory,
+    RetryDownloads,
 }
 
 pub struct App {
@@ -337,6 +338,7 @@ impl App {
             | Timer::Hotspot
             | Timer::Peak => self.device_timer(t),
             Timer::Accessory => self.read_accessories(),
+            Timer::RetryDownloads => self.watch_downloads(),
             Timer::Media => self.media_refresh(),
             Timer::Update => self.check_update(false),
             Timer::Transfer => self.transfer_progress(),

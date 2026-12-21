@@ -8,6 +8,7 @@ pub(super) struct Links {
     active: bool,
     generation: u64,
     watcher: Option<transfers::Watch>,
+    retry_ms: u64,
     reading: bool,
     pub(super) last_read: Option<Instant>,
     devices: Connections,
@@ -109,11 +110,19 @@ impl App {
         self.ui.download = None;
         self.ui.accessory = Value::Null;
         self.cancel(Timer::Accessory);
+        self.cancel(Timer::RetryDownloads);
         self.mark(Role::Finder);
         if !enabled {
             return;
         }
         self.schedule(Timer::Accessory, 950);
+        self.watch_downloads();
+    }
+    pub(super) fn watch_downloads(&mut self) {
+        if !self.island.active || self.island.watcher.is_some() {
+            return;
+        }
+        let generation = self.island.generation;
         // Benchmarks watch only their own temporary profile.
         let sandbox = self
             .paths
@@ -130,10 +139,21 @@ impl App {
             },
             move |app, w| {
                 if app.island.generation == generation {
-                    app.island.watcher = w;
+                    app.accept_watch(w);
                 }
             },
         );
+    }
+    fn accept_watch(&mut self, watch: Option<transfers::Watch>) {
+        // No timer while healthy. Re-resolve the known folder on failure,
+        // including after a redirected Downloads folder becomes available.
+        if watch.is_none() {
+            self.island.retry_ms = (self.island.retry_ms * 2).clamp(5000, 120000);
+            self.schedule(Timer::RetryDownloads, self.island.retry_ms);
+        } else {
+            self.island.retry_ms = 0;
+        }
+        self.island.watcher = watch;
     }
     pub(super) fn accessory_event(&mut self) {
         if self.island.active {
@@ -187,7 +207,7 @@ impl App {
                 if app.island.generation != generation {
                     return;
                 }
-                app.island.watcher = watcher;
+                app.accept_watch(watcher);
                 if app.ui.download != summary {
                     app.ui.download = summary;
                     app.mark(Role::Finder);

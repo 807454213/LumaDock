@@ -176,10 +176,14 @@ impl View {
                 self.edit = hit.id;
                 self.buffer = s(&a).encode_utf16().collect();
             }
+            "weather-retry" => {
+                self.extra["weather-key"] = V::Null;
+            }
             "weather-week" => {
                 self.edit.clear();
                 self.extra["search"] = json!(false);
                 if list(&self.extra["weather-week"]).is_empty() {
+                    self.extra["weather-week"] = V::Null;
                     self.call("weather-week", V::Null);
                 } else {
                     self.extra["weather-week"] = V::Null;
@@ -187,11 +191,13 @@ impl View {
             }
             "search" => {
                 self.extra["weather-search"] = V::Null;
-                self.requests.retain(|_, (cmd, _)| cmd != "weather-search");
                 self.call("weather-search", json!(self.field()));
                 self.extra["search"] = json!(true);
             }
             "day" => {
+                if self.extra["weather-day"]["failed"] == true {
+                    self.extra["weather-key"] = V::Null;
+                }
                 self.extra["day"] = a;
             }
             "city" => {

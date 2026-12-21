@@ -86,7 +86,14 @@ impl App {
                 w.ui.input(Input::Move(x, y), w.hwnd);
             }
             Step::Click(r, k) => {
-                let (x, y) = find(r, k)?;
+                let (x, y) = if k == "first-display" {
+                    find(
+                        r,
+                        &format!("display-{}", string(&self.ui.displays[0]["id"])),
+                    )?
+                } else {
+                    find(r, k)?
+                };
                 let w = self.shell.windows.get_mut(&r).unwrap();
                 if k == "island-time" {
                     c.click = Some(start);
@@ -182,6 +189,9 @@ impl App {
                 self.mark(Quick);
             }
             Step::Weather => self.seed_weather_check()?,
+            // Tests never use live HTTP. No cached response exercises the
+            // same failed-request path as a network outage.
+            Step::WeatherOffline => self.weather = Default::default(),
             Step::Query => {
                 let w = self
                     .shell
@@ -228,6 +238,22 @@ impl App {
                     "buds" => {
                         self.observe_accessories(&[], false);
                         self.observe_accessories(&[json!({"id":"fixture-buds","name":"Xiaomi Buds 6","battery":76,"deviceIcon":"headphones","connected":true})],false);
+                    }
+                    "block-watch" => {
+                        self.change(&json!({"clockStatus":false}))?;
+                        let downloads = c.dir.join("downloads");
+                        if downloads.is_dir() {
+                            fs::rename(&downloads, c.dir.join("previous-downloads"))?;
+                        }
+                        fs::File::create_new(&downloads)?;
+                        self.change(&json!({"clockStatus":true,"centerClock":true}))?;
+                    }
+                    "unblock-watch" => {
+                        if !self.timers.contains_key(&Timer::RetryDownloads) {
+                            return Err("missing retry after unavailable Downloads".into());
+                        }
+                        fs::rename(c.dir.join("downloads"), c.dir.join("blocked-downloads"))?;
+                        fs::create_dir(c.dir.join("downloads"))?;
                     }
                     "file" => {
                         fs::File::create_new(&part)?.set_len(26_214_400)?;
@@ -285,6 +311,19 @@ impl App {
                             p.mode == Mode::Media && p.expanded == (k == "expanded")
                         }) && w
                             .is_some_and(|w| w.visible && w.ui.hits.iter().any(|h| h.id == "seek"))
+                    }
+                    "same-display" | "same-theme" => {
+                        let selected = if k == "same-display" {
+                            self.store.prefs["display"] == self.ui.displays[0]["id"]
+                        } else {
+                            self.store.prefs["theme"] == "pearl"
+                        };
+                        selected && self.shell.windows[&Role::Settings].ui.quiet_settings()
+                    }
+                    "weather-failed" => find(Quick, "weather-retry").is_ok(),
+                    "weather-recovered" => {
+                        w.is_some_and(|q| q.ui.weather_ready())
+                            && find(Quick, "weather-retry").is_err()
                     }
                     "forecast-visible" => {
                         find(Quick, "week").is_ok()

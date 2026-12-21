@@ -10,7 +10,7 @@ use std::{
 };
 use windows::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath, KF_FLAG_DONT_VERIFY};
 use windows_sys::Win32::{
-    Foundation::{INVALID_HANDLE_VALUE, WAIT_OBJECT_0},
+    Foundation::{INVALID_HANDLE_VALUE, WAIT_FAILED, WAIT_OBJECT_0},
     Storage::FileSystem::*,
     System::Threading::WaitForSingleObject,
 };
@@ -132,18 +132,22 @@ impl Watch {
             return false;
         }
         self.next = now + Duration::from_millis(800);
-        (unsafe { WaitForSingleObject(self.handle as _, 0) == WAIT_OBJECT_0 })
-            || self
-                .progress
-                .0
-                .values()
-                .any(|(_, t)| t.is_some_and(|start| now.duration_since(start) >= STALL))
+        matches!(
+            unsafe { WaitForSingleObject(self.handle as _, 0) },
+            WAIT_OBJECT_0 | WAIT_FAILED
+        ) || self
+            .progress
+            .0
+            .values()
+            .any(|(_, t)| t.is_some_and(|start| now.duration_since(start) >= STALL))
     }
     pub(crate) fn read(mut self) -> (Option<Self>, Option<(usize, u64)>) {
-        if unsafe {
-            WaitForSingleObject(self.handle as _, 0) == WAIT_OBJECT_0
-                && FindNextChangeNotification(self.handle as _) == 0
-        } {
+        let status = unsafe { WaitForSingleObject(self.handle as _, 0) };
+        if status == WAIT_FAILED
+            || (status == WAIT_OBJECT_0
+                && unsafe { FindNextChangeNotification(self.handle as _) } == 0)
+            || !self.folder.is_dir()
+        {
             return (None, None);
         }
         let result = self

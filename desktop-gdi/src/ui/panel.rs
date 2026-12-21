@@ -869,7 +869,13 @@ impl View {
         self.button(
             R(w - 93., y, 64., 32.),
             "week",
-            if card.week > 0 { "收起" } else { "七天" },
+            if card.week > 0 {
+                "收起"
+            } else if self.extra["weather-week"]["failed"] == true {
+                "重试七天"
+            } else {
+                "七天"
+            },
             "weather-week",
             V::Null,
             false,
@@ -905,7 +911,9 @@ impl View {
             if list(&found).is_empty() {
                 self.canvas.text(
                     R(29., body, w - 58., 30.),
-                    if found.is_null() {
+                    if found["failed"] == true {
+                        "城市查询失败，请重新查询"
+                    } else if found.is_null() {
                         "正在查询…"
                     } else {
                         "未找到城市"
@@ -938,6 +946,23 @@ impl View {
                     INK,
                     1,
                     0,
+                );
+            } else if v["failed"] == true {
+                self.canvas.text(
+                    R(32., body, w - 129., 34.),
+                    &format!("{day}   天气获取失败"),
+                    13.,
+                    MUTED,
+                    0,
+                    1,
+                );
+                self.button(
+                    R(w - 91., body + 4., 60., 26.),
+                    "weather-retry",
+                    "重试",
+                    "weather-retry",
+                    V::Null,
+                    false,
                 );
             } else {
                 let note = label(&v["message"], "等待天气数据");
@@ -996,10 +1021,30 @@ impl View {
                         .text(col(0.30, 1.), "暂无天气数据", 12., MUTED, 0, 1);
                 }
             }
+            let mut footer = R(29., card_top + card.footer(), w - 58., WeatherCard::SOURCE);
+            let failed = self.extra["weather-week"]["failed"] == true;
+            if failed {
+                // Keep the month header in place when a weekly request fails.
+                let source_w = 106.;
+                self.canvas.text(
+                    R(footer.0, footer.1, footer.2 - source_w - 6., footer.3),
+                    "七天预报暂时无法获取",
+                    12.,
+                    MUTED,
+                    0,
+                    1,
+                );
+                footer.0 += footer.2 - source_w;
+                footer.2 = source_w;
+            }
             self.button(
-                R(29., card_top + card.footer(), w - 58., WeatherCard::SOURCE),
+                footer,
                 "source",
-                "天气数据  ·  Open-Meteo",
+                if failed {
+                    "Open-Meteo"
+                } else {
+                    "天气数据  ·  Open-Meteo"
+                },
                 "weather-source",
                 V::Null,
                 false,
@@ -1049,6 +1094,15 @@ mod weather_layout_tests {
         ] {
             assert_eq!(weather_condition(&bad).0, "未知");
         }
+    }
+    #[test]
+    fn failed_week_does_not_scroll_the_month_header_out_of_view() {
+        let failed = WeatherCard::new(&json!({"weather-week":{"failed":true}}), true);
+        let retry = WeatherCard::new(&json!({"weather-week":null}), true);
+        assert_eq!(failed.week, 0);
+        assert_eq!(failed.height, retry.height);
+        assert_eq!(failed.scroll(51., 492., 0., true), 0.);
+        assert_eq!(retry.footer(), WeatherCard::BODY + WeatherCard::SUMMARY);
     }
     #[test]
     fn card_encloses_every_row_and_source_and_collapses() {
