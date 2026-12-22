@@ -299,6 +299,42 @@ impl Canvas {
             GdipClosePathFigure(p);
         }
     }
+    // Two curved silhouettes in each desktop theme preview. Preserve the
+    // settings viewport clip and reuse the canvas path and solid brush.
+    pub(super) fn horizon(&self, r: R, far: u32, near: u32) {
+        unsafe {
+            let mut state = 0;
+            if GdipSaveGraphics(self.g, &mut state) != 0 {
+                return;
+            }
+            self.shape(r, 10.);
+            if GdipSetClipPath(self.g, self.path, CombineModeIntersect) == 0 {
+                let (x, y, w, h) = (r.0, r.1, r.2, r.3);
+                for (a, b, c, d, ink) in [
+                    (0.48, 0.10, 0.98, 0.44, far),
+                    (0.77, 0.91, 0.12, 0.58, near),
+                ] {
+                    GdipResetPath(self.path);
+                    GdipAddPathBezier(
+                        self.path,
+                        x,
+                        y + h * a,
+                        x + w * 0.39,
+                        y + h * b,
+                        x + w * 0.71,
+                        y + h * c,
+                        x + w,
+                        y + h * d,
+                    );
+                    GdipAddPathLine(self.path, x + w, y + h, x, y + h);
+                    GdipClosePathFigure(self.path);
+                    GdipSetSolidFillColor(self.brush, ink);
+                    GdipFillPath(self.g, self.brush.cast(), self.path);
+                }
+            }
+            GdipRestoreGraphics(self.g, state);
+        }
+    }
     pub fn fill(&self, a: R, r: f32, c: u32) {
         if a.2 <= 0. || a.3 <= 0. {
             return;
@@ -963,6 +999,32 @@ mod tests {
             assert_eq!(c.icons.len(), 1);
             c.prune(&HashMap::new());
             assert!(c.icons.is_empty());
+        }
+    }
+    #[test]
+    fn panel_frost_keeps_text_behind_it_faint_across_dpi_and_cache_hits() {
+        let _com = crate::platform::Apartment::worker().unwrap();
+        let _runtime = Runtime::start().unwrap();
+        let mut c = Canvas::default();
+        for dpi in [1., 1.25, 1.5, 2.] {
+            for (w, h, settings) in [(372., 492., false), (660., 768., true)] {
+                let (width, height) = ((w * dpi) as i32, (h * dpi) as i32);
+                for _ in 0..2 {
+                    c.begin(width, height, dpi).unwrap();
+                    c.paper(R(7., 5., w - 14., h - 12.), settings);
+                    unsafe {
+                        GdipFlush(c.g, FlushIntentionSync);
+                        let alpha = |x: i32, y: i32| *c.ptr.add(((y * width + x) * 4 + 3) as usize);
+                        // The desktop contributes at most 4% in the reading area.
+                        for ix in 1..10 {
+                            for iy in 1..10 {
+                                assert!(alpha(ix * width / 10, iy * height / 10) >= 245);
+                            }
+                        }
+                        assert!(alpha(1, 1) < 16);
+                    }
+                }
+            }
         }
     }
     #[test]

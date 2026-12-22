@@ -2,9 +2,21 @@
 
 Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口预览、音乐、日历、设备和临时文件放在桌面上下两端。
 
-**[下载 v0.19.4 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.4/LumaDock-0.19.4-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.4/LumaDock-0.19.4-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.19.5 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.5/LumaDock-0.19.5-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.5/LumaDock-0.19.5-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
 
 ![流光渐变图标与悬停放大效果](docs/images/hybrid-dock.png)
+
+## v0.19.5 界面焕新与全天预报
+
+设置页把相关开关放在一起，控制中心用蓝色图标标出已开启的设备。面板减少了背景文字干扰，顶部栏和 Dock 的不透明度仍可单独调节。
+
+<p align="center">
+  <img src="docs/images/opal-controls.png" width="32%" alt="控制中心的设备开关与亮度、音量滑杆">
+  <img src="docs/images/opal-calendar.png" width="32%" alt="日历中的周末、节日和调休标记">
+  <img src="docs/images/opal-hourly.png" width="32%" alt="全天气温曲线和分时段的降水概率、湿度与风速">
+</p>
+
+在日历中点 **「七天」→「全天」**，或直接点七日预报中的某一天。点击气温曲线可查看对应整点的预报，滚动鼠标滚轮可切换时段。图中为示例数据，时间以所选城市为准。
 
 ## v0.19.4 天气详情页
 

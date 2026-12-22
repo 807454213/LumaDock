@@ -42,9 +42,9 @@ pub(super) fn glass(c: &mut Canvas, r: R, radius: f32, p: &V, bar: bool) {
         r,
         radius,
         ink,
-        light * if bar { 0.38 } else { 0.70 },
+        light * if bar { 0.24 } else { 0.54 },
     );
-    c.rim(r, radius, if bar { light * 0.39 } else { light * 0.70 });
+    c.rim(r, radius, if bar { light * 0.23 } else { light * 0.48 });
     // Broken, directional highlights stay shallow even on long bars.
     let span = (r.2 * 0.59).min(420.);
     c.illuminate(
@@ -52,26 +52,26 @@ pub(super) fn glass(c: &mut Canvas, r: R, radius: f32, p: &V, bar: bool) {
         R(r.0 + 2., r.1 - 0.8, span, 3.8),
         radius,
         Ink::Edge,
-        light * 0.75,
+        light * 0.58,
     );
     c.illuminate(
         r,
         R(r.0 + r.2 - span - 3., r.1 + r.3 - 2.8, span, 3.6),
         radius,
         Ink::Edge,
-        light * 0.48,
+        light * 0.32,
     );
     c.edge(
         r,
         radius,
-        ((light * if bar { 46. } else { 98. }) as u32) << 24 | 0xffffff,
+        ((light * if bar { 33. } else { 82. }) as u32) << 24 | 0xffffff,
     );
 }
 pub(super) fn island_colors(theme: &str) -> (u32, u32, u32) {
     match theme {
         "pearl" => (0xfffcfdff, 0xffd6e3f3, INK),
         "aurora" => (0xf51d595e, 0xf21d1549, WHITE),
-        "glass" => (0xc45d7891, 0xc81c324f, WHITE),
+        "glass" => (0xd03a526b, 0xd122354e, WHITE),
         "sunset" => (0xffa54847, 0xff422037, WHITE),
         _ => (0xff101216, 0xff030407, WHITE),
     }
@@ -526,7 +526,7 @@ impl View {
                         id
                     };
                     if !dark {
-                        self.icon(ir.shift(0., 1.), ic, sz, 0xc80a1a31);
+                        self.icon(ir.shift(0., 1.), ic, sz, 0x99071930);
                     }
                     if p["devicePack"] == "duotone" && self.over.is_empty() {
                         let accent = if dark { 0x500067d9 } else { 0x716bcdff };
@@ -546,8 +546,14 @@ impl View {
                             tr.shift(0., 1.),
                             &text,
                             13. * scale,
-                            0xd5021225,
-                            if numeric { 3 } else { 1 },
+                            0x93021125,
+                            if numeric {
+                                3
+                            } else if id == "active" {
+                                1
+                            } else {
+                                0
+                            },
                             1,
                         );
                     }
@@ -556,7 +562,13 @@ impl View {
                         &text,
                         13. * scale,
                         color,
-                        if numeric { 3 } else { 1 },
+                        if numeric {
+                            3
+                        } else if id == "active" {
+                            1
+                        } else {
+                            0
+                        },
                         1,
                     );
                     if id == "active" && p["barDragSnap"] != false {
@@ -650,14 +662,14 @@ impl View {
             let content = motion::tint(tc, 0.38 + 0.62 * reveal);
             self.canvas.shadow(base, 14.);
             self.canvas
-                .fill(base.pad(-0.4).shift(0., 1.), 14.5, 0x38101c33);
+                .fill(base.pad(-0.4).shift(0., 1.), 14.5, 0x20101c33);
             if s(&p["islandTheme"]) != "obsidian" || !self.canvas.light(base, 14., Ink::Black) {
                 self.canvas.gradient(base, 14., u, v);
             }
             let strength = match s(&p["islandTheme"]) {
                 "obsidian" => 0.18,
-                "glass" => 0.94,
-                "pearl" => 0.8,
+                "glass" => 0.44,
+                "pearl" => 0.38,
                 _ => 0.48,
             };
             let accent = island::accent(mode, tc == INK);

@@ -8,11 +8,25 @@ impl View {
         });
         self.canvas.image(r, "luma-brand", &LOGO);
     }
-    fn setting_toggle(&mut self, p: &V, key: &str, title: &str, y: &mut f32) {
-        let r = R(181., *y, self.w - 204., 44.);
-        *y += 48.;
+    fn toggle_group(&mut self, p: &V, items: &[(&str, &str)], y: &mut f32) {
+        let area = R(181., *y, self.w - 204., items.len() as f32 * 44.);
+        self.canvas.inset(area, 16., false);
+        for (i, &(key, title)) in items.iter().enumerate() {
+            let r = R(area.0, *y, area.2, 44.);
+            if i != 0 {
+                self.canvas
+                    .fill(R(r.0 + 15., r.1, r.2 - 30., 0.8), 0., 0x20335c87);
+            }
+            if self.hot(r) {
+                self.canvas.fill(r.pad(2.), 12., 0x101770ed);
+            }
+            self.setting_toggle(p, key, title, r);
+            *y += 44.;
+        }
+        *y += 10.;
+    }
+    fn setting_toggle(&mut self, p: &V, key: &str, title: &str, r: R) {
         let on = p[key] == true;
-        self.canvas.inset(r, 14., self.hot(r));
         self.canvas
             .text(R(r.0 + 14., r.1, r.2 - 73., 44.), title, 13.5, INK, 0, 0);
         let b = R(self.w - 70., r.cy() - 10., 34., 20.);
@@ -69,13 +83,13 @@ impl View {
             let cols = options.len() as f32;
             let width = (self.w - 196.) / cols;
             let island = key == "islandTheme";
-            let height = if island { 75. } else { 96. };
+            let height = if island { 75. } else { 113. };
             for (i, (id, t)) in options.iter().enumerate() {
                 let r = R(181. + width * i as f32, *y, width - 8., height);
                 let chosen = p[key] == *id;
                 self.canvas.inset(r, 16., self.hot(r));
                 if chosen {
-                    self.canvas.outline(r, 16., 1.8, 0xff3888ff)
+                    self.canvas.outline(r, 16., 1.45, 0xff418bfb)
                 }
                 let a = R(r.0 + 7., r.1 + 7., r.2 - 14., r.3 - 36.);
                 let (u, v, tone) = if island {
@@ -92,7 +106,7 @@ impl View {
                     self.canvas.shadow(b, 12.);
                     self.canvas.gradient(b, 12., u, v);
                     self.canvas
-                        .rim(b, 12., if *id == "obsidian" { 0.18 } else { 0.83 });
+                        .rim(b, 12., if *id == "obsidian" { 0.18 } else { 0.41 });
                     self.canvas.text(
                         b,
                         if width < 82. { "9:41" } else { "09:41" },
@@ -103,14 +117,24 @@ impl View {
                     );
                 } else {
                     self.canvas.gradient(a, 10., u, v);
-                    self.canvas.rim(a, 10., 0.5);
+                    // A miniature sky, with the same two panel positions as the desktop.
+                    let (sun, haze, ridge) = match *id {
+                        "pearl" => (0xfffffbde, 0x6898caff, 0x75979de7),
+                        "ink" => (0xffdee5ff, 0x73373b70, 0x9f171b32),
+                        _ => (0xffffe3ba, 0x6839d8e5, 0x8126688b),
+                    };
+                    let sun_x = a.0 + a.2 * 0.67;
+                    self.canvas
+                        .fill(R(sun_x - 10., a.1 + 17., 20., 20.), 10., sun);
+                    self.canvas.horizon(a, haze, ridge);
+                    self.canvas.edge(a, 10., 0x6fffffff);
                     let bar = R(a.0 + 4., a.1 + 4., a.2 - 8., 9.);
                     self.canvas.fill(bar, 5., 0x42ffffff);
                     self.canvas
                         .fill(R(a.cx() - 12., a.1 + 5., 24., 7.), 4., 0xee07102a);
                     let b = R(a.cx() - 31., a.1 + a.3 - 25., 62., 20.);
                     self.canvas.fill(b, 8., 0x50ffffff);
-                    self.canvas.rim(b, 8., 0.86);
+                    self.canvas.edge(b, 8., 0x91ffffff);
                     for (j, c) in [0xff5ac1ff, 0xffff916c, 0xff6876df, 0xff38cda6]
                         .iter()
                         .enumerate()
@@ -119,6 +143,11 @@ impl View {
                         self.canvas.fill(ic, 3.4, *c);
                         self.canvas.edge(ic, 3.4, 0x89ffffff)
                     }
+                }
+                if chosen && !island {
+                    let tick = R(r.0 + 12., r.1 + height - 24., 15., 15.);
+                    self.canvas.lens(tick, 7.5, false, true);
+                    self.icon(tick, "bt-check", 11., WHITE);
                 }
                 self.canvas.text(
                     R(r.0, r.1 + height - 30., r.2, 26.),
@@ -131,6 +160,18 @@ impl View {
                 self.hit(r, &format!("{key}-{id}"), "pref", json!({(key):id}));
             }
             *y += height + 15.;
+            return;
+        }
+        if key == "display" && options.len() == 1 {
+            let (id, caption) = options[0];
+            let row = R(181., *y, self.w - 204., 44.);
+            self.canvas.inset(row, 14., self.hot(row));
+            self.icon(R(191., *y, 29., 44.), "screen", 17., BLUE);
+            self.canvas
+                .text(R(226., *y, row.2 - 86., 44.), caption, 13., INK, 0, 0);
+            self.icon(R(self.w - 59., *y, 26., 44.), "bt-check", 15., BLUE);
+            self.hit(row, &format!("{key}-{id}"), "pref", json!({(key):id}));
+            *y += 57.;
             return;
         }
         let count = if options.len() == 6 {
@@ -206,8 +247,8 @@ impl View {
         let area = R(3., 3., w - 6., h - 6.);
         self.canvas.paper(area, true);
         let side = R(12., 12., 150., h - 24.);
-        self.canvas.gradient(side, 20., 0xdfffffff, 0x80fbfdff);
-        self.canvas.rim(side, 20., 0.41);
+        self.canvas.gradient(side, 20., 0xaaffffff, 0x62f7fbff);
+        self.canvas.fill(R(27., 76., 120., 0.8), 0., 0x1e42628d);
         self.canvas.edge(side, 20., 0xbeffffff);
         self.brand(R(26., 28., 35., 35.));
         self.canvas
@@ -234,11 +275,17 @@ impl View {
                 let b =
                     R(r.0, r.1 + 3., r.2, r.3 - 6.).pad(if on { 2.5 * (1. - page) } else { 0. });
                 self.canvas
-                    .fill(b, 13., if on { 0xffdcecff } else { 0x111270f2 });
+                    .fill(b, 11., if on { 0xffdeebff } else { 0x111270f2 });
             }
             let fg = if on { 0xff0a57bf } else { INK };
             let pulse = self.tap_factor(id);
-            self.icon(R(27., r.1, 30., r.3), icon, 15. * pulse, fg);
+            let hue = [
+                0xff5e7692, 0xff087fbd, 0xff07877b, 0xff6654c9, 0xffcb6725, 0xff2b6dd1,
+            ][i];
+            let mark = R(29., r.cy() - 10.5, 21., 21.);
+            self.canvas
+                .fill(mark, 6.5, if on { BLUE } else { motion::tint(hue, 0.12) });
+            self.icon(mark, icon, 14. * pulse, if on { WHITE } else { hue });
             self.canvas
                 .text(R(60., r.1, 88., r.3), t, 13., fg, if on { 1 } else { 0 }, 0);
             self.hit(r, id, "tab", json!(id));
@@ -254,7 +301,7 @@ impl View {
         self.canvas.text(
             R(180. + (1. - page) * 10., 19., w - 262., 42.),
             title,
-            23.,
+            21.,
             motion::tint(INK, 0.48 + 0.52 * page),
             1,
             0,
@@ -282,17 +329,19 @@ impl View {
                 ] {
                     self.setting_slider(p, k, t, range, &mut y);
                 }
-                for (k, t) in [
-                    ("hide", "自动隐藏 Dock"),
-                    ("showRunning", "显示运行中的程序"),
-                    ("preview", "悬停预览窗口"),
-                    ("minimize", "再次点击最小化"),
-                    ("calendar", "显示日历"),
-                    ("bounce", "弹跳反馈"),
-                    ("clickMotion", "点击动画"),
-                ] {
-                    self.setting_toggle(p, k, t, &mut y);
-                }
+                self.toggle_group(
+                    p,
+                    &[
+                        ("hide", "自动隐藏 Dock"),
+                        ("showRunning", "显示运行中的程序"),
+                        ("preview", "悬停预览窗口"),
+                        ("minimize", "再次点击最小化"),
+                        ("calendar", "显示日历"),
+                        ("bounce", "弹跳反馈"),
+                        ("clickMotion", "点击动画"),
+                    ],
+                    &mut y,
+                );
                 self.button(
                     R(181., y, w - 204., 35.),
                     "add",
@@ -304,17 +353,22 @@ impl View {
                 y += 42.;
             }
             "bar" => {
-                self.setting_toggle(p, "top", "显示顶部栏", &mut y);
-                self.setting_toggle(p, "barDragSnap", "拖动图标时吸附", &mut y);
+                self.toggle_group(
+                    p,
+                    &[("top", "显示顶部栏"), ("barDragSnap", "拖动图标时吸附")],
+                    &mut y,
+                );
                 self.setting_slider(p, "barIconSize", "图标大小", [12., 26., 1.], &mut y);
                 self.setting_slider(p, "barGap", "图标间距", [4., 32., 1.], &mut y);
-                for (k, t) in [
-                    ("brightnessPercent", "亮度百分比"),
-                    ("volumePercent", "音量百分比"),
-                    ("batteryPercent", "电池百分比"),
-                ] {
-                    self.setting_toggle(p, k, t, &mut y);
-                }
+                self.toggle_group(
+                    p,
+                    &[
+                        ("brightnessPercent", "亮度百分比"),
+                        ("volumePercent", "音量百分比"),
+                        ("batteryPercent", "电池百分比"),
+                    ],
+                    &mut y,
+                );
                 self.setting_choice(
                     p,
                     "timeFormat",
@@ -336,8 +390,11 @@ impl View {
                     ],
                     &mut y,
                 );
-                self.setting_toggle(p, "showWeekday", "显示星期", &mut y);
-                self.setting_toggle(p, "showSeconds", "显示秒钟", &mut y);
+                self.toggle_group(
+                    p,
+                    &[("showWeekday", "显示星期"), ("showSeconds", "显示秒钟")],
+                    &mut y,
+                );
                 self.setting_slider(p, "barOpacity", "顶部栏不透明度", [0., 100., 1.], &mut y);
             }
             "island" => {
@@ -354,18 +411,22 @@ impl View {
                     ],
                     &mut y,
                 );
-                self.setting_toggle(p, "centerClock", "时间居中", &mut y);
-                self.setting_toggle(
+                self.toggle_group(
                     p,
-                    "clockStatus",
-                    if p["centerClock"] == true {
-                        "动态状态"
-                    } else {
-                        "动态状态 · 开启时间居中后生效"
-                    },
+                    &[
+                        ("centerClock", "时间居中"),
+                        (
+                            "clockStatus",
+                            if p["centerClock"] == true {
+                                "动态状态"
+                            } else {
+                                "动态状态 · 开启时间居中后生效"
+                            },
+                        ),
+                        ("islandMusic", "在灵动岛显示音乐和播放控制"),
+                    ],
                     &mut y,
                 );
-                self.setting_toggle(p, "islandMusic", "在灵动岛显示音乐和播放控制", &mut y);
                 self.canvas.text(
                     R(181., y, w - 208., 46.),
                     "音乐播放时，悬停切歌。拖入文件即可暂存。",
@@ -511,7 +572,7 @@ impl View {
                     0,
                 );
                 y += 55.;
-                self.setting_toggle(p, "autoUpdates", "自动检查更新", &mut y);
+                self.toggle_group(p, &[("autoUpdates", "自动检查更新")], &mut y);
                 if prog.is_object() {
                     self.canvas.text(
                         R(182., y, w - 206., 32.),
@@ -583,13 +644,18 @@ impl View {
                     &[("ocean", "深海"), ("pearl", "珍珠"), ("ink", "墨黑")],
                     &mut y,
                 );
-                for (k, t) in [
-                    ("autoStart", "开机自动启动"),
-                    ("motion", "界面动效"),
-                    ("volumeFeedback", "调节音量时播放提示音"),
-                ] {
-                    self.setting_toggle(p, k, t, &mut y);
-                }
+                self.canvas
+                    .text(R(181., y, w - 204., 27.), "启动与反馈", 12., MUTED, 1, 0);
+                y += 29.;
+                self.toggle_group(
+                    p,
+                    &[
+                        ("autoStart", "开机自动启动"),
+                        ("motion", "界面动效"),
+                        ("volumeFeedback", "调节音量时播放提示音"),
+                    ],
+                    &mut y,
+                );
                 let screens: Vec<_> = list(&d["displays"])
                     .iter()
                     .map(|q| (s(&q["id"]), s(&q["name"])))
@@ -604,7 +670,7 @@ impl View {
                 self.setting_choice(p, "folderShortcut", "常用文件夹快捷键", &keys, &mut y);
                 self.canvas.text(
                     R(181., y, w - 205., 36.),
-                    "拖动图标排序，按住 Ctrl 拖到另一个应用上创建分组。",
+                    "按住 Ctrl 将一个应用拖到另一个应用上，即可创建 Dock 分组。",
                     12.,
                     MUTED,
                     0,

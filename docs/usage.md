@@ -1,4 +1,4 @@
-# Luma Dock v0.19.4 使用说明
+# Luma Dock v0.19.5 使用说明
 
 支持 Windows 10 / 11 x64。Rust 主程序使用 GDI+、Direct2D 软件绘图与 DirectWrite。兼容助手与更新程序使用 .NET Framework 4.8。无需另装 WebView2、Rust、Node.js 或 Electron。
 

@@ -14,9 +14,9 @@ fn palette(key: &str) -> (u32, u32) {
         "netease" | "youtube" => (0xffff9374, 0xffd72141),
         "github" | "discord" | "terminal" => (0xff766fbc, 0xff28204f),
         "chatgpt" => (0xff68e4c9, 0xff016c6c),
-        "calendar" => (0xffff9681, 0xffe72c48),
-        "trash" => (0xffa7c6d8, 0xff3f617d),
-        _ => (0xff82bfff, 0xff5150da),
+        "calendar" => (0xffff826b, 0xffdc264d),
+        "trash" => (0xff9bbcd5, 0xff385677),
+        _ => (0xff69b8ff, 0xff395ae1),
     }
 }
 impl View {
@@ -236,7 +236,7 @@ impl View {
         if pack == "aurora" {
             return;
         }
-        self.canvas.rim(tile, radius, 0.52);
+        self.canvas.rim(tile, radius, 0.35);
         self.canvas.edge(tile, radius, 0x82ffffff)
     }
     pub(super) fn dock(&mut self, d: &V, icons: &HashMap<String, String>, dt: f32) {
@@ -324,7 +324,7 @@ impl View {
             let beam = xy(focus - width / 2., edge - thick * 0.21, width, thick * 1.2);
             let amount = self.zoom * (n(&p["dockOpacity"]) / 48.).min(1.);
             self.canvas
-                .illuminate(glass, beam, 25., Ink::Focus, amount * 0.54);
+                .illuminate(glass, beam, 25., Ink::Focus, amount * 0.42);
             self.canvas.illuminate(
                 glass,
                 xy(focus - width / 2., edge - 1., width, 4.2),
@@ -350,7 +350,7 @@ impl View {
                 self.canvas.fill(
                     xy(x - (step + grow) / 2. - 6., edge + 11., 1., thick - 22.),
                     0.,
-                    0x8298aec9,
+                    0x6e91abc6,
                 );
             }
             let down = self.pressed.as_ref().is_some_and(|q| q.0.id == id);
@@ -422,13 +422,17 @@ impl View {
                 if !list(&a[i]["wins"]).is_empty() {
                     self.canvas.fill(
                         xy(
-                            x - 2.5,
-                            edge + thick / 2. + dir * (thick / 2. - 6.) - 2.,
-                            5.,
-                            4.,
+                            x - 3.,
+                            edge + thick / 2. + dir * (thick / 2. - 6.) - 1.6,
+                            6.,
+                            3.2,
                         ),
                         2.,
-                        0xe875baff,
+                        if p["theme"] == "pearl" && n(&p["dockOpacity"]) > 45. {
+                            0xee2561b7
+                        } else {
+                            0xf2c9ecff
+                        },
                     );
                 }
                 if down {

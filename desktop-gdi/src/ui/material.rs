@@ -188,22 +188,24 @@ impl Canvas {
     pub fn frosted(&self, r: R, radius: f32) {
         self.shadow(r, radius);
         if !self.light(r, radius, Ink::Paper) {
-            self.gradient(r, radius, 0xf7f6faff, 0xf2dae7f9);
+            self.gradient(r, radius, 0xfcf6faff, 0xf9e3ecfc);
         }
-        self.rim(r, radius, 0.74);
+        self.rim(r, radius, 0.46);
         self.edge(r, radius, 0xaeffffff);
     }
     pub fn inset(&self, r: R, radius: f32, hot: bool) {
         let (a, b) = if hot {
-            (0xeaf3faff, 0xd7cee5ff)
+            (0xf4ffffff, 0xe6eff6ff)
         } else {
-            (0xeaffffff, 0xcdf9fbff)
+            (0xdbffffff, 0xadfafcff)
         };
         if hot || !self.light(r, radius, Ink::Ice) {
             self.gradient(r, radius, a, b);
         }
-        self.rim(r, radius, if hot { 0.46 } else { 0.24 });
-        self.edge(r, radius, 0xbaffffff);
+        if hot {
+            self.rim(r, radius, 0.22);
+        }
+        self.edge(r, radius, 0xafffffff);
     }
     pub fn lens(&self, r: R, radius: f32, hot: bool, active: bool) {
         if active {
@@ -220,7 +222,7 @@ impl Canvas {
                     if hot { BLUE } else { 0xff155be4 },
                 );
             }
-            self.rim(r, radius, 0.54);
+            self.rim(r, radius, 0.19);
             self.edge(r, radius, 0x5f1864d7);
         } else {
             self.fill(r.shift(0., 1.), radius, 0x111b4271);
@@ -232,7 +234,7 @@ impl Canvas {
                     if hot { 0xe1e9f5ff } else { 0xd6eff5ff },
                 );
             }
-            self.rim(r, radius, 0.68);
+            self.rim(r, radius, 0.23);
             self.edge(r, radius, 0xd4ffffff);
         }
     }

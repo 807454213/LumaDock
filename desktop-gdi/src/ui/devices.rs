@@ -130,27 +130,27 @@ impl View {
                     let hot = self.hot(r);
                     if on {
                         if !self.canvas.light(r, 16., Ink::Selected) {
-                            self.canvas.fill(r, 16., 0xffdaebff);
+                            self.canvas.fill(r, 16., 0xffe6f1ff);
                         }
-                        self.canvas
-                            .fill(r, 16., if hot { 0x35ffffff } else { 0x68ffffff });
-                        self.canvas.edge(r, 16., 0x85ffffff);
+                        if hot {
+                            self.canvas.fill(r, 16., 0x131761ed);
+                        }
+                        self.canvas.edge(r, 16., 0x38ffffff);
                     } else {
                         self.canvas
-                            .fill(r, 16., if hot { 0xe8ffffff } else { 0x98ffffff });
+                            .fill(r, 16., if hot { 0xe8ffffff } else { 0xafffffff });
                     }
                     let factor = self.tap_factor(&format!("toggle-{id}"));
                     let b = R(r.0 + 12., r.cy() - 16., 32., 32.).zoom(factor);
-                    self.canvas
-                        .fill(b, 16., if on { 0xffd0e5ff } else { 0x166384a8 });
+                    self.canvas.fill(b, 16., if on { BLUE } else { 0x126384a8 });
                     self.icon(
                         b,
                         if i == 3 { "screen" } else { id },
                         18. * factor,
-                        if on { 0xff0a5dcf } else { MUTED },
+                        if on { WHITE } else { MUTED },
                     );
                     self.canvas.text(
-                        R(r.0 + 55., r.1 + 6., r.2 - 75., 24.),
+                        R(r.0 + 55., r.1 + 7., r.2 - 75., 24.),
                         ["Wi-Fi", "蓝牙", "移动热点", "保持常亮"][i],
                         13.,
                         INK,
@@ -158,10 +158,10 @@ impl View {
                         0,
                     );
                     self.canvas.text(
-                        R(r.0 + 55., r.1 + 29., r.2 - 71., 22.),
+                        R(r.0 + 55., r.1 + 27., r.2 - 71., 22.),
                         if on { "已开启" } else { "已关闭" },
                         12.,
-                        if on { 0xff125fc3 } else { MUTED },
+                        if on { 0xff1766ce } else { MUTED },
                         0,
                         0,
                     );
@@ -188,7 +188,7 @@ impl View {
                 y += 132.;
                 self.canvas.inset(R(23., y, w - 46., 137.), 20., false);
                 self.canvas
-                    .fill(R(38., y + 68., w - 76., 0.8), 0., 0x178298af);
+                    .fill(R(38., y + 68., w - 76., 0.8), 0., 0x1c4875a0);
                 self.master("brightness", dev, y + 4., true);
                 self.master("volume", dev, y + 72., true);
                 y += 149.;

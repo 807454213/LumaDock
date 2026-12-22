@@ -149,18 +149,16 @@ impl View {
         let len = (r.2 - 28.).max(1.);
         let down = self.pressed.as_ref().is_some_and(|p| p.0.id == id);
         let x = r.0 + 14. + len * f;
-        let track = R(r.0 + 2., y - 3.5, r.2 - 4., 7.);
+        let track = R(r.0 + 5., y - 2.5, r.2 - 10., 5.);
+        self.canvas.fill(track, 2.5, 0x30406992);
         self.canvas
-            .fill(track.pad(-1.).shift(0., 0.5), 5., 0x99ffffff);
-        self.canvas.gradient(track, 4., 0xffc4cfde, 0xffd3dcea);
-        self.canvas
-            .gradient(R(track.0, track.1, x - track.0, 7.), 4., 0xff4398fc, BLUE);
+            .fill(R(track.0, track.1, x - track.0, track.3), 2.5, BLUE);
         let approach = self.hover_amount(id, self.hot(r));
         let extra = if self.fx.enabled { approach } else { 0. };
         let knob = R(
-            x - 14. - extra,
+            x - 10. - extra,
             y - 9. - extra * 0.4,
-            28. + 2. * extra,
+            20. + 2. * extra,
             18. + extra * 0.8,
         )
         .pad(if down {
@@ -170,24 +168,17 @@ impl View {
         } else {
             0.
         });
-        self.canvas.shadow(knob, 11.);
+        let radius = knob.3 * 0.5;
+        self.canvas
+            .fill(knob.pad(-2.).shift(0., 1.), radius + 2., 0x0d203c66);
+        self.canvas
+            .fill(knob.pad(-0.7).shift(0., 1.), radius + 0.7, 0x2520416f);
         if !self.canvas.refract_track(knob, down) {
-            self.canvas.gradient(
-                knob,
-                11.,
-                if down { 0xd4faffff } else { WHITE },
-                if down { 0x99e5f5ff } else { 0xffeff7ff },
-            );
+            self.canvas.fill(knob, radius, WHITE);
         }
-        self.canvas.illuminate(
-            knob,
-            R(knob.0, knob.1 - 0.6, knob.2, 6.),
-            11.,
-            Ink::Gleam,
-            0.87,
-        );
-        self.canvas.rim(knob, 11., 0.88);
-        self.canvas.edge(knob, 11., 0xebffffff);
+        self.canvas
+            .fill(knob, radius, if down { 0x86ffffff } else { 0xd4ffffff });
+        self.canvas.edge(knob, radius, WHITE);
         self.hit(
             r,
             id,
@@ -197,9 +188,10 @@ impl View {
     }
     pub(super) fn entry(&mut self, r: R, key: &str, placeholder: &str, value: &str) {
         let active = self.edit == key;
-        self.canvas.gradient(r, 11., 0xeff4f8ff, 0xf8ffffff);
         self.canvas
-            .edge(r, 11., if active { BLUE } else { 0x44396791 });
+            .fill(r, 10., if active { WHITE } else { 0x104a749e });
+        self.canvas
+            .edge(r, 10., if active { BLUE } else { 0x10557598 });
         let mut text = if active { self.field() } else { value.into() };
         if key == "password" {
             text = "•".repeat(text.chars().count());
@@ -294,7 +286,7 @@ impl View {
             self.canvas.fill(
                 b.pad(2.),
                 12.,
-                if self.hot(b) { 0xffd6e8ff } else { 0x9affffff },
+                if self.hot(b) { 0xffd6e8ff } else { 0xadffffff },
             );
             self.icon(
                 R(b.0 + 4., b.1, 26., 28.),
@@ -776,7 +768,7 @@ impl View {
         }
     }
     fn calendar(&mut self, d: &V, y: f32) -> f32 {
-        const FESTIVE: u32 = 0xffb42e4c;
+        const FESTIVE: u32 = 0xffb52e51;
         let city = s(&d["prefs"]["weatherCity"]["name"]);
         let card = WeatherCard::new(&self.extra, !city.is_empty());
         let origin = y + self.scroll;
@@ -821,6 +813,14 @@ impl View {
         let cw = (w - 40.) / 7.;
         let day = label(&self.extra["day"], &today.to_string());
         let selected_day = chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d").unwrap_or(today);
+        let grid = R(19., y + 34., w - 38., 222.);
+        self.canvas.fill(grid, 16., 0x95ffffff);
+        self.canvas.edge(grid, 16., 0xa8ffffff);
+        self.canvas.fill(
+            R(20. + cw * 5., y + 36., cw * 2. - 2., 218.),
+            14.,
+            0x0c2675ef,
+        );
         for (i, t) in ["一", "二", "三", "四", "五", "六", "日"]
             .iter()
             .enumerate()
@@ -829,8 +829,8 @@ impl View {
                 R(20. + i as f32 * cw, y + 36., cw, 23.),
                 t,
                 11.,
-                MUTED,
-                1,
+                if i >= 5 { 0xff396cab } else { MUTED },
+                0,
                 1,
             );
         }
@@ -852,14 +852,15 @@ impl View {
                     28.
                 };
                 let tile = if holiday.is_some() {
-                    R(r.cx() - width / 2., r.1 + 1., width, 31.)
+                    R(r.cx() - width / 2., r.1, width, 30.5)
                 } else {
                     R(r.cx() - width / 2., r.1 - 1., width, 24.)
                 };
                 if selected {
-                    self.canvas.lens(tile, 11., self.hot(r), true)
+                    self.canvas
+                        .fill(tile, if holiday.is_some() { 10. } else { 12. }, BLUE)
                 } else {
-                    self.canvas.inset(tile, 11., true)
+                    self.canvas.fill(tile, 11., 0x191776ed)
                 }
             }
             // Keep all day numbers on the same baseline, even across adjacent festivals.
@@ -882,7 +883,7 @@ impl View {
                 } else if a == today {
                     BLUE
                 } else if a.month() != m.month() {
-                    0xffaabacc
+                    0xff91a1b7
                 } else {
                     INK
                 },
@@ -893,15 +894,15 @@ impl View {
                 self.canvas.text(
                     R(r.0, r.1 + 17., cw, 14.),
                     h.label(),
-                    10.5,
+                    10.,
                     if selected {
                         WHITE
                     } else if a.month() == m.month() {
                         FESTIVE
                     } else {
-                        0xffa56577
+                        0xff995d71
                     },
-                    1,
+                    0,
                     1,
                 );
             }
@@ -911,7 +912,7 @@ impl View {
             [selected_day.weekday().num_days_from_monday() as usize];
         let card_top = y + WeatherCard::TOP;
         let y = card_top - 36.;
-        self.canvas.fill(R(25., y, w - 50., 1.), 0., 0x23496896);
+
         self.canvas.text(
             R(25., y + 1., w - 50., 34.),
             &format!("{}日  星期{weekday}", selected_day.format("%-m月%-d")),
@@ -947,14 +948,14 @@ impl View {
             self.extra["weather-day"] = V::Null;
             self.call("weather-day", json!(day));
         }
-        let current = &self.extra["weather-day"];
-        if current["max"].is_number() {
-            weather_condition(&current["code"])
-                .1
-                .draw(&self.canvas, R(w - 98., y + 1., 19., 34.));
-        }
-        self.canvas
-            .text(R(w - 72., y + 1., 49., 34.), "天气", 12.5, MUTED, 0, 0);
+        self.canvas.text(
+            R(w - 119., y + 1., 92., 34.),
+            &selected_day.format("%Y.%m.%d").to_string(),
+            11.5,
+            MUTED,
+            4,
+            2,
+        );
         self.canvas
             .inset(R(20., card_top, w - 40., card.height), 18., false);
         let y = card_top + WeatherCard::PAD;
@@ -1041,24 +1042,12 @@ impl View {
             let v = &self.extra["weather-day"];
             if v["max"].is_number() {
                 let (condition, icon) = weather_condition(&v["code"]);
-                let summary = format!("{day}   {}° ~ {}°", v["min"], v["max"]);
-                let desc = self.canvas.bar_width(condition, false);
-                let lead = self
-                    .canvas
-                    .bar_width(&summary, false)
-                    .min((w - 54. - desc - 32.).max(0.));
-                let x = (w - lead - desc - 32.) * 0.5;
+                icon.draw(&self.canvas, R(34., body, 25., 34.));
                 self.canvas
-                    .text(R(x, body, lead, 34.), &summary, 13., INK, 1, 0);
-                icon.draw(&self.canvas, R(x + lead + 8., body, 20., 34.));
-                self.canvas.text(
-                    R(x + lead + 32., body, desc, 34.),
-                    condition,
-                    13.,
-                    INK,
-                    1,
-                    0,
-                );
+                    .text(R(65., body, 87., 34.), condition, 13., INK, 1, 0);
+                let temps = format!("{}°  –  {}°", v["min"], v["max"]);
+                self.canvas
+                    .text(R(150., body, w - 186., 34.), &temps, 14., INK, 5, 2);
             } else if v["failed"] == true {
                 self.canvas.text(
                     R(32., body, w - 129., 34.),

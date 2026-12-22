@@ -647,24 +647,24 @@ fn field(t: &ID2D1RenderTarget, kind: Ink, dim: (u32, u32)) -> Result<()> {
     match kind {
         Ink::Paper => {
             ramp(
-                &[(0., 0xeaf3f8ff), (0.58, 0xe3edf4ff), (1., 0xe1d6e3fa)],
+                &[(0., 0xfbf2f7ff), (0.58, 0xf9e9eff9), (1., 0xf9e2ebfa)],
                 0.45,
             )?;
-            wash(0.01, 0., 0.88, 0.57, 0xbcffffff)?;
-            wash(1.02, 0.2, 0.8, 0.54, 0x6cb0cfff)?;
-            wash(0.25, 0.86, 0.76, 0.62, 0x82b8e7fe)?;
-            wash(0.98, 1., 0.58, 0.63, 0x75c8b6ff)
+            wash(0.01, 0., 0.88, 0.57, 0xafffffff)?;
+            wash(1.02, 0.2, 0.8, 0.54, 0x42b4dbff)?;
+            wash(0.25, 0.86, 0.76, 0.62, 0x47a5e9ea)?;
+            wash(0.98, 1., 0.58, 0.63, 0x48cabfff)
         }
         Ink::Ice => {
             ramp(
-                &[(0., 0xf9ffffff), (0.62, 0xbcffffff), (1., 0x98f7faff)],
+                &[(0., 0xdfffffff), (0.62, 0xafffffff), (1., 0x9efcfdff)],
                 0.62,
             )?;
-            wash(0.3, 0.05, 0.85, 0.9, 0x80ffffff)
+            wash(0.3, 0.05, 0.85, 0.9, 0x48ffffff)
         }
         Ink::Selected => {
             ramp(
-                &[(0., 0xfdf0faff), (0.56, 0xbdc4dfff), (1., 0xd3a9ccff)],
+                &[(0., 0xfffbfdff), (0.56, 0xf2eaf4ff), (1., 0xe0d8eaff)],
                 0.4,
             )?;
             wash(0.08, 0.04, 0.54, 0.78, 0xaaffffff)
@@ -703,7 +703,7 @@ fn field(t: &ID2D1RenderTarget, kind: Ink, dim: (u32, u32)) -> Result<()> {
         Ink::Ocean | Ink::Pearl | Ink::Obsidian => {
             let (a, b, c) = match kind {
                 Ink::Obsidian => (0x21e6ebff, 0x101e2249, 0x19c5c8ff),
-                Ink::Pearl => (0x93ffffff, 0x29bdd3f2, 0x7ffaffff),
+                Ink::Pearl => (0x79ffffff, 0x1baec4e2, 0x58faffff),
                 _ => (0x62bcf5ff, 0x42264685, 0x5cb1dfff),
             };
             ramp(

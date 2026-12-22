@@ -32,9 +32,9 @@ use std::{
 };
 use studio::Ink;
 use windows_sys::Win32::Foundation::HWND;
-const INK: u32 = 0xff122442;
-const MUTED: u32 = 0xff516781;
-const BLUE: u32 = 0xff1268ee;
+const INK: u32 = 0xff192943;
+const MUTED: u32 = 0xff526780;
+const BLUE: u32 = 0xff176dee;
 const WHITE: u32 = 0xffffffff;
 fn s(v: &V) -> &str {
     v.as_str().unwrap_or_default()

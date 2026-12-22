@@ -5,7 +5,7 @@ use super::*;
 #[cfg(test)]
 mod tests;
 
-const ACCENT: u32 = 0xff0a57bf;
+const ACCENT: u32 = 0xff125cca;
 const DANGER: u32 = 0xffae3545;
 
 #[derive(Clone, Copy)]
@@ -38,7 +38,7 @@ impl View {
             (true, true) => 0xff095bd5,
             (true, false) => BLUE,
             (false, true) => 0xff879cb6,
-            (false, false) => 0xffa8b8ca,
+            (false, false) => 0xffbcc9d9,
         };
         self.canvas.fill(track, track.3 / 2., color);
         let size = track.3 - 4.;
@@ -55,11 +55,12 @@ impl View {
         let hover = self.hover_amount(key, hot);
         let tap = self.tap_factor(key);
         let (ink, bg) = match kind {
-            Button::Accent => (ACCENT, 0x181270f2),
-            Button::Neutral => (0xff354d6a, 0x176282a8),
+            Button::Accent => (ACCENT, 0x1c1473ff),
+            Button::Neutral => (0xff354d6a, 0x116282a8),
             Button::Danger => (DANGER, 0xc8ffe7ea),
             Button::Link => (ACCENT, 0),
-            Button::Segment(true) | Button::Row(true) => (ACCENT, 0xffd6e8ff),
+            Button::Segment(true) => (INK, WHITE),
+            Button::Row(true) => (ACCENT, 0xffe4efff),
             Button::Tab(true) => (ACCENT, 0),
             Button::Tab(false) | Button::Segment(false) => {
                 (if hot { ACCENT } else { 0xff304563 }, 0)
@@ -76,7 +77,14 @@ impl View {
             }
         };
         let face = surface.pad((1. - tap) * 10.);
-        let radius = (face.3 / 2.).min(13.);
+        let radius = if matches!(kind, Button::Segment(_)) {
+            9.
+        } else {
+            (face.3 / 2.).min(12.)
+        };
+        if matches!(kind, Button::Segment(true)) {
+            self.canvas.fill(face.shift(0., 1.), radius, 0x18103662);
+        }
         if bg != 0 {
             self.canvas.fill(face, radius, bg);
         }
@@ -140,7 +148,7 @@ impl View {
     }
 
     pub(super) fn segments(&self, r: R) {
-        self.canvas.fill(r, r.3 / 2., 0xadffffff);
+        self.canvas.fill(r, 11., 0x146084ab);
     }
 
     pub(super) fn round_icon(&mut self, r: R, key: &str, icon: &str, size: f32) {
@@ -155,7 +163,7 @@ impl View {
         )
         .zoom(tap);
         self.canvas
-            .fill(b, diameter / 2., if hot { 0xffd6e8ff } else { 0x9affffff });
+            .fill(b, diameter / 2., if hot { 0xffd6e8ff } else { 0xadffffff });
         self.icon(b, icon, size * tap, if hot { ACCENT } else { 0xff385170 });
     }
 
@@ -165,10 +173,11 @@ impl View {
         let (ink, bg) = if danger {
             (DANGER, 0xd8ffe7ea)
         } else {
-            (ACCENT, 0xb3ffffff)
+            (ACCENT, 0xd1ffffff)
         };
         let circle = R(r.cx() - 16., r.cy() - 26., 32., 32.).zoom(tap);
         self.canvas.fill(circle, 16., bg);
+        self.canvas.edge(circle, 16., 0x95ffffff);
         if hover > 0. {
             self.canvas
                 .fill(circle, 16., motion::tint(ink, 0.12 * hover));
