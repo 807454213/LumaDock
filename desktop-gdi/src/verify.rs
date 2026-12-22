@@ -203,6 +203,7 @@ impl Check {
                 Click(Q, "week"),
                 Wait(420),
                 Check("forecast-visible"),
+                Check("weather-detail"),
                 Shot(Q, "opened"),
                 Scroll(-1200),
                 Wait(280),
@@ -213,6 +214,7 @@ impl Check {
                 Click(Q, "week"),
                 Wait(310),
                 Check("fits"),
+                Check("calendar-restored"),
                 Shot(Q, "collapsed"),
                 Click(Q, "query"),
                 Query,
@@ -224,7 +226,11 @@ impl Check {
                 Wait(300),
                 Check("fits"),
                 Shot(Q, "selected"),
-                Close,
+                Click(Q, "week"),
+                Wait(300),
+                Check("weather-detail"),
+                Click(Q, "close"),
+                Wait(220),
                 Check("closed"),
             ]);
         } else if crate::switch("--island-check") {

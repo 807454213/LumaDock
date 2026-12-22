@@ -1,10 +1,12 @@
 # Luma Dock · 混合渲染与进程内设备服务
 
-这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.19.3 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
+这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.19.4 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
 
 ## 节日与面板回归
 
 节日名称与放假调休分别查询。维护者可用 `node scripts/generate-festivals.cjs <lunar.js 路径>` 和 lunar-javascript 1.7.9 重建 1900 至 2199 年的传统节日表。国务院办公厅公布下一年度安排后，按公历年更新 `src/model/holidays/schedule.rs`，注意跨年连休和前一年 12 月的补班。运行时无需日历依赖或网络请求。
+
+日历和天气详情共用预报请求与缓存。天气详情页由 `src/ui/scenic.rs` 绘制。隔离验证时使用 `--benchmark --weather-check` 检查详情页、返回、城市搜索和关闭。追加 `--weather-rain` 或 `--weather-night` 可复查雨天或夜间布局。
 
 在隔离测试桌面用验证构建运行 `--benchmark --holiday-check`，检查节日、连休、补班、双节与七天天气。面板控件共用 `src/ui/buttons.rs`，`ui::buttons::tests` 覆盖窄屏、不同缩放比例和点击范围。
 

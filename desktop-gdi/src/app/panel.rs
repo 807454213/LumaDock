@@ -144,6 +144,15 @@ impl App {
         }
     }
     pub(super) fn escape(&mut self) -> Result<()> {
+        if self.ui.is(Mode::Calendar)
+            && self
+                .shell
+                .windows
+                .get_mut(&Role::Quick)
+                .is_some_and(|w| w.ui.back_to_calendar())
+        {
+            return Ok(());
+        }
         if self.ui.is(Mode::Bluetooth)
             && self
                 .shell

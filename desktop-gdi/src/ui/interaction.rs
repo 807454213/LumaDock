@@ -182,19 +182,24 @@ impl View {
             "weather-week" => {
                 self.edit.clear();
                 self.extra["search"] = json!(false);
-                if list(&self.extra["weather-week"]).is_empty() {
+                if s(&self.data["prefs"]["weatherCity"]["name"]).is_empty() {
+                    self.notify("请先查询并选择城市");
+                } else if !self.back_to_calendar() && !self.week_pending() {
                     self.extra["weather-week"] = V::Null;
                     self.call("weather-week", V::Null);
-                } else {
-                    self.extra["weather-week"] = V::Null;
                 }
             }
             "search" => {
+                self.requests.retain(|_, (cmd, _)| cmd != "weather-week");
+                self.extra["weather-week"] = V::Null;
                 self.extra["weather-search"] = V::Null;
                 self.call("weather-search", json!(self.field()));
                 self.extra["search"] = json!(true);
             }
             "day" => {
+                // An earlier forecast request must not navigate away after
+                // the user has already chosen a different date.
+                self.requests.retain(|_, (cmd, _)| cmd != "weather-week");
                 if self.extra["weather-day"]["failed"] == true {
                     self.extra["weather-key"] = V::Null;
                 }
@@ -211,6 +216,7 @@ impl View {
                 self.call("weather-city", a);
             }
             "month" => {
+                self.requests.retain(|_, (cmd, _)| cmd != "weather-week");
                 if hit.id == "month1" {
                     self.extra["day"] = V::Null;
                 }

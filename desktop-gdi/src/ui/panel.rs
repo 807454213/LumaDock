@@ -249,6 +249,12 @@ impl View {
         let k = s(&d["quickMode"]);
         let w = self.w;
         let bg = R(7., 5., w - 14., self.h - 12.);
+        // Very short desktops retain the scrollable calendar layout. Missing
+        // observations must not masquerade as live temperatures.
+        if k == "calendar" && self.has_weather_detail() {
+            self.weather_detail(d, bg);
+            return;
+        }
         self.canvas.paper(bg, false);
         let selecting = k == "bluetooth" && self.extra["btPick"].is_object();
         let back = selecting || d["fromCenter"] == true || d["soundPage"] == "mixer";
@@ -973,7 +979,9 @@ impl View {
         self.button(
             R(w - 93., y, 64., 32.),
             "week",
-            if card.week > 0 {
+            if self.week_pending() {
+                "加载中"
+            } else if card.week > 0 {
                 "收起"
             } else if self.extra["weather-week"]["failed"] == true {
                 "重试七天"

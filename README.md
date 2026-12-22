@@ -2,9 +2,21 @@
 
 Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口预览、音乐、日历、设备和临时文件放在桌面上下两端。
 
-**[下载 v0.19.3 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.3/LumaDock-0.19.3-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.3/LumaDock-0.19.3-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.19.4 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.4/LumaDock-0.19.4-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.4/LumaDock-0.19.4-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
 
 ![流光渐变图标与悬停放大效果](docs/images/hybrid-dock.png)
+
+## v0.19.4 天气详情页
+
+点击顶部栏时间或 Dock 日历，选择城市后点 **「七天」**，就能看到当前气温、体感温度、逐时天气和七日预报。点右上角的返回箭头，月历会保留你刚才选中的日期。
+
+<p align="center">
+  <img src="docs/images/weather-sun.png" width="32%" alt="晴天的天气详情页，暖色山景和逐时天气">
+  <img src="docs/images/weather-rain.png" width="32%" alt="小雨的天气详情页，雨丝、带伞提示和七日温度条">
+  <img src="docs/images/weather-night.png" width="32%" alt="夜间的天气详情页，月亮、星空和跨午夜的逐时预报">
+</p>
+
+三张原生面板截图使用示例数据，依次为晴天、小雨和夜间。实际预报由 Open-Meteo 提供，时间以所选城市为准。山景随天气和昼夜切换，静置时无需持续重绘。
 
 ## v0.19.3 节假日历与紧凑面板
 

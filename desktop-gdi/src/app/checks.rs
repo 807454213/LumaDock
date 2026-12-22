@@ -355,6 +355,19 @@ impl App {
                         w.is_some_and(|q| q.ui.weather_ready())
                             && find(Quick, "weather-retry").is_err()
                     }
+                    "weather-detail" => {
+                        w.is_some_and(|v| v.ui.content_fits())
+                            && find(Quick, "query").is_err()
+                            && find(Quick, "close").is_ok()
+                            && find(Quick, "week").is_ok()
+                            && find(Quick, "source").is_ok()
+                    }
+                    "calendar-restored" => {
+                        find(Quick, "query").is_ok()
+                            && find(Quick, "month1").is_ok()
+                            && find(Quick, "date41").is_ok()
+                            && find(Quick, "week").is_ok()
+                    }
                     "forecast-visible" => {
                         find(Quick, "week").is_ok()
                             && find(Quick, "source").is_ok()

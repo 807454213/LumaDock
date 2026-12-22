@@ -12,6 +12,7 @@ mod island;
 mod material;
 mod motion;
 mod panel;
+mod scenic;
 mod settings;
 mod studio;
 mod symbols;
@@ -648,6 +649,39 @@ mod weather_tests {
         assert_eq!(view.extra["weather-day"]["max"], 12);
         assert_eq!(view.extra["weather-week"].as_array().unwrap().len(), 1);
         assert!(view.requests.is_empty());
+    }
+    #[test]
+    fn weather_detail_preserves_selection_and_uses_only_visible_controls() {
+        let _runtime = Runtime::start().unwrap();
+        for scale in [1., 1.25, 1.5, 2.] {
+            let mut view = calendar();
+            view.w = 372.;
+            view.h = 492.;
+            view.scale = scale;
+            view.data = json!({"quickMode":"calendar","prefs":{"weatherCity":{"name":"测试城市"}}});
+            view.extra = json!({"day":"2026-12-21","month":-2,"weather-week":[{
+                "current":{"time":"2026-12-22T18:30","temperature_2m":-20,"weather_code":96,"is_day":0},
+                "date":"2026-12-22","weather":{"min":-21,"max":-20,"code":96}
+            }]});
+            view.canvas
+                .begin((view.w * scale) as i32, (view.h * scale) as i32, scale)
+                .unwrap();
+            view.quick(&view.data.clone(), &HashMap::new());
+            assert!(view.hits.iter().all(|t| t.r.0 >= 0.
+                && t.r.0 + t.r.2 <= view.w
+                && t.r.1 >= 0.
+                && t.r.1 + t.r.3 <= view.h - 9.));
+            assert_eq!(
+                view.hits.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+                ["source", "week", "close"]
+            );
+            view.h = 310.;
+            assert!(!view.has_weather_detail());
+            assert!(view.back_to_calendar());
+            assert_eq!(view.extra["day"], "2026-12-21");
+            assert_eq!(view.extra["month"], -2);
+            assert!(!view.back_to_calendar());
+        }
     }
     #[test]
     fn failed_weather_requests_leave_loading_and_can_be_retried() {

@@ -48,6 +48,52 @@ fn read(daily: &Value, day: NaiveDate) -> Value {
     }
     json!({"min":low,"max":high,"code":daily["weather_code"][i]})
 }
+// Each slot represents a city-local instant. Keep only the five whole hours
+// after the current observation, even when the series starts before midnight.
+fn next_hours(response: &Value) -> Vec<Value> {
+    let now = string(&response["current"]["time"]);
+    let hourly = &response["hourly"];
+    hourly["time"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(i, v)| {
+            let stamp = v.as_str()?;
+            if stamp.len() != 16
+                || stamp <= now
+                || chrono::NaiveDateTime::parse_from_str(stamp, "%Y-%m-%dT%H:%M").is_err()
+            {
+                return None;
+            }
+            Some(
+                json!({"time":&stamp[11..16],"temperature_2m":hourly["temperature_2m"][i],
+                "weather_code":hourly["weather_code"][i],"is_day":hourly["is_day"][i]}),
+            )
+        })
+        .take(5)
+        .collect()
+}
+fn week(start: NaiveDate, response: &Value) -> Value {
+    let mut days: Vec<_> = (0..7)
+        .map(|i| {
+            let date = start + Days::new(i);
+            json!({"date":date.to_string(),"weather":read(&response["daily"],date)})
+        })
+        .collect();
+    // No forecast at all should leave a retry action, not seven blank rows.
+    if days.iter().all(|row| row["weather"].is_null()) {
+        return Value::Null;
+    }
+    let current = &response["current"];
+    if current["temperature_2m"].is_number()
+        && string(&current["time"]).get(..10) == Some(string(&days[0]["date"]))
+    {
+        days[0]["current"] = current.clone();
+        days[0]["hours"] = Value::Array(next_hours(response));
+    }
+    Value::Array(days)
+}
 fn render(lookup: Lookup, response: &Value) -> Value {
     let daily = &response["daily"];
     match lookup{
@@ -61,10 +107,7 @@ fn render(lookup: Lookup, response: &Value) -> Value {
             if weather.is_null(){return json!({"message":"所选日期暂无天气资料。"})}
             weather["kind"]=json!(if offset< -7{"历史天气"}else if offset<0{"近期天气"}else{"天气预报"});weather
         }
-        Lookup::Week(start)=>Value::Array((0..7).map(|i|{
-            let d=start+Days::new(i);
-            json!({"date":d.to_string(),"weather":read(daily,d)})
-        }).collect())
+        Lookup::Week(start)=>week(start,response)
     }
 }
 struct Request {
@@ -121,7 +164,7 @@ fn build(cmd: &str, arg: &Value, city: &Value) -> std::result::Result<Request, V
     } else {
         Ok(Request {
             host: "api.open-meteo.com",
-            path: format!("/v1/forecast?{params}&past_days=7&forecast_days=16"),
+            path: format!("/v1/forecast?{params}&past_days=7&forecast_days=16&current=temperature_2m,apparent_temperature,weather_code,is_day&hourly=temperature_2m,weather_code,is_day&forecast_hours=7"),
             ttl: 900,
             lookup,
         })
@@ -146,11 +189,28 @@ impl App {
             return Err("invalid week".into());
         };
         let dates: Vec<_> = (0..7).map(|i| (start + Days::new(i)).to_string()).collect();
+        let (hour, code, light) = if crate::switch("--weather-night") {
+            (20, [0, 1, 0, 2, 2, 0], [0, 0, 0, 0, 0, 0])
+        } else if crate::switch("--weather-rain") {
+            (8, [61, 63, 61, 3, 2, 3], [1, 1, 1, 1, 1, 1])
+        } else {
+            (15, [0, 2, 2, 3, 2, 1], [1, 1, 0, 0, 0, 0])
+        };
+        let clock: Vec<_> = (0..6)
+            .map(|i| {
+                (start.and_hms_opt(hour, 0, 0).unwrap() + chrono::Duration::hours(i))
+                    .format("%Y-%m-%dT%H:%M")
+                    .to_string()
+            })
+            .collect();
         self.weather.cache.insert(
             q.path,
             (
                 delayed(60000),
-                json!({"daily":{
+                json!({
+                    "current":{"time":clock[0],"temperature_2m":5,"weather_code":code[0],"apparent_temperature":3,"is_day":light[0]},
+                    "hourly":{"time":clock,"temperature_2m":[5,4,3,1,0,-1],"weather_code":code,"is_day":light},
+                    "daily":{
                     "time":dates,"temperature_2m_min":[-6.3,-2.3,2.6,5.7,0.2,-3.4,-4.9],
                     "temperature_2m_max":[5.5,10.6,12.7,10.1,9.9,3.8,6.8],
                     "weather_code":[2,0,3,61,96,71,45]
@@ -252,11 +312,42 @@ mod tests {
         let response = http::json(week.host, &week.path).unwrap();
         let days = render(week.lookup, &response);
         assert_eq!(days.as_array().unwrap().len(), 7);
+        assert!(days[0]["current"]["temperature_2m"].is_number());
+        assert_eq!(days[0]["hours"].as_array().unwrap().len(), 5);
         assert!(days
             .as_array()
             .unwrap()
             .iter()
             .all(|d| d["weather"]["max"].is_number()));
+    }
+    #[test]
+    fn forecast_keeps_city_time_across_midnight_and_limits_hours() {
+        let date = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+        let response = json!({
+            "daily":{"time":["2026-12-31"],"temperature_2m_min":[-8],"temperature_2m_max":[-2],"weather_code":[71]},
+            "current":{"time":"2026-12-31T23:45","temperature_2m":-6,"weather_code":71,"is_day":0},
+            "hourly":{"time":["2026-12-31T23:00","2027-01-01T00:00","2027-01-01T01:00","bad","2027-01-01T02:00","2027-01-01T03:00","2027-01-01T04:00","2027-01-01T05:00"],
+              "temperature_2m":[-6,-7,-8,0,-9,-9,-8,-8],"weather_code":[71,75,73],"is_day":[0,0,0]}
+        });
+        let days = week(date, &response);
+        assert_eq!(days[1]["date"], "2027-01-01");
+        let hours = days[0]["hours"].as_array().unwrap();
+        assert_eq!(hours.len(), 5);
+        assert_eq!(hours[0]["time"], "00:00");
+        assert_eq!(hours[0]["is_day"], 0);
+        assert_eq!(hours[0]["weather_code"], 75);
+        assert_eq!(hours[4]["time"], "04:00");
+        assert!(hours[4]["weather_code"].is_null());
+        assert!(week(date, &json!({})).is_null());
+        let city = json!({"name":"杭州","zone":"Asia/Shanghai","lat":30.27,"lon":120.16});
+        let local = Utc::now()
+            .with_timezone(&chrono_tz::Asia::Shanghai)
+            .date_naive();
+        let day = build("weather-day", &json!(local.to_string()), &city).unwrap();
+        assert_eq!(
+            day.path,
+            build("weather-week", &Value::Null, &city).unwrap().path
+        );
     }
     #[test]
     fn selected_day_and_week_use_the_same_weather_code() {
