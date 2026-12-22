@@ -1,4 +1,4 @@
-# Luma Dock v0.19.1 使用说明
+# Luma Dock v0.19.2 使用说明
 
 支持 Windows 10 / 11 x64。Rust 主程序使用 GDI+、Direct2D 软件绘图与 DirectWrite。兼容助手与更新程序使用 .NET Framework 4.8。无需另装 WebView2、Rust、Node.js 或 Electron。
 
@@ -11,6 +11,8 @@
 5. 在程序目录运行 `Start-Process -FilePath .\LumaDock.exe -ArgumentList '--check-install' -WindowStyle Hidden -PassThru -Wait | Select-Object ExitCode`，返回 0 表示资源清单、版本和绘图环境正常。
 
 ## 外观与绘制方式
+
+- 在「偏好设置 → 底部 Dock」开启「自动隐藏 Dock」。将鼠标移到 Dock 所在一侧的屏幕边缘即可唤醒。移开后 Dock 会自动收起，停在图标上方或两端的空白处不会反复唤醒。
 
 - 打开「偏好设置 → 图标与排列 → Dock 图标」，选择「流光渐变」。应用图标会保留原图轮廓和透明区域，边缘带细高光。鼠标悬停时，图标周围会亮起与图标配色相近的柔光。已指定的个人图标优先显示。
 - 「深海」「珍珠」「墨黑」控制顶部栏与 Dock 底板。旧配置的两项不透明度会保留。若设为 0，底板完全透明。想查看新玻璃效果，可将「顶部栏」不透明度调到 28%，「底部 Dock」底板不透明度调到 48%。灵动岛单独选择主题。

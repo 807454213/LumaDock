@@ -412,8 +412,19 @@ impl App {
                     .get_mut(&r)
                     .filter(|w| w.hwnd == h && w.visible)
                 {
-                    if r == Role::Dock && matches!(&i, crate::ui::Input::Move(..)) {
-                        self.desktop.last_inside = Instant::now();
+                    if let (Role::Dock, crate::ui::Input::Move(x, y)) = (r, &i) {
+                        // SetWindowRgn can generate a move at a stationary cursor when
+                        // the slide animation exposes the transparent preview area.
+                        // Remember quick edge visits between polls, not the whole HWND.
+                        let scale = self.desktop.screen.scale;
+                        let active = self.ui.dock.hit(
+                            self.store.text("position") == "left",
+                            self.ui.hidden,
+                            false,
+                        );
+                        if active.contains(*x as f64 / scale, *y as f64 / scale) {
+                            self.desktop.last_inside = Instant::now();
+                        }
                     }
                     w.ui.input(i, h);
                 }

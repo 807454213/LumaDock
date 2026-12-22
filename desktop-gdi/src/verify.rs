@@ -17,6 +17,7 @@ pub enum Step {
     Drag(&'static str, i32),
     Leave(bool),
     Move(usize),
+    DockPointer(&'static str),
     Sweep(u32),
     Start,
     Stop,
@@ -56,7 +57,43 @@ impl Check {
         let drag = crate::switch("--drag-benchmark");
         let stress = crate::switch("--stress-panels");
         let dock = crate::switch("--dock-benchmark");
-        if crate::switch("--fixes-check") {
+        if crate::switch("--dock-hide-check") {
+            q.extend([
+                Wait(1000),
+                Check("boot"),
+                DockPointer("enable"),
+                Wait(720),
+                DockPointer("away"),
+                Wait(320),
+                Check("dock-hidden"),
+            ]);
+            for blank in ["above", "margin"] {
+                q.extend([
+                    DockPointer("edge"),
+                    Wait(320),
+                    Check("dock-shown"),
+                    DockPointer("icon"),
+                    Wait(720),
+                    DockPointer("icon"),
+                    Check("dock-shown"),
+                    Shot(Dock, "on-icon"),
+                    DockPointer(blank),
+                    Wait(720),
+                    DockPointer("away"),
+                    Check("dock-hidden"),
+                    // Expanding the window region to animate the exit can
+                    // deliver a move over empty space without any user input.
+                    DockPointer(blank),
+                    Check("dock-hidden"),
+                    Wait(340),
+                    DockPointer("away"),
+                    Check("dock-settled"),
+                    Shot(Dock, blank),
+                ]);
+            }
+            // A real visit to the thin edge between pointer polls must still wake it.
+            q.extend([DockPointer("quick-edge"), Wait(320), Check("dock-shown")]);
+        } else if crate::switch("--fixes-check") {
             q.extend([
                 Wait(1500),
                 Check("boot"),

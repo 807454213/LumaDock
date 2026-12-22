@@ -1,6 +1,10 @@
 # Luma Dock · 混合渲染与进程内设备服务
 
-这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.19.1 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
+这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.19.2 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
+
+## Dock 自动隐藏回归
+
+用启用了 `verification` 的构建在隔离测试桌面运行 `--benchmark --dock-hide-check`。该场景模拟从边缘唤醒、悬停图标、移到空白处，再收到由窗口区域变化触发的鼠标移动消息。检查 Dock 保持隐藏，并验证两次指针采样之间短暂触碰边缘仍能唤醒。
 
 ## 灵动岛联动验证
 

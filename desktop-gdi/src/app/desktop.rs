@@ -361,6 +361,8 @@ impl App {
         }
     }
     pub(super) fn hover(&mut self, inside: bool) {
+        // A sliding icon can cross the cursor after auto-hide has started.
+        let inside = inside && !self.ui.hidden;
         if self.desktop.hovered == inside {
             return;
         }

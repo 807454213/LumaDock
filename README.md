@@ -2,9 +2,13 @@
 
 Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口预览、音乐、日历、设备和临时文件放在桌面上下两端。
 
-**[下载 v0.19.1 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.1/LumaDock-0.19.1-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.1/LumaDock-0.19.1-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.19.2 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.2/LumaDock-0.19.2-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.2/LumaDock-0.19.2-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
 
 ![流光渐变图标与悬停放大效果](docs/images/hybrid-dock.png)
+
+## v0.19.2 修复 Dock 自动隐藏闪烁
+
+开启自动隐藏后，鼠标离开图标、停在 Dock 上方或两端的空白处时，Dock 会正常收起，不再反复弹出。快速划过屏幕边缘仍可唤醒，原有悬停放大、窗口预览和收起延时保持不变。
 
 ## v0.19.1 稳定性修复
 

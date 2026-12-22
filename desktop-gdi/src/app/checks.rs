@@ -118,6 +118,36 @@ impl App {
                 let w = self.shell.windows.get_mut(&DockRole).unwrap();
                 w.ui.input(Input::Move(x, y), w.hwnd);
             }
+            Step::DockPointer("enable") => {
+                self.change(&json!({"hide":true}))?;
+            }
+            Step::DockPointer("away") => self.pointer_at(-800., -800.),
+            Step::DockPointer(target) => {
+                let g = self.ui.dock;
+                let left = self.store.text("position") == "left";
+                let (mut x, mut y) = g.slot(0, left);
+                let (axis, depth) = if g.side {
+                    (&mut y, &mut x)
+                } else {
+                    (&mut x, &mut y)
+                };
+                match target {
+                    "edge" | "quick-edge" => *depth = if left { 1. } else { g.depth - 1. },
+                    "icon" => (),
+                    "margin" => *axis = 4.,
+                    "above" => *depth = g.depth / 2.,
+                    _ => return Err("unknown dock pointer target".into()),
+                }
+                let scale = self.desktop.screen.scale;
+                let hwnd = self.shell.windows[&DockRole].hwnd;
+                let mv = Input::Move((x * scale) as i32, (y * scale) as i32);
+                self.event(Event::Input(DockRole, hwnd, mv))?;
+                if target == "quick-edge" {
+                    self.pointer_at(-800., -800.);
+                } else {
+                    self.pointer_at(g.x + x, g.y + y);
+                }
+            }
             Step::Drag(id, offset) => {
                 let (x, y) = find(Finder, id)?;
                 let w = &self.shell.windows[&Finder];
@@ -353,6 +383,13 @@ impl App {
                                 Sound::Mixer
                             }
                     }),
+                    "dock-hidden" => self.ui.hidden,
+                    "dock-shown" => {
+                        !self.ui.hidden && !self.shell.windows[&DockRole].ui.hits.is_empty()
+                    }
+                    "dock-settled" => {
+                        self.ui.hidden && self.shell.windows[&DockRole].ui.hits.is_empty()
+                    }
                     "hidden" | "visible" => self.shell.windows[&Finder].visible == (k == "visible"),
                     _ => {
                         self.ui.mode().is_some_and(|m| m.key() == k)
