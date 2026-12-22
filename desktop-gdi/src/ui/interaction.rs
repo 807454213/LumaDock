@@ -179,6 +179,11 @@ impl View {
             "weather-retry" => {
                 self.extra["weather-key"] = V::Null;
             }
+            "weather-hour" => {
+                if let Some(idx) = a.as_u64() {
+                    self.select_hour(idx as usize);
+                }
+            }
             "weather-week" => {
                 self.edit.clear();
                 self.extra["search"] = json!(false);
@@ -385,6 +390,9 @@ impl View {
                 }
             }
             Input::Wheel(x, y, delta) => {
+                if self.shift_hours(delta) {
+                    return;
+                }
                 self.point(x, y);
                 if self.source.role == Role::Finder
                     && self.at().is_some_and(|h| h.id.starts_with("island-"))

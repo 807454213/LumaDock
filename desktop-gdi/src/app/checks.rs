@@ -362,6 +362,25 @@ impl App {
                             && find(Quick, "week").is_ok()
                             && find(Quick, "source").is_ok()
                     }
+                    "hourly-visible" => {
+                        w.is_some_and(|v| v.ui.content_fits())
+                            && find(Quick, "hourly").is_err()
+                            && [
+                                "period-0", "period-3", "week", "close", "source", "chart-0",
+                                "chart-23",
+                            ]
+                            .iter()
+                            .all(|id| find(Quick, id).is_ok())
+                    }
+                    "hourly-midnight" => {
+                        find(Quick, "hour-row-0").is_ok() && find(Quick, "hour-row-5").is_ok()
+                    }
+                    "hourly-night" => {
+                        find(Quick, "hour-row-23").is_ok() && find(Quick, "hour-row-18").is_ok()
+                    }
+                    "hourly-afternoon" => {
+                        find(Quick, "hour-row-12").is_ok() && find(Quick, "hour-row-17").is_ok()
+                    }
                     "calendar-restored" => {
                         find(Quick, "query").is_ok()
                             && find(Quick, "month1").is_ok()

@@ -651,6 +651,65 @@ mod weather_tests {
         assert!(view.requests.is_empty());
     }
     #[test]
+    fn hourly_weather_navigates_midnight_and_sparse_days_without_another_request() {
+        for scale in [1., 1.25, 1.5, 2.] {
+            let mut view = calendar();
+            view.w = 372.;
+            view.h = 492.;
+            view.scale = scale;
+            let data = json!({"quickMode":"calendar","prefs":{"weatherCity":{"name":"杭州"}}});
+            let mut sparse = vec![V::Null; 24];
+            sparse[0] = json!({"temperature_2m":-11,"is_day":0,"weather_code":71});
+            sparse[23] = sparse[0].clone();
+            view.extra = json!({"day":"2026-12-15","month":-1,"weather-week":[
+                {"date":"2026-12-31","current":{"time":"2026-12-31T23:45","temperature_2m":1},"timeline":vec![json!({"temperature_2m":1});24],
+                "hours":[{"date":"2027-01-01","time":"00:00","temperature_2m":-11}]},
+                {"date":"2027-01-01","timeline":sparse},
+                {"date":"2027-01-02"}
+            ]});
+            view.canvas
+                .begin((view.w * scale) as i32, (view.h * scale) as i32, scale)
+                .unwrap();
+            view.quick(&data, &HashMap::new());
+            let target = |id: &str| {
+                view.hits
+                    .iter()
+                    .find(|h| h.id == id)
+                    .unwrap()
+                    .arg
+                    .as_u64()
+                    .unwrap() as usize
+            };
+            assert_eq!(target("hourly"), 23);
+            let tomorrow = target("slot-1");
+            assert_eq!(tomorrow, 24);
+            assert!(!view.hits.iter().any(|h| h.id == "forecast-2"));
+            view.select_hour(tomorrow);
+            view.hits.clear();
+            view.quick(&data, &HashMap::new());
+            assert_eq!(view.extra["weather-hour"], 24);
+            assert!(view.hits.iter().any(|h| h.id == "hour-row-0"));
+            assert!(!view
+                .hits
+                .iter()
+                .any(|h| matches!(h.id.as_str(), "chart-1" | "period-1" | "hour-row-1")));
+            assert!(view.hits.iter().all(|t| t.r.0 >= 0.
+                && t.r.0 + t.r.2 <= view.w
+                && t.r.1 >= 0.
+                && t.r.1 + t.r.3 <= view.h - 9.));
+            assert!(view.shift_hours(-120));
+            assert_eq!(view.extra["weather-hour"], 47);
+            assert!(view.shift_hours(120));
+            assert_eq!(view.extra["weather-hour"], 24);
+            assert!(view.back_to_calendar() && view.has_weather_detail());
+            assert!(!view.shift_hours(-120));
+            assert!(view.back_to_calendar() && !view.has_weather_detail());
+            assert_eq!(view.extra["day"], "2026-12-15");
+            assert_eq!(view.extra["month"], -1);
+            assert!(view.requests.is_empty());
+        }
+    }
+    #[test]
     fn weather_detail_preserves_selection_and_uses_only_visible_controls() {
         let _runtime = Runtime::start().unwrap();
         for scale in [1., 1.25, 1.5, 2.] {

@@ -247,6 +247,54 @@ fn degrees(v: &V) -> String {
         .map(|n| format!("{}°", n.round() as i32))
         .unwrap_or_else(|| "–".to_string())
 }
+mod hourly;
+fn hero(c: &mut Canvas, bg: R, city: &str, subtitle: &str, cur: &V, info: &str) -> (bool, Sky) {
+    let day = cur["is_day"] != 0;
+    let (description, sky) = weather_condition(&cur["weather_code"]);
+
+    scene(c, bg, day, sky);
+
+    c.arc(R(27., 21., 10., 10.), 125., 290., 1.45, WHITE);
+    circle(c, 32., 26., 1.45, WHITE);
+    c.line((28., 29.), (32., 35.), 1.4, WHITE);
+    c.line((36., 29.), (32., 35.), 1.4, WHITE);
+    c.text(R(43., 14., 214., 26.), city, 16.5, WHITE, 1, 0);
+    c.text(R(24., 37., 225., 18.), subtitle, 10.8, SOFT, 0, 0);
+    let temp = degrees(&cur["temperature_2m"]);
+    let size = if temp.chars().count() > 3 { 46. } else { 57. };
+    let offset = match temp.chars().count() {
+        2 => 83.,
+        3 => 114.,
+        _ => 117.,
+    };
+    c.text(R(17., 48., 134., 75.), &temp, size, WHITE, 4, 0);
+    c.text(
+        R(offset, 65., 100., 25.),
+        if sky == Sky::MostlyClear {
+            "晴"
+        } else {
+            description
+        },
+        if description.chars().count() >= 5 {
+            15.
+        } else {
+            17.
+        },
+        WHITE,
+        1,
+        0,
+    );
+    c.text(
+        R(offset, 89., 94., 21.),
+        &format!("体感 {}", degrees(&cur["apparent_temperature"])),
+        12.,
+        WHITE,
+        0,
+        0,
+    );
+    c.text(R(24., 114., 250., 24.), info, 12.5, WHITE, 1, 0);
+    (day, sky)
+}
 impl View {
     pub(super) fn week_pending(&self) -> bool {
         self.requests.values().any(|(cmd, _)| cmd == "weather-week")
@@ -261,6 +309,10 @@ impl View {
         if list(&self.extra["weather-week"]).is_empty() {
             return false;
         }
+        if self.extra["weather-hour"].take().is_number() && self.has_weather_detail() {
+            self.dirty = true;
+            return true;
+        }
         self.extra["weather-week"] = V::Null;
         self.extra["weather-reveal"] = V::Null;
         self.dirty = true;
@@ -270,68 +322,45 @@ impl View {
         self.scroll = 0.;
         self.limit = 0.;
         self.extra["weather-reveal"] = V::Null;
+        if let Some(idx) = self.extra["weather-hour"].as_u64() {
+            if self.hourly_detail(d, bg, idx as usize) {
+                self.weather_buttons();
+                return;
+            }
+            self.extra["weather-hour"] = V::Null;
+        }
         let rows = list(&self.extra["weather-week"]);
         let a = &rows[0];
         let cur = &a["current"];
         let hours = list(&a["hours"]);
-        let day = cur["is_day"] != 0;
-        let (description, sky) = weather_condition(&cur["weather_code"]);
         let c = &mut self.canvas;
-        scene(c, bg, day, sky);
         let city = s(&d["prefs"]["weatherCity"]["name"]);
-        c.arc(R(27., 21., 10., 10.), 125., 290., 1.45, WHITE);
-        circle(c, 32., 26., 1.45, WHITE);
-        c.line((28., 29.), (32., 35.), 1.4, WHITE);
-        c.line((36., 29.), (32., 35.), 1.4, WHITE);
-        c.text(R(43., 14., 214., 26.), city, 16.5, WHITE, 1, 0);
         let time = s(&cur["time"]).replace('T', "  ").replace('-', ".");
-        c.text(
-            R(24., 37., 225., 18.),
-            &format!("{time}   ·   当地时间"),
-            10.8,
-            SOFT,
-            0,
-            0,
-        );
-        let temp = degrees(&cur["temperature_2m"]);
-        let size = if temp.chars().count() > 3 { 46. } else { 57. };
-        let offset = match temp.chars().count() {
-            2 => 83.,
-            3 => 114.,
-            _ => 117.,
-        };
-        c.text(R(17., 48., 134., 75.), &temp, size, WHITE, 4, 0);
-        c.text(
-            R(offset, 65., 100., 25.),
-            if sky == Sky::MostlyClear {
-                "晴"
-            } else {
-                description
-            },
-            if description.chars().count() >= 5 {
-                15.
-            } else {
-                17.
-            },
-            WHITE,
-            1,
-            0,
-        );
-        c.text(
-            R(offset, 89., 94., 21.),
-            &format!("体感 {}", degrees(&cur["apparent_temperature"])),
-            12.,
-            WHITE,
-            0,
-            0,
-        );
         let info = format!(
             "最高 {}    最低 {}",
             degrees(&a["weather"]["max"]),
             degrees(&a["weather"]["min"])
         );
-        c.text(R(24., 114., 215., 24.), &info, 12.5, WHITE, 1, 0);
-        card(c, R(20., 144., 332., 91.));
+        let (day, sky) = hero(c, bg, city, &format!("{time}   ·   当地时间"), cur, &info);
+        let now = hourly::clock_hour(&cur["time"]).unwrap_or(12);
+        let hourly_card = R(20., 144., 332., 91.);
+        let detailed = hourly::available(a);
+        if detailed {
+            self.hits
+                .push(hourly::target(R(20., 168., 332., 67.), "hourly-all", now));
+            self.hits
+                .push(hourly::target(R(21., 145., 330., 23.), "hourly", now));
+        }
+        card(c, hourly_card);
+        if detailed {
+            if hourly_card.has(self.point.0, self.point.1) {
+                c.fill(hourly_card, 16., 0x15ffffff);
+            }
+            c.fill(R(89., 149., 53., 19.), 9.5, 0x23ffffff);
+            c.text(R(93., 148., 35., 21.), "全天", 10.8, WHITE, 0, 1);
+            c.line((129., 155.5), (132., 158.5), 1.25, WHITE);
+            c.line((132., 158.5), (129., 161.5), 1.25, WHITE);
+        }
         c.text(R(31., 148., 110., 21.), "逐时天气", 12., WHITE, 1, 0);
         c.text(
             R(175., 148., 165., 21.),
@@ -360,6 +389,15 @@ impl View {
             {
                 let x = 186. + (i as f32 / (count - 1) as f32 - 0.5) * 270.;
                 let label = if i == 0 { "现在" } else { s(&v["time"]) };
+                if i > 0 {
+                    if let Some(idx) = hourly::forecast_index(rows, v) {
+                        let r = R(x - 26., 168., 52., 63.);
+                        if r.has(self.point.0, self.point.1) {
+                            c.fill(r, 11., 0x18ffffff);
+                        }
+                        self.hits.push(hourly::target(r, format!("slot-{i}"), idx));
+                    }
+                }
                 c.text(R(x - 26., 167., 52., 17.), label, 10.5, SOFT, 0, 1);
 
                 icon(
@@ -381,7 +419,10 @@ impl View {
         }
         card(c, R(20., 244., 332., 214.));
         c.text(R(31., 249., 145., 25.), "七日预报", 14., WHITE, 1, 0);
-        c.text(R(190., 250., 150., 23.), "最低  /  最高", 10.8, SOFT, 0, 2);
+        if detailed {
+            c.text(R(96., 251., 122., 22.), "点日期查看全天", 10.5, SOFT, 0, 0);
+        }
+        c.text(R(222., 250., 118., 23.), "最低  /  最高", 10.8, SOFT, 0, 2);
         let lo = rows
             .iter()
             .filter_map(|r| r["weather"]["min"].as_f64())
@@ -396,6 +437,17 @@ impl View {
             let Some(date) = NaiveDate::parse_from_str(s(&row["date"]), "%Y-%m-%d").ok() else {
                 continue;
             };
+            if hourly::available(row) {
+                let r = R(24., y - 12.5, 324., 25.);
+                if r.has(self.point.0, self.point.1) {
+                    c.fill(r, 10., 0x21ffffff);
+                }
+                self.hits.push(hourly::target(
+                    r,
+                    format!("forecast-{i}"),
+                    if i == 0 { now } else { i * 24 + 12 },
+                ));
+            }
             let weekday = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
                 [date.weekday().num_days_from_monday() as usize];
             c.text(
@@ -460,6 +512,9 @@ impl View {
             }
         }
 
+        self.weather_buttons();
+    }
+    fn weather_buttons(&mut self) {
         let footer = R(71., self.h - 34., 230., 24.);
         self.canvas.text(
             footer,
@@ -480,7 +535,11 @@ impl View {
                 x,
                 28.,
                 12.8,
-                if self.hot(r) { 0x54ffffff } else { 0x2cffffff },
+                if r.has(self.point.0, self.point.1) {
+                    0x54ffffff
+                } else {
+                    0x2cffffff
+                },
             );
             self.icon(r, icon, 12.5, WHITE);
             self.hit(r, id, cmd, V::Null);

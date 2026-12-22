@@ -2,7 +2,7 @@
 //! one cached forecast, including while a request is in flight.
 use super::*;
 use crate::services::http;
-use chrono::{Days, NaiveDate, Utc};
+use chrono::{Days, NaiveDate, NaiveDateTime, Timelike, Utc};
 use chrono_tz::Tz;
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 
@@ -67,12 +67,45 @@ fn next_hours(response: &Value) -> Vec<Value> {
                 return None;
             }
             Some(
-                json!({"time":&stamp[11..16],"temperature_2m":hourly["temperature_2m"][i],
+                json!({"time":&stamp[11..16],"date":&stamp[..10],"temperature_2m":hourly["temperature_2m"][i],
                 "weather_code":hourly["weather_code"][i],"is_day":hourly["is_day"][i]}),
             )
         })
         .take(5)
         .collect()
+}
+// Map city-local timestamps rather than assuming the server starts at midnight.
+// Missing hours stay empty, so later observations never shift into the wrong slot.
+fn timelines(start: NaiveDate, h: &Value, days: &mut [Value]) {
+    for (i, time) in h["time"].as_array().into_iter().flatten().enumerate() {
+        let Ok(at) = NaiveDateTime::parse_from_str(string(time), "%Y-%m-%dT%H:%M") else {
+            continue;
+        };
+        let Ok(offset) = usize::try_from((at.date() - start).num_days()) else {
+            continue;
+        };
+        let Some(day) = days.get_mut(offset) else {
+            continue;
+        };
+        if at.minute() != 0 || !h["temperature_2m"][i].is_number() {
+            continue;
+        }
+        if day["timeline"].is_null() {
+            day["timeline"] = Value::Array(vec![Value::Null; 24]);
+        }
+        let slot = &mut day["timeline"][at.hour() as usize];
+        if slot.is_null() {
+            *slot = json!({
+                "temperature_2m":h["temperature_2m"][i],
+                "apparent_temperature":h["apparent_temperature"][i],
+                "weather_code":h["weather_code"][i],"is_day":h["is_day"][i],
+                "humidity":h["relative_humidity_2m"][i],
+                "rain":h["precipitation_probability"][i],
+                "mm":h["precipitation"][i],
+                "wind":h["wind_speed_10m"][i]
+            });
+        }
+    }
 }
 fn week(start: NaiveDate, response: &Value) -> Value {
     let mut days: Vec<_> = (0..7)
@@ -91,6 +124,7 @@ fn week(start: NaiveDate, response: &Value) -> Value {
     {
         days[0]["current"] = current.clone();
         days[0]["hours"] = Value::Array(next_hours(response));
+        timelines(start, &response["hourly"], &mut days);
     }
     Value::Array(days)
 }
@@ -164,7 +198,7 @@ fn build(cmd: &str, arg: &Value, city: &Value) -> std::result::Result<Request, V
     } else {
         Ok(Request {
             host: "api.open-meteo.com",
-            path: format!("/v1/forecast?{params}&past_days=7&forecast_days=16&current=temperature_2m,apparent_temperature,weather_code,is_day&hourly=temperature_2m,weather_code,is_day&forecast_hours=7"),
+            path: format!("/v1/forecast?{params}&past_days=7&forecast_days=16&current=temperature_2m,apparent_temperature,weather_code,is_day&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,precipitation_probability,precipitation,wind_speed_10m&wind_speed_unit=ms&past_hours=24&forecast_hours=168"),
             ttl: 900,
             lookup,
         })
@@ -196,20 +230,50 @@ impl App {
         } else {
             (15, [0, 2, 2, 3, 2, 1], [1, 1, 0, 0, 0, 0])
         };
-        let clock: Vec<_> = (0..6)
+        let clock: Vec<_> = (0..168)
             .map(|i| {
-                (start.and_hms_opt(hour, 0, 0).unwrap() + chrono::Duration::hours(i))
+                (start.and_hms_opt(0, 0, 0).unwrap() + chrono::Duration::hours(i))
                     .format("%Y-%m-%dT%H:%M")
                     .to_string()
             })
+            .collect();
+        let mut temperatures: Vec<_> = (0..168)
+            .map(|i| {
+                [
+                    0, -1, -1, -2, -3, -4, -4, -3, -2, 0, 2, 3, 4, 5, 6, 5, 5, 4, 3, 2, 2, 1, 1, 0,
+                ][i % 24]
+                    + (i / 24) as i32
+            })
+            .collect();
+        let mut codes: Vec<_> = (0..168)
+            .map(|i| [2, 0, 3, 61, 96, 71, 45][i / 24])
+            .collect();
+        let mut daylight: Vec<_> = (0..168)
+            .map(|i| i32::from((7..17).contains(&(i % 24))))
+            .collect();
+        temperatures[hour..hour + 6].copy_from_slice(&[5, 4, 3, 1, 0, -1]);
+        codes[hour..hour + 6].copy_from_slice(&code);
+        daylight[hour..hour + 6].copy_from_slice(&light);
+        let feels: Vec<_> = temperatures.iter().map(|t| t - 2).collect();
+        let rain: Vec<_> = codes
+            .iter()
+            .map(|&c| if c >= 51 { 80 } else { 10 })
+            .collect();
+        let mm: Vec<_> = rain
+            .iter()
+            .map(|&v| if v > 50 { 1.2 } else { 0. })
+            .collect();
+        let humidity: Vec<_> = (0..168).map(|i| 64 + (i * 3) % 23).collect();
+        let wind: Vec<_> = (0..168)
+            .map(|i| 1.2 + ((i * 3) % 19) as f32 / 10.)
             .collect();
         self.weather.cache.insert(
             q.path,
             (
                 delayed(60000),
                 json!({
-                    "current":{"time":clock[0],"temperature_2m":5,"weather_code":code[0],"apparent_temperature":3,"is_day":light[0]},
-                    "hourly":{"time":clock,"temperature_2m":[5,4,3,1,0,-1],"weather_code":code,"is_day":light},
+                    "current":{"time":clock[hour],"temperature_2m":5,"weather_code":code[0],"apparent_temperature":3,"is_day":light[0]},
+                    "hourly":{"time":clock,"temperature_2m":temperatures,"weather_code":codes,"is_day":daylight,"apparent_temperature":feels,"precipitation":mm,"precipitation_probability":rain,"relative_humidity_2m":humidity,"wind_speed_10m":wind},
                     "daily":{
                     "time":dates,"temperature_2m_min":[-6.3,-2.3,2.6,5.7,0.2,-3.4,-4.9],
                     "temperature_2m_max":[5.5,10.6,12.7,10.1,9.9,3.8,6.8],
@@ -314,6 +378,17 @@ mod tests {
         assert_eq!(days.as_array().unwrap().len(), 7);
         assert!(days[0]["current"]["temperature_2m"].is_number());
         assert_eq!(days[0]["hours"].as_array().unwrap().len(), 5);
+        for day in days.as_array().unwrap() {
+            let series = day["timeline"].as_array().unwrap();
+            assert_eq!(series.len(), 24);
+            assert!(series.iter().all(|row| row["temperature_2m"].is_number()));
+        }
+        for field in ["rain", "mm", "humidity", "wind", "apparent_temperature"] {
+            assert!(
+                days[0]["timeline"][12][field].is_number(),
+                "missing {field}"
+            );
+        }
         assert!(days
             .as_array()
             .unwrap()
@@ -334,6 +409,12 @@ mod tests {
         let hours = days[0]["hours"].as_array().unwrap();
         assert_eq!(hours.len(), 5);
         assert_eq!(hours[0]["time"], "00:00");
+        assert_eq!(hours[0]["date"], "2027-01-01");
+        assert_eq!(days[0]["timeline"][23]["temperature_2m"], -6);
+        assert_eq!(days[1]["timeline"][0]["temperature_2m"], -7);
+        assert!(days[0]["timeline"][22].is_null());
+        assert_eq!(days[1]["timeline"][2]["temperature_2m"], -9);
+        assert!(days[1]["timeline"][0]["wind"].is_null());
         assert_eq!(hours[0]["is_day"], 0);
         assert_eq!(hours[0]["weather_code"], 75);
         assert_eq!(hours[4]["time"], "04:00");
@@ -348,6 +429,28 @@ mod tests {
             day.path,
             build("weather-week", &Value::Null, &city).unwrap().path
         );
+    }
+    #[test]
+    fn timeline_keeps_local_hours_across_gaps_and_clock_changes() {
+        let date = NaiveDate::from_ymd_opt(2026, 3, 29).unwrap();
+        let response = json!({
+            "time":["2026-03-28T23:00","2026-03-29T01:00","2026-03-29T01:00","2026-03-29T02:30","2026-03-29T03:00","2026-03-29T04:00","2026-03-30T00:00"],
+            "temperature_2m":[-5,1,2,3,4,null,8],"wind_speed_10m":[0,2.4],
+            "precipitation_probability":[0,18],"relative_humidity_2m":[0,73],"precipitation":[0,0.4]
+        });
+        let mut days = [json!({})];
+        timelines(date, &response, &mut days);
+        let slots = &days[0]["timeline"];
+        assert_eq!(slots.as_array().unwrap().len(), 24);
+        assert!(
+            slots[0].is_null() && slots[2].is_null() && slots[4].is_null() && slots[23].is_null()
+        );
+        assert_eq!(slots[1]["temperature_2m"], 1);
+        assert_eq!(slots[1]["wind"], 2.4);
+        assert_eq!(slots[1]["humidity"], 73);
+        assert_eq!(slots[1]["mm"], 0.4);
+        assert_eq!(slots[1]["rain"], 18);
+        assert_eq!(slots[3]["temperature_2m"], 4);
     }
     #[test]
     fn selected_day_and_week_use_the_same_weather_code() {
