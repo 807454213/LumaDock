@@ -2,9 +2,20 @@
 
 Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口预览、音乐、日历、设备和临时文件放在桌面上下两端。
 
-**[下载 v0.19.2 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.2/LumaDock-0.19.2-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.2/LumaDock-0.19.2-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.19.3 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.3/LumaDock-0.19.3-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.3/LumaDock-0.19.3-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
 
 ![流光渐变图标与悬停放大效果](docs/images/hybrid-dock.png)
+
+## v0.19.3 节假日历与紧凑面板
+
+- 点击顶部栏时间即可查看常见节日。月历用红色「休」标记放假、蓝色「班」标记补班。选中日期可以同时看到节日和当日安排。
+- 内置 2004 至 2027 年中国大陆放假调休安排，离线可查。后续年份随软件更新补充。
+- 蓝牙和 Wi-Fi 的开关移到标题旁，扫描入口移到右上角。声音和电池模式改为分段切换，控制中心、快捷电源和设置页也换上了更紧凑的按钮。
+
+<p>
+  <img src="docs/images/holiday-calendar.png" alt="春节假期和补班标记" width="310">
+  <img src="docs/images/compact-controls.png" alt="新版控制中心" width="330">
+</p>
 
 ## v0.19.2 修复 Dock 自动隐藏闪烁
 

@@ -15,7 +15,7 @@ impl View {
         self.canvas.inset(r, 14., self.hot(r));
         self.canvas
             .text(R(r.0 + 14., r.1, r.2 - 73., 44.), title, 13.5, INK, 0, 0);
-        let b = R(self.w - 78., r.1 + 10., 42., 24.);
+        let b = R(self.w - 70., r.cy() - 10., 34., 20.);
         let t = if self.click == key && p["motion"] == true {
             let v = (self.click_time.elapsed().as_secs_f32() / 0.22).min(1.);
             if v < 1. {
@@ -26,22 +26,7 @@ impl View {
             1.
         };
         let t = if on { t } else { 1. - t };
-        self.canvas.gradient(
-            b,
-            13.,
-            if on { 0xff439eff } else { 0xffa7b8cc },
-            if on { 0xff1a67ea } else { 0xffc0cedf },
-        );
-        self.canvas.rim(b, 13., 0.34);
-        let puff = 2.2 * (t * std::f32::consts::PI).sin();
-        let knob = R(b.0 + 2.5 + 18. * t - puff, b.1 + 2.5, 19. + 2. * puff, 19.);
-        self.canvas
-            .fill(knob.shift(0., 1.3).pad(-0.6), 12., 0x2f0c2541);
-        if !self.canvas.refract_track(knob, puff > 0.) {
-            self.canvas.gradient(knob, 12., WHITE, 0xffedf6ff);
-        }
-        self.canvas.rim(knob, 11., 0.72);
-        self.canvas.edge(knob, 11., WHITE);
+        self.compact_switch(b, on, self.hot(r), t);
         self.hit(r, key, "pref", json!({(key):!on}));
     }
     fn setting_choice(
@@ -148,7 +133,9 @@ impl View {
             *y += height + 15.;
             return;
         }
-        let count = if options.len() == 5 && self.w > 610. {
+        let count = if options.len() == 6 {
+            3
+        } else if options.len() == 5 && self.w > 610. {
             5
         } else {
             options.len().min(4)
@@ -156,12 +143,21 @@ impl View {
         if count == 0 {
             return;
         }
-        let width = (self.w - 199.) / count as f32;
+        let width = (self.w - 204.) / count as f32;
         for (i, (id, t)) in options.iter().enumerate() {
+            if i % count == 0 {
+                let cells = (options.len() - i).min(count);
+                self.segments(R(
+                    181.,
+                    *y + (i / count) as f32 * 39.,
+                    width * cells as f32,
+                    34.,
+                ));
+            }
             let r = R(
                 181. + (i % count) as f32 * width,
                 *y + (i / count) as f32 * 39.,
-                width - 5.,
+                width,
                 34.,
             );
             self.button(
@@ -170,7 +166,7 @@ impl View {
                 t,
                 "pref",
                 json!({(key):id}),
-                p[key] == *id,
+                Button::Segment(p[key] == *id),
             );
         }
         *y += options.len().div_ceil(count) as f32 * 39. + 9.;
@@ -235,14 +231,12 @@ impl View {
                 title = t;
             }
             if on || self.hot(r) {
-                self.canvas.lens(
-                    if on { r.pad(2.5 * (1. - page)) } else { r },
-                    13.,
-                    self.hot(r),
-                    on,
-                );
+                let b =
+                    R(r.0, r.1 + 3., r.2, r.3 - 6.).pad(if on { 2.5 * (1. - page) } else { 0. });
+                self.canvas
+                    .fill(b, 13., if on { 0xffdcecff } else { 0x111270f2 });
             }
-            let fg = if on { WHITE } else { INK };
+            let fg = if on { 0xff0a57bf } else { INK };
             let pulse = self.tap_factor(id);
             self.icon(R(27., r.1, 30., r.3), icon, 15. * pulse, fg);
             self.canvas
@@ -266,8 +260,7 @@ impl View {
             0,
         );
         let close = R(w - 59., 23., 32., 32.);
-        self.canvas.lens(close, 16., self.hot(close), false);
-        self.icon(close, "close", 13., INK);
+        self.round_icon(close, "close", "close", 12.);
         self.hit(close, "close", "close-settings", V::Null);
         let offset = self.hits.len();
         let mut y = 74. - self.scroll;
@@ -306,7 +299,7 @@ impl View {
                     "＋ 添加应用",
                     "add",
                     V::Null,
-                    true,
+                    Button::Accent,
                 );
                 y += 42.;
             }
@@ -493,7 +486,7 @@ impl View {
                                 title,
                                 "pref",
                                 json!({"barLayout":a}),
-                                false,
+                                Button::Neutral,
                             );
                         }
                         y += 39.;
@@ -501,8 +494,12 @@ impl View {
                 }
             }
             "update" => {
+                let u = &d["updateInfo"];
+                let prog = &u["progress"];
+                let inline = !prog.is_object() && w >= 620.;
+                let heading = R(181., y, w - 206. - if inline { 120. } else { 0. }, 44.);
                 self.canvas.text(
-                    R(181., y, w - 206., 44.),
+                    heading,
                     concat!(
                         "Luma Dock  ",
                         env!("CARGO_PKG_VERSION"),
@@ -515,8 +512,6 @@ impl View {
                 );
                 y += 55.;
                 self.setting_toggle(p, "autoUpdates", "自动检查更新", &mut y);
-                let u = &d["updateInfo"];
-                let prog = &u["progress"];
                 if prog.is_object() {
                     self.canvas.text(
                         R(182., y, w - 206., 32.),
@@ -550,11 +545,15 @@ impl View {
                         "取消下载",
                         "cancel-update",
                         V::Null,
-                        false,
+                        Button::Danger,
                     );
                 } else {
                     self.button(
-                        R(181., y, w - 204., 38.),
+                        if inline {
+                            R(w - 143., heading.cy() - 19., 120., 38.)
+                        } else {
+                            R(181., y, w - 204., 38.)
+                        },
                         "review",
                         if u["available"].is_object() {
                             "查看可用更新"
@@ -563,10 +562,10 @@ impl View {
                         },
                         "review-update",
                         V::Null,
-                        true,
+                        Button::Accent,
                     );
                 }
-                y += 57.;
+                y += if inline { 5. } else { 45. };
                 self.canvas.text(
                     R(181., y, w - 208., 34.),
                     "从 GitHub 检查 Windows x64 正式版更新。",

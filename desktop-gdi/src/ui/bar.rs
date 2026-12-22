@@ -148,32 +148,29 @@ impl View {
             let glow = self.hot(a);
             let enabled = m[*k] == true;
             let d = if big && middle {
-                48.
+                40.
             } else if big {
-                37.
+                30.
             } else {
                 a.3.min(size) - 3.
             };
             let d = d * pulse;
             let circle = R(a.cx() - d / 2., a.cy() - d / 2., d, d);
             if big {
-                self.canvas.lens(
-                    if glow && self.pressed.is_some() {
-                        circle.pad(1.)
-                    } else {
-                        circle
-                    },
-                    26.,
-                    glow,
-                    middle && enabled,
-                );
+                let color = match (middle && enabled, glow) {
+                    (true, true) => 0xffbddaff,
+                    (true, false) => 0xffd3e8ff,
+                    (false, true) => 0xffe9f4ff,
+                    (false, false) => 0x9affffff,
+                };
+                self.canvas.fill(circle, d / 2., color);
             } else if glow {
                 self.canvas.fill(circle, d, 0x45889ab0);
             }
             let color = if !enabled {
                 MUTED
             } else if big && middle {
-                WHITE
+                0xff0a57bf
             } else {
                 fg
             };

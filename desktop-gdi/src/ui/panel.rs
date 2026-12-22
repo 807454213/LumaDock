@@ -1,6 +1,17 @@
 use super::weather::weather_condition;
 use super::*;
+use crate::model::holidays;
 use chrono::{Datelike, Days, Local, Months};
+
+pub(super) const BODY_TOP: f32 = 47.;
+
+// Short badge, selected-day caption, ink and background.
+fn schedule_tag(date: chrono::NaiveDate) -> Option<(&'static str, &'static str, u32, u32)> {
+    Some(match holidays::duty(date)? {
+        holidays::Duty::Rest => ("休", "放假", 0xffb42e4c, 0xffffe6eb),
+        holidays::Duty::Work => ("班", "补班", 0xff154b9d, 0xffd4e4ff),
+    })
+}
 
 // The inset, its controls and the scroll range all use the same body metrics.
 // Coordinates below are relative to the top edge of the weather card.
@@ -243,8 +254,7 @@ impl View {
         let back = selecting || d["fromCenter"] == true || d["soundPage"] == "mixer";
         let ir = R(20., 12., 32., 32.);
         if back {
-            self.canvas.inset(ir, 16., self.hot(ir));
-            self.icon(ir, "back", 14., INK);
+            self.round_icon(ir, "back", "back", 14.);
             self.hit(
                 ir,
                 "back",
@@ -267,22 +277,19 @@ impl View {
             0,
         );
         let close = R(w - 51., 14., 28., 28.);
-        self.canvas.inset(close, 14., self.hot(close));
-        self.icon(
-            close,
-            "close",
-            11.5,
-            if self.hot(close) { BLUE } else { INK },
-        );
+        self.round_icon(close, "close", "close", 11.);
         self.hit(close, "close", "dismiss", V::Null);
         if k == "controls" {
             let (battery, ac) = super::bar::power();
             let a = R(w - 86., 14., 28., 28.);
-            self.canvas.inset(a, 14., self.hot(a));
-            self.icon(a, "settings", 15., INK);
+            self.round_icon(a, "settings", "settings", 15.);
             self.hit(a, "settings", "center-action", json!("settings"));
             let b = R(w - 168., 14., 75., 28.);
-            self.canvas.inset(b, 14., self.hot(b));
+            self.canvas.fill(
+                b.pad(2.),
+                12.,
+                if self.hot(b) { 0xffd6e8ff } else { 0x9affffff },
+            );
             self.icon(
                 R(b.0 + 4., b.1, 26., 28.),
                 "battery",
@@ -298,9 +305,22 @@ impl View {
                 .text(R(b.0 + 28., b.1, 41., 28.), &pct, 12.5, INK, 3, 1);
             self.hit(b, "battery", "center-page", json!("battery"));
         }
+        let radio = !selecting && matches!(k, "bluetooth" | "wifi");
+        if radio {
+            self.radio_header(k, d["devices"][k] == true, x);
+        }
+        if k == "brightness" {
+            self.refresh_button(
+                "refresh",
+                "刷新显示器",
+                "hardware",
+                json!({"mode":k,"action":"list"}),
+            );
+        }
         let header = self.hits.len();
-        self.canvas.clip(R(12., 47., w - 24., self.h - 59.));
-        let y = (if k == "controls" { 59. } else { 51. }) - self.scroll;
+        self.canvas
+            .clip(R(12., BODY_TOP, w - 24., self.h - BODY_TOP - 12.));
+        let y = 51. - self.scroll;
         let end = match k {
             "bluetooth" if selecting => self.icon_picker(y),
             "calendar" => self.calendar(d, y),
@@ -384,7 +404,7 @@ impl View {
                         "＋ 添加目录",
                         "folder-shortcut",
                         json!({"action":"add"}),
-                        false,
+                        Button::Accent,
                     );
                     self.canvas.text(
                         R(114., y, w - 133., 25.),
@@ -412,7 +432,11 @@ impl View {
                         title,
                         "shelf",
                         json!({"action":action}),
-                        false,
+                        if *action == "clear" {
+                            Button::Danger
+                        } else {
+                            Button::Accent
+                        },
                     );
                 }
                 let mut yy = y + 42.;
@@ -492,22 +516,20 @@ impl View {
                 .iter()
                 .enumerate()
                 {
-                    let r = R(21. + i as f32 * (w - 36.) / 4., y + 6., (w - 60.) / 4., 83.);
-                    self.canvas.lens(r, 19., self.hot(r), false);
-                    self.icon(
-                        R(r.0, r.1 + 10., r.2, 36.),
+                    let r = R(21. + i as f32 * (w - 36.) / 4., y, (w - 60.) / 4., 62.);
+                    self.shortcut(
+                        r,
+                        id,
                         if *id == "shutdown" { "power" } else { id },
-                        22.,
-                        if i == 3 { 0xffd4454e } else { BLUE },
+                        t,
+                        i == 3,
                     );
-                    self.canvas
-                        .text(R(r.0, r.1 + 47., r.2, 27.), t, 13., INK, 1, 1);
                     self.hit(r, id, "power", json!({"action":id}));
                 }
                 let goal = d["deadline"].as_i64().unwrap_or(0);
                 let left = (goal - Local::now().timestamp_millis() + 59999) / 60000;
                 self.canvas.text(
-                    R(21., y + 103., w - 42., 32.),
+                    R(21., y + 74., w - 42., 27.),
                     if left > 0 {
                         "已安排关机"
                     } else {
@@ -520,12 +542,12 @@ impl View {
                 );
                 if left > 0 {
                     self.button(
-                        R(21., y + 142., w - 42., 38.),
+                        R(21., y + 106., w - 42., 38.),
                         "cancel",
                         &format!("还剩 {left} 分钟 · 取消关机"),
                         "power",
                         json!({"action":"cancel"}),
-                        true,
+                        Button::Accent,
                     );
                     self.later(30000);
                 } else {
@@ -533,7 +555,7 @@ impl View {
                         self.button(
                             R(
                                 21. + i as f32 * (w - 36.) / 4.,
-                                y + 142.,
+                                y + 106.,
                                 (w - 60.) / 4.,
                                 32.,
                             ),
@@ -541,25 +563,25 @@ impl View {
                             &format!("{t} 分"),
                             "power",
                             json!({"action":"schedule","minutes":t}),
-                            false,
+                            Button::Neutral,
                         );
                     }
                     self.entry(
-                        R(21., y + 187., w - 157., 34.),
+                        R(21., y + 148., w - 157., 34.),
                         "minutes",
                         "自定义分钟数",
                         "",
                     );
                     self.button(
-                        R(w - 128., y + 187., 107., 34.),
+                        R(w - 128., y + 148., 107., 34.),
                         "schedule",
                         "开始计时",
                         "schedule",
                         V::Null,
-                        true,
+                        Button::Accent,
                     );
                 }
-                y + 226.
+                y + if left > 0 { 150. } else { 187. }
             }
             "trash" => {
                 self.canvas.text(
@@ -575,15 +597,24 @@ impl View {
                     .enumerate()
                 {
                     self.button(
-                        R(22., y + 41. + i as f32 * 47., w - 44., 39.),
+                        R(
+                            22. + i as f32 * (w - 36.) * 0.5,
+                            y + 40.,
+                            (w - 52.) * 0.5,
+                            39.,
+                        ),
                         id,
                         t,
                         "trash",
                         json!(id),
-                        i == 0,
+                        if i == 0 {
+                            Button::Accent
+                        } else {
+                            Button::Danger
+                        },
                     );
                 }
-                y + 137.
+                y + 85.
             }
             "group" => {
                 self.entry(
@@ -598,7 +629,7 @@ impl View {
                     "重命名",
                     "rename",
                     V::Null,
-                    false,
+                    Button::Accent,
                 );
                 let mut yy = y + 36.;
                 for (i, item) in list(&d["group"]["members"]).iter().enumerate() {
@@ -620,7 +651,7 @@ impl View {
                         "移出",
                         "group",
                         json!({"action":"extract","source":item["path"]}),
-                        false,
+                        Button::Neutral,
                     );
                     yy += 51.;
                 }
@@ -630,7 +661,7 @@ impl View {
                     "解散分组",
                     "group",
                     json!({"action":"dissolve"}),
-                    false,
+                    Button::Danger,
                 );
                 yy + 34.
             }
@@ -718,16 +749,28 @@ impl View {
             _ => y,
         };
         let mut index = 0;
-        self.hits.retain(|item| {
+        self.hits.retain_mut(|item| {
             index += 1;
-            index <= header || item.r.cy() >= 47.
+            if index <= header {
+                return true;
+            }
+            if item.r.cy() < BODY_TOP {
+                return false;
+            }
+            // Clip hit targets to the same edge as the scrollable content.
+            if item.r.1 < BODY_TOP {
+                item.r.3 -= BODY_TOP - item.r.1;
+                item.r.1 = BODY_TOP;
+            }
+            true
         });
-        self.scroll_end(end, 47.);
+        self.scroll_end(end, BODY_TOP);
         if !self.over.is_empty() {
             self.canvas.edge(bg.pad(2.), 20., BLUE);
         }
     }
     fn calendar(&mut self, d: &V, y: f32) -> f32 {
+        const FESTIVE: u32 = 0xffb42e4c;
         let city = s(&d["prefs"]["weatherCity"]["name"]);
         let card = WeatherCard::new(&self.extra, !city.is_empty());
         let origin = y + self.scroll;
@@ -762,11 +805,16 @@ impl View {
                 b,
                 "month",
                 json!(t),
-                false,
+                if i == 1 {
+                    Button::Accent
+                } else {
+                    Button::Neutral
+                },
             );
         }
         let cw = (w - 40.) / 7.;
         let day = label(&self.extra["day"], &today.to_string());
+        let selected_day = chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d").unwrap_or(today);
         for (i, t) in ["一", "二", "三", "四", "五", "六", "日"]
             .iter()
             .enumerate()
@@ -788,19 +836,41 @@ impl View {
                 cw,
                 31.,
             );
-            let selected = a.to_string() == day;
+            let selected = a == selected_day;
+            let holiday = holidays::on(a);
+            let schedule = schedule_tag(a);
             if selected || self.hot(r) {
-                let tile = R(r.cx() - 15., r.1, 30., 30.);
+                let width = if holiday.is_some() || schedule.is_some() {
+                    (cw - 4.).min(42.)
+                } else {
+                    28.
+                };
+                let tile = if holiday.is_some() {
+                    R(r.cx() - width / 2., r.1 + 1., width, 31.)
+                } else {
+                    R(r.cx() - width / 2., r.1 - 1., width, 24.)
+                };
                 if selected {
                     self.canvas.lens(tile, 11., self.hot(r), true)
                 } else {
                     self.canvas.inset(tile, 11., true)
                 }
             }
+            // Keep all day numbers on the same baseline, even across adjacent festivals.
+            let number_width = if let Some((symbol, _, ink, bg)) = schedule {
+                let offset = if a.day() < 10 { 1. } else { 4. };
+                let badge = R(r.cx() + offset, r.1 + 4., 14., 14.);
+                self.canvas
+                    .fill(badge, 4., if selected { WHITE } else { bg });
+                self.canvas.text(badge, symbol, 10.5, ink, 1, 1);
+                cw - 14.
+            } else {
+                cw
+            };
             self.canvas.text(
-                r,
+                R(r.0, r.1 + 2., number_width, 17.),
                 &a.day().to_string(),
-                14.,
+                13.5,
                 if selected {
                     WHITE
                 } else if a == today {
@@ -813,22 +883,56 @@ impl View {
                 if selected { 5 } else { 4 },
                 1,
             );
+            if let Some(h) = holiday {
+                self.canvas.text(
+                    R(r.0, r.1 + 17., cw, 14.),
+                    h.label(),
+                    10.5,
+                    if selected {
+                        WHITE
+                    } else if a.month() == m.month() {
+                        FESTIVE
+                    } else {
+                        0xffa56577
+                    },
+                    1,
+                    1,
+                );
+            }
             self.hit(r, &format!("date{i}"), "day", json!(a.to_string()));
         }
-        let selected = chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d").unwrap_or(today);
         let weekday = ["一", "二", "三", "四", "五", "六", "日"]
-            [selected.weekday().num_days_from_monday() as usize];
+            [selected_day.weekday().num_days_from_monday() as usize];
         let card_top = y + WeatherCard::TOP;
         let y = card_top - 36.;
         self.canvas.fill(R(25., y, w - 50., 1.), 0., 0x23496896);
         self.canvas.text(
             R(25., y + 1., w - 50., 34.),
-            &format!("{}日  星期{weekday}", selected.format("%-m月%-d")),
+            &format!("{}日  星期{weekday}", selected_day.format("%-m月%-d")),
             13.5,
             INK,
             1,
             0,
         );
+        let schedule = schedule_tag(selected_day);
+        let mut x = 145.;
+        if let Some((_, caption, ink, bg)) = schedule {
+            let tag = R(x, y + 7., 36., 22.);
+            self.canvas.fill(tag, 11., bg);
+            self.canvas.text(tag, caption, 12., ink, 1, 1);
+            x += 40.;
+        }
+        if let Some(h) = holidays::on(selected_day) {
+            let (names, size) = match h.also {
+                Some(other) if schedule.is_some() => (format!("{}·{other}", h.name), 11.),
+                Some(other) => (format!("{} · {other}", h.name), 12.),
+                None => (h.name.to_owned(), 12.),
+            };
+            let width = (names.chars().count() as f32 * size + 14.).min(w - 105. - x);
+            let tag = R(x, y + 7., width, 22.);
+            self.canvas.fill(tag, 11., 0xffffe6eb);
+            self.canvas.text(tag, &names, size, FESTIVE, 1, 1);
+        }
         if !city.is_empty()
             && self.extra["search"] != true
             && self.extra["weather-key"] != json!([city, day])
@@ -864,7 +968,7 @@ impl View {
             "查询",
             "search",
             V::Null,
-            true,
+            Button::Accent,
         );
         self.button(
             R(w - 93., y, 64., 32.),
@@ -878,7 +982,7 @@ impl View {
             },
             "weather-week",
             V::Null,
-            false,
+            Button::Neutral,
         );
         let body = card_top + WeatherCard::BODY;
         if self.extra["search"] == true {
@@ -905,7 +1009,7 @@ impl View {
                     &format!("{}  {}", s(&a["name"]), s(&a["region"])),
                     "city",
                     a.clone(),
-                    false,
+                    Button::Row(false),
                 );
             }
             if list(&found).is_empty() {
@@ -962,7 +1066,7 @@ impl View {
                     "重试",
                     "weather-retry",
                     V::Null,
-                    false,
+                    Button::Accent,
                 );
             } else {
                 let note = label(&v["message"], "等待天气数据");
@@ -1047,7 +1151,7 @@ impl View {
                 },
                 "weather-source",
                 V::Null,
-                false,
+                Button::Link,
             );
         } else {
             self.canvas.text(

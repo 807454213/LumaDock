@@ -165,7 +165,7 @@ impl View {
             }
             let row = R(20., y, w - 40., 53.);
             let left = R(20., y, w - 119., 53.);
-            let hot = self.hot(left);
+            let hot = self.point.1 >= panel::BODY_TOP && self.hot(left);
             self.canvas.inset(row, 15., hot || connected);
             if connected {
                 self.canvas.edge(row, 15., 0x705497f1);
@@ -225,13 +225,12 @@ impl View {
             let target = if control.is_some() { left } else { row };
             self.hit(target, &format!("bt-device{i}"), "bt-pick", t["id"].clone());
             if let Some((action, title)) = control {
-                self.button(
-                    R(w - 96., y + 10.5, 67., 32.),
+                self.connection_action(
+                    row.cy(),
                     &format!("connect{i}"),
                     title,
                     "connections",
                     json!({"mode":"bluetooth","action":action,"id":t["id"]}),
-                    !connected,
                 );
             } else {
                 self.icon(

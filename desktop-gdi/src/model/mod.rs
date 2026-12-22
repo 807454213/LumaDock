@@ -1,5 +1,6 @@
 pub mod bluetooth;
 pub mod geometry;
+pub mod holidays;
 pub mod pins;
 pub mod views;
 use pins::Pin;

@@ -1,5 +1,58 @@
 use super::*;
 impl View {
+    pub(super) fn radio_header(&mut self, k: &str, on: bool, title_x: f32) {
+        let toggle = R(title_x + if k == "wifi" { 50. } else { 38. }, 11., 48., 36.);
+        let track = R(toggle.cx() - 17., 19., 34., 20.).zoom(self.tap_factor("toggle"));
+        self.compact_switch(track, on, self.hot(toggle), if on { 1. } else { 0. });
+        self.hit(toggle, "toggle", "device", json!({"key":k,"value":!on}));
+
+        self.refresh_button(
+            "scan",
+            "重新扫描",
+            "connections",
+            json!({"mode":k,"action":"scan"}),
+        );
+    }
+
+    pub(super) fn refresh_button(&mut self, key: &str, text: &str, cmd: &'static str, arg: V) {
+        let label_width = text.chars().count() as f32 * 12.;
+        let scan = R(self.w - label_width - 105., 11., label_width + 46., 36.);
+        let hover = self.hover_amount(key, self.hot(scan));
+        let b = scan.pad(4.).zoom(self.tap_factor(key));
+        if hover > 0. {
+            self.canvas.fill(b, 14., motion::tint(0x9affffff, hover));
+        }
+        let ink = if self.hot(scan) { BLUE } else { 0xff235996 };
+        self.icon(R(scan.0 + 12., b.1, 16., b.3), "rescan", 16., ink);
+        self.canvas.text(
+            R(scan.0 + 31., b.1, label_width + 6., b.3),
+            text,
+            12.,
+            ink,
+            0,
+            1,
+        );
+        self.hit(scan, key, cmd, arg);
+    }
+
+    // Keep a full-sized mouse target even though the visible button is small.
+    pub(super) fn connection_action(
+        &mut self,
+        cy: f32,
+        id: &str,
+        title: &str,
+        cmd: &'static str,
+        arg: V,
+    ) {
+        let target = R(self.w - 95., cy - 18., 72., 36.);
+        let style = if arg["action"] == "disconnect" {
+            Button::Neutral
+        } else {
+            Button::Accent
+        };
+        self.button(target, id, title, cmd, arg, style);
+    }
+
     fn master(&mut self, k: &str, d: &V, y: f32, center: bool) {
         let v = &d[k];
         let w = self.w;
@@ -65,64 +118,47 @@ impl View {
                 for (i, id) in ["wifi", "bluetooth", "hotspot", "awake"].iter().enumerate() {
                     let r = R(
                         23. + (i % 2) as f32 * (w - 36.) * 0.5,
-                        y + (i / 2) as f32 * 77.,
+                        y + (i / 2) as f32 * 66.,
                         (w - 56.) * 0.5,
-                        67.,
+                        58.,
                     );
                     let on = if i == 2 {
                         d["hotspot"]["enabled"] == true
                     } else {
                         dev[*id] == true
                     };
-                    let bubble = R(r.0 + 11., r.1 + 14., 39., 39.);
                     let hot = self.hot(r);
                     if on {
-                        if hot || !self.canvas.light(r, 20., Ink::Selected) {
-                            self.canvas.gradient(
-                                r,
-                                20.,
-                                if hot { 0xf3e8f6ff } else { 0xefe1f1ff },
-                                0xf4cee4ff,
-                            );
+                        if !self.canvas.light(r, 16., Ink::Selected) {
+                            self.canvas.fill(r, 16., 0xffdaebff);
                         }
-                        self.canvas.edge(r, 20., 0xd4ffffff);
-                        self.canvas.rim(r, 20., 0.25);
+                        self.canvas
+                            .fill(r, 16., if hot { 0x35ffffff } else { 0x68ffffff });
+                        self.canvas.edge(r, 16., 0x85ffffff);
                     } else {
-                        self.canvas.inset(r, 20., hot)
+                        self.canvas
+                            .fill(r, 16., if hot { 0xe8ffffff } else { 0x98ffffff });
                     }
                     let factor = self.tap_factor(&format!("toggle-{id}"));
-                    let hover = self.hover_amount(id, hot);
-                    let b = bubble.zoom(
-                        factor
-                            * (1.
-                                + if hot && self.fx.enabled {
-                                    0.045 * hover
-                                } else {
-                                    0.
-                                }),
-                    );
-                    if on {
-                        self.canvas.lens(b, 22., self.hot(b), true)
-                    } else {
-                        self.canvas.gradient(b, 22., 0xffedf3fb, 0xffdde7f4);
-                        self.canvas.rim(b, 22., 0.34)
-                    }
+                    let b = R(r.0 + 12., r.cy() - 16., 32., 32.).zoom(factor);
+                    self.canvas
+                        .fill(b, 16., if on { 0xffd0e5ff } else { 0x166384a8 });
                     self.icon(
                         b,
                         if i == 3 { "screen" } else { id },
-                        20. * factor,
-                        if on { WHITE } else { 0xff4a6485 },
+                        18. * factor,
+                        if on { 0xff0a5dcf } else { MUTED },
                     );
                     self.canvas.text(
-                        R(r.0 + 58., r.1 + 10., r.2 - 75., 26.),
+                        R(r.0 + 55., r.1 + 6., r.2 - 75., 24.),
                         ["Wi-Fi", "蓝牙", "移动热点", "保持常亮"][i],
-                        14.,
+                        13.,
                         INK,
                         1,
                         0,
                     );
                     self.canvas.text(
-                        R(r.0 + 58., r.1 + 34., r.2 - 71., 22.),
+                        R(r.0 + 55., r.1 + 29., r.2 - 71., 22.),
                         if on { "已开启" } else { "已关闭" },
                         12.,
                         if on { 0xff125fc3 } else { MUTED },
@@ -149,7 +185,7 @@ impl View {
                         )
                     }
                 }
-                y += 155.;
+                y += 132.;
                 self.canvas.inset(R(23., y, w - 46., 137.), 20., false);
                 self.canvas
                     .fill(R(38., y + 68., w - 76., 0.8), 0., 0x178298af);
@@ -166,24 +202,11 @@ impl View {
                 .iter()
                 .enumerate()
                 {
-                    let r = R(23. + i as f32 * (width + 10.), y, width, 68.);
-                    let factor = self.tap_factor(key);
-                    let hot = self.hover_amount(key, self.hot(r));
-                    let b = r
-                        .pad((1. - factor) * 8.)
-                        .shift(0., if self.fx.enabled { -1.3 * hot } else { 0. });
-                    self.canvas.lens(b, 19., self.hot(r), false);
-                    self.icon(
-                        R(b.0, b.1 + 7., b.2, 30.),
-                        icon,
-                        20. * factor,
-                        if self.hot(r) { BLUE } else { 0xff254669 },
-                    );
-                    self.canvas
-                        .text(R(r.0, r.1 + 36., r.2, 23.), title, 12., INK, 0, 1);
+                    let r = R(23. + i as f32 * (width + 10.), y, width, 62.);
+                    self.shortcut(r, key, icon, title, false);
                     self.hit(r, key, "center-action", json!(key))
                 }
-                y += 76.;
+                y += 65.;
                 for msg in [&dev["error"], &d["hotspot"]["error"]] {
                     if !s(msg).is_empty() {
                         self.canvas
@@ -195,30 +218,22 @@ impl View {
             "bluetooth" | "wifi" => {
                 let on = dev[k] == true;
                 let wifi = k == "wifi";
-                self.button(
-                    R(22., y, w - 146., 36.),
-                    "toggle",
-                    if on {
-                        "已开启 · 点击关闭"
-                    } else {
-                        "已关闭 · 点击开启"
-                    },
-                    "device",
-                    json!({"key":k,"value":!on}),
-                    on,
-                );
-                self.button(
-                    R(w - 116., y, 94., 36.),
-                    "scan",
-                    "重新扫描",
-                    "connections",
-                    json!({"mode":k,"action":"scan"}),
-                    false,
-                );
-                y += 47.;
                 if !on {
                     self.extra["read"] = V::Null;
                     self.bluetooth_due = None;
+                    self.icon(R(20., y + 129., w - 40., 52.), k, 34., MUTED);
+                    self.canvas.text(
+                        R(20., y + 184., w - 40., 26.),
+                        if wifi {
+                            "Wi-Fi 已关闭"
+                        } else {
+                            "蓝牙已关闭"
+                        },
+                        14.,
+                        INK,
+                        1,
+                        1,
+                    );
                     return y;
                 }
                 if self.extra["read"] != true {
@@ -230,15 +245,8 @@ impl View {
                     self.refresh_bluetooth();
                 }
                 if self.extra["network"].is_object() {
-                    self.entry(R(22., y, w - 132., 34.), "password", "Wi-Fi 密码", "");
-                    self.button(
-                        R(w - 103., y, 81., 34.),
-                        "join",
-                        "连接",
-                        "join",
-                        V::Null,
-                        true,
-                    );
+                    self.entry(R(22., y, w - 120., 34.), "password", "Wi-Fi 密码", "");
+                    self.connection_action(y + 17., "join", "连接", "join", V::Null);
                     y += 46.;
                 }
                 // Draw directly from the current list; do not duplicate it on
@@ -281,7 +289,11 @@ impl View {
                     let connected = t["connected"] == true;
                     let action = if connected { "disconnect" } else { "connect" };
                     let row = R(20., y, w - 40., 52.);
-                    self.canvas.inset(row, 15., self.hot(row) || connected);
+                    self.canvas.inset(
+                        row,
+                        15.,
+                        (self.point.1 >= panel::BODY_TOP && self.hot(row)) || connected,
+                    );
                     if connected {
                         self.canvas.edge(row, 15., 0x615497f1);
                     }
@@ -302,13 +314,12 @@ impl View {
                     let need = !connected
                         && t["saved"] != true
                         && (t["secure"] == true || t["needsPassword"] == true);
-                    self.button(
-                        R(w - 97., y + 10., 69., 32.),
+                    self.connection_action(
+                        y + 26.,
                         &format!("connect{i}"),
                         if connected { "断开" } else { "连接" },
                         if need { "select-net" } else { "connections" },
                         json!({"mode":k,"action":action,"id":t["id"]}),
-                        !connected,
                     );
                     y += 58.;
                 }
@@ -318,22 +329,37 @@ impl View {
                 let input = page == "input";
                 let mixer = page == "mixer";
                 if !mixer {
+                    let width = (w - 42.) * 0.5;
+                    self.segments(R(21., y, w - 42., 33.));
+                    let progress = self.page_enter();
+                    let position = if input { progress } else { 1. - progress };
+                    self.canvas.fill(
+                        R(21. + width * position, y, width, 33.).pad(2.5),
+                        14.,
+                        0xffd6e8ff,
+                    );
                     for (i, id) in ["output", "input"].iter().enumerate() {
                         let a = if input && i == 1 {
                             list(&data["inputs"]).iter().find(|m| m["active"] == true)
                         } else {
                             None
                         };
-                        self.button(R(21.+i as f32*(w-36.)/2.,y,(w-48.)/2.,31.),id,if i==1{"麦克风输入"}else{"声音输出"},if a.is_some(){"hardware"}else{"sound-page"},a.map_or(json!(id),|m|json!({"mode":k,"action":"mute-input","id":m["id"],"value":m["muted"]!=true})),page==*id);
-                    }
-                    let progress = self.page_enter();
-                    if progress < 1. {
-                        let w_tab = (w - 36.) * 0.5;
-                        let u = if input { progress } else { 1. - progress };
-                        self.canvas.fill(
-                            R(21. + (0.5 + u) * w_tab - 24., y + 32., 42., 2.5),
-                            1.3,
-                            motion::tint(BLUE, 1. - progress),
+                        let param = a.map_or(json!(id),|m|json!({"mode":k,"action":"mute-input","id":m["id"],"value":m["muted"]!=true}));
+                        self.button(
+                            R(21. + i as f32 * width, y, width, 33.),
+                            id,
+                            if i == 1 {
+                                "麦克风输入"
+                            } else {
+                                "声音输出"
+                            },
+                            if a.is_some() {
+                                "hardware"
+                            } else {
+                                "sound-page"
+                            },
+                            param,
+                            Button::Tab(page == *id),
                         );
                     }
                     y += 40.;
@@ -343,10 +369,10 @@ impl View {
                         self.button(
                             R(21., y, w - 42., 30.),
                             "mixer",
-                            "独立应用音量  ›",
+                            "独立应用音量",
                             "sound-page",
                             json!("mixer"),
-                            false,
+                            Button::Row(false),
                         );
                         y += 37.;
                     }
@@ -497,15 +523,6 @@ impl View {
                     }
                     y += 103.;
                 }
-                self.button(
-                    R(21., y, w - 42., 32.),
-                    "refresh",
-                    "刷新显示器",
-                    "hardware",
-                    json!({"mode":k,"action":"list"}),
-                    false,
-                );
-                y += 40.;
             }
             "battery" => {
                 let (v, ac) = super::bar::power();
@@ -530,21 +547,26 @@ impl View {
                 self.canvas
                     .text(R(69., y, w - 92., 48.), &text, 18., INK, 1, 0);
                 y += 54.;
-                for (id, t) in [
+                self.segments(R(21., y, w - 42., 34.));
+                let width = (w - 42.) / 3.;
+                for (i, (id, t)) in [
                     ("efficiency", "最佳能效"),
                     ("balanced", "平衡"),
                     ("performance", "最佳性能"),
-                ] {
+                ]
+                .into_iter()
+                .enumerate()
+                {
                     self.button(
-                        R(21., y, w - 42., 34.),
+                        R(21. + i as f32 * width, y, width, 34.),
                         id,
                         t,
                         "hardware",
                         json!({"mode":"battery","action":"mode","id":id}),
-                        data["profile"] == id,
+                        Button::Segment(data["profile"] == id),
                     );
-                    y += 39.;
                 }
+                y += 44.;
                 self.canvas
                     .text(R(22., y, w - 44., 31.), "电源计划", 12., MUTED, 1, 0);
                 y += 32.;
@@ -556,7 +578,7 @@ impl View {
                             s(t),
                             "hardware",
                             json!({"mode":k,"action":"scheme","id":id}),
-                            data["schemeId"] == *id,
+                            Button::Row(data["schemeId"] == *id),
                         );
                         y += 37.;
                     }
@@ -597,5 +619,120 @@ impl View {
             y += 34.;
         }
         y
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn render(v: &mut View, name: &str) {
+        v.hits.clear();
+        v.canvas
+            .begin((v.w * v.scale) as i32, (v.h * v.scale) as i32, v.scale)
+            .unwrap();
+        v.quick(&v.data.clone(), &HashMap::new());
+        #[cfg(feature = "verification")]
+        if let Some(dir) = std::env::var_os("LUMA_RADIO_SHOTS") {
+            let path = std::path::PathBuf::from(dir).join(format!("{name}-{}.png", v.scale));
+            v.canvas.capture(&path).unwrap();
+        }
+        #[cfg(not(feature = "verification"))]
+        let _ = name;
+    }
+
+    // Only read the UI's local event queue. No real connections or radio changes.
+    fn click(v: &mut View, id: &str) -> V {
+        let r = v.hits.iter().find(|h| h.id == id).unwrap().r;
+        let (x, y) = ((r.cx() * v.scale) as i32, (r.cy() * v.scale) as i32);
+        v.input(Input::Down(x, y), std::ptr::null_mut());
+        if id == "connect2" {
+            render(v, "pressed");
+        }
+        v.input(Input::Up(x, y), std::ptr::null_mut());
+        assert_eq!(v.click, id);
+        match platform::poll() {
+            Some(Event::Message(_, msg)) => msg["arg"].clone(),
+            None => V::Null,
+            _ => panic!("unexpected input event"),
+        }
+    }
+
+    #[test]
+    fn compact_radios_keep_actions_separate_from_rows_and_header() {
+        let _runtime = Runtime::start().unwrap();
+        for dpi in [1., 1.25, 1.5, 2.] {
+            let mut v = View::new(
+                Source {
+                    role: Role::Quick,
+                    generation: 1,
+                },
+                None,
+            );
+            (v.w, v.h, v.scale) = (372., 524., dpi);
+            v.fx.clicks = true;
+            v.data = json!({"quickMode":"bluetooth","devices":{"bluetooth":true,"wifi":true}});
+            v.extra = json!({"read":true,"connections":{"items":[
+                {"name":"Studio Keyboard","id":"kbd","autoIcon":"keyboard","connected":true,"battery":78,"canDisconnect":true},
+                {"name":"Wireless Mouse","id":"mouse","autoIcon":"mouse","paired":true},
+                {"name":"Studio Headphones","id":"audio","autoIcon":"headphones","paired":true,"canConnect":true},
+                {"name":"Mini Speaker","id":"speaker","autoIcon":"speaker","canPair":true},
+                {"name":"Studio Monitor","id":"screen","autoIcon":"computer","canPair":true},
+                {"name":"Game Controller","id":"game","autoIcon":"gamepad","canPair":true},
+                {"name":"Phone","id":"phone","autoIcon":"phone","canPair":true},
+                {"name":"Watch","id":"watch","autoIcon":"watch","canPair":true}
+            ]}});
+            render(&mut v, "devices");
+            let r = v.hits.iter().find(|h| h.id == "connect2").unwrap().r;
+            assert!(r.2 >= 67. && r.3 >= 32.);
+            assert!(!v
+                .hits
+                .iter()
+                .find(|h| h.id == "bt-device2")
+                .unwrap()
+                .r
+                .has(r.0, r.cy()));
+            v.point = (r.cx(), r.cy());
+            render(&mut v, "hover");
+            assert_eq!(
+                click(&mut v, "connect2"),
+                json!({"mode":"bluetooth","action":"connect","id":"audio"})
+            );
+            assert_eq!(click(&mut v, "connect0")["action"], "disconnect");
+            assert_eq!(click(&mut v, "connect3")["action"], "pair");
+            assert_eq!(
+                click(&mut v, "toggle"),
+                json!({"key":"bluetooth","value":false})
+            );
+            v.scroll = 54.;
+            render(&mut v, "scrolled");
+            assert_eq!(v.scroll, 54.);
+            assert!(v
+                .hits
+                .iter()
+                .filter(|h| h.id.starts_with("bt-device") || h.id.starts_with("connect"))
+                .all(|h| h.r.1 >= panel::BODY_TOP));
+            assert_eq!(
+                click(&mut v, "scan"),
+                json!({"mode":"bluetooth","action":"scan"})
+            );
+            v.data["devices"]["bluetooth"] = json!(false);
+            v.scroll = 0.;
+            render(&mut v, "off");
+            assert_eq!(click(&mut v, "toggle")["value"], true);
+            v.data["quickMode"] = json!("wifi");
+            v.data["fromCenter"] = json!(true);
+            v.extra = json!({"read":true,"connections":{"items":[
+                {"name":"Home","connected":true,"id":"home"},
+                {"name":"Office 5G","signal":88,"secure":true,"id":"office"}
+            ]}});
+            render(&mut v, "wifi");
+            assert_eq!(click(&mut v, "connect1"), V::Null);
+            render(&mut v, "password");
+            assert_eq!(
+                click(&mut v, "join"),
+                json!({"action":"connect","id":"office","mode":"wifi"})
+            );
+        }
     }
 }

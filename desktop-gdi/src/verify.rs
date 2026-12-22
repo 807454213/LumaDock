@@ -142,6 +142,55 @@ impl Check {
                 Wait(1700),
                 Island("finished"),
             ]);
+        } else if crate::switch("--holiday-check") {
+            use chrono::{Datelike, Local};
+            q.extend([
+                Wait(1250),
+                Check("boot"),
+                Weather,
+                Page("calendar"),
+                Wait(420),
+                Check("calendar"),
+                Shot(Q, "today"),
+            ]);
+            let now = Local::now();
+            let mut month = now.year() * 12 + now.month() as i32;
+            // Use the actual month arrows and date tiles, including a dual festival.
+            for (year, number, tile, name) in [
+                (2026, 12, "date25", "christmas"),
+                (2026, 12, "date12", "ordinary"),
+                (2027, 1, "date34", "makeup"),
+                (2027, 2, "date5", "spring"),
+                (2027, 2, "date7", "break"),
+                (2027, 2, "date13", "valentine"),
+                (2027, 2, "date19", "lantern"),
+                (2020, 10, "date3", "both-rest"),
+                (2031, 10, "date2", "both"),
+            ] {
+                let next = year * 12 + number;
+                for _ in 0..month.abs_diff(next) {
+                    q.push_back(Click(Q, if next > month { "month2" } else { "month0" }));
+                }
+                month = next;
+                q.extend([
+                    Click(Q, tile),
+                    Wait(270),
+                    Check("day"),
+                    Check("fits"),
+                    Shot(Q, name),
+                ]);
+            }
+            q.extend([
+                Click(Q, "month1"),
+                Wait(300),
+                Shot(Q, "back"),
+                Click(Q, "week"),
+                Wait(420),
+                Check("forecast-visible"),
+                Shot(Q, "week"),
+                Close,
+                Check("closed"),
+            ]);
         } else if crate::switch("--weather-check") {
             q.extend([
                 Wait(1300),

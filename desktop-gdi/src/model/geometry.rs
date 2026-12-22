@@ -284,7 +284,15 @@ impl Panel {
             Mode::Brightness => {
                 let count = count(&content["hardware"]["brightness"]["items"]);
                 let rows = if count == 0 { 2 } else { count };
-                (372., (102. + rows as f64 * 112.).clamp(208., 560.))
+                let extra = if content["hardware"]["brightness"]["error"]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty())
+                {
+                    34.
+                } else {
+                    0.
+                };
+                (372., (70. + rows as f64 * 103. + extra).clamp(176., 560.))
             }
             Mode::Controls => (
                 396.,
@@ -295,9 +303,9 @@ impl Panel {
                         .as_str()
                         .is_some_and(|s| !s.is_empty())
                 {
-                    494.
+                    460.
                 } else {
-                    464.
+                    420.
                 },
             ),
             Mode::Volume => {
@@ -306,15 +314,15 @@ impl Panel {
                 (
                     372.,
                     match self.sound {
-                        Sound::Input => 230. + (rows("inputs") - 1.) * 50.,
-                        Sound::Output => 312. + (rows("items") - 1.) * 50.,
-                        Sound::Mixer => 170. + rows("sessions") * 72.,
+                        Sound::Input => 174. + (rows("inputs") - 1.) * 53.,
+                        Sound::Output => 284. + (rows("items") - 1.) * 53.,
+                        Sound::Mixer => 88. + rows("sessions") * 72.,
                     },
                 )
             }
             Mode::Battery => {
                 let b = &content["hardware"]["battery"];
-                let mut height = 392.
+                let mut height = 319.
                     + (b["plans"]
                         .as_object()
                         .map_or(1, |p| p.len())
@@ -341,8 +349,15 @@ impl Panel {
                     n => (145. + (n.min(6) * 55) as f64).min(475.),
                 },
             ),
-            Mode::Trash => (372., 232.),
-            Mode::Power => (372., 302.),
+            Mode::Trash => (372., 156.),
+            Mode::Power => (
+                372.,
+                if content["deadline"].as_i64().unwrap_or(0) > 0 {
+                    222.
+                } else {
+                    260.
+                },
+            ),
             Mode::Calendar => (372., 492.),
             Mode::Wifi | Mode::Bluetooth => (372., 524.),
             Mode::Media => {

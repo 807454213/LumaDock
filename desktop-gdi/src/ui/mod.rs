@@ -3,6 +3,7 @@
 mod aurora;
 mod bar;
 mod bluetooth;
+mod buttons;
 mod canvas;
 mod devices;
 mod dock;
@@ -20,6 +21,7 @@ use crate::{
     platform::{self, Event, Source},
     Result,
 };
+use buttons::Button;
 pub use canvas::Runtime;
 use canvas::{Canvas, R};
 use serde_json::{json, Value as V};
@@ -467,38 +469,6 @@ impl View {
     }
     fn hot(&self, r: R) -> bool {
         r.has(self.point.0, self.point.1)
-    }
-    fn button(&mut self, r: R, key: &str, text: &str, cmd: &'static str, arg: V, active: bool) {
-        let hover = self.hot(r);
-        let push = hover && self.pressed.as_ref().is_some_and(|q| q.0.id == key);
-        let factor = self.tap_factor(key);
-        let depth = if push { 0.85 } else { (1. - factor) * 7. };
-        let a = r.pad(depth);
-        self.canvas.lens(a, 12.0f32.min(a.3 * 0.42), hover, active);
-        let tone = if active {
-            WHITE
-        } else if hover {
-            BLUE
-        } else {
-            INK
-        };
-        if matches!(text, "‹" | "›" | "×" | "＋") {
-            self.icon(
-                a,
-                match text {
-                    "‹" => "left",
-                    "›" => "right",
-                    "×" => "close",
-                    _ => "add",
-                },
-                12.,
-                tone,
-            )
-        } else {
-            self.canvas
-                .text(a.pad(1.5), text, 12.5, tone, if active { 1 } else { 0 }, 1);
-        }
-        self.hit(r, key, cmd, arg);
     }
     pub fn draw(
         &mut self,
