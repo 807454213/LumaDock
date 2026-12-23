@@ -22,6 +22,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, m: u32, w: WPARAM, l: LPARAM) 
             return result;
         }
         match m {
+            // Keep Quick active until Finder resolves the click on button-up.
+            // DefWindowProc can activate this same-thread window even with
+            // WS_EX_NOACTIVATE, causing a premature Blur before button-down.
+            WM_MOUSEACTIVATE
+                if role == Role::Finder
+                    && matches!((l as u32) >> 16, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) =>
+            {
+                return MA_NOACTIVATE as LRESULT;
+            }
             WM_CLOSE => {
                 send(Event::Close(role));
                 return 0;
@@ -242,6 +251,9 @@ impl Surface {
                 DeleteObject(h);
             }
         }
+    }
+    pub fn active(&self) -> bool {
+        self.visible && unsafe { GetActiveWindow() == self.hwnd && IsIconic(self.hwnd) == 0 }
     }
     pub fn show(&mut self, focus: bool) -> Result<()> {
         if !self.visible {

@@ -327,7 +327,15 @@ impl View {
                 self.point(x, y);
                 self.motion();
                 self.dirty = true;
-                if let Some(hit) = self.at() {
+                let hit = self.at();
+                // Blank space and non-panel actions still count as outside clicks.
+                if self.source.role == Role::Finder
+                    && self.data["quickOpen"] == true
+                    && hit.as_ref().is_none_or(|h| h.cmd != "quick")
+                {
+                    self.call("dismiss", V::Null);
+                }
+                if let Some(hit) = hit {
                     self.island.hold = matches!(
                         hit.id.as_str(),
                         "island-time" | "island-song" | "island-activity"

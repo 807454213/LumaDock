@@ -85,6 +85,42 @@ impl App {
                 let w = self.shell.windows.get_mut(&r).unwrap();
                 w.ui.input(Input::Move(x, y), w.hwnd);
             }
+            Step::BarClick(k) => {
+                // Exercise the Win32 activation decision before delivering the click.
+                // Direct View::input() clicks skip this step and cannot catch focus loss.
+                use windows_sys::Win32::UI::WindowsAndMessaging::*;
+                let bar = &self.shell.windows[&Finder];
+                let (x, y) = if k == "blank" {
+                    let scale = self.desktop.screen.scale as f32;
+                    let y = bar.bounds.height as i32 / 2;
+                    let x = (2..bar.bounds.width as i32 - 2)
+                        .find(|&x| {
+                            !bar.ui
+                                .hits
+                                .iter()
+                                .any(|hit| hit.r.has(x as f32 / scale, y as f32 / scale))
+                        })
+                        .ok_or("missing bar gap")?;
+                    (x, y)
+                } else {
+                    find(Finder, k)?
+                };
+                unsafe {
+                    let h = bar.hwnd;
+                    let response = SendMessageW(
+                        h,
+                        WM_MOUSEACTIVATE,
+                        h as usize,
+                        ((WM_LBUTTONDOWN << 16) | HTCLIENT) as isize,
+                    );
+                    if response != MA_NOACTIVATE as isize {
+                        return Err(format!("Finder activation {response} on {k}").into());
+                    }
+                    let pt = ((y << 16) | x) as isize;
+                    SendMessageW(h, WM_LBUTTONDOWN, 1, pt);
+                    SendMessageW(h, WM_LBUTTONUP, 0, pt);
+                }
+            }
             Step::Click(r, k) => {
                 let (x, y) = if k == "first-display" {
                     find(
@@ -323,6 +359,19 @@ impl App {
                                 w.visible && w.ui.frames > 0 && !w.ui.hits.is_empty()
                             })
                         }) && self.shell.windows.len() == 2
+                    }
+                    "settings-open" => self
+                        .shell
+                        .windows
+                        .get(&Role::Settings)
+                        .is_some_and(|w| w.visible && w.ui.frames > 0),
+                    "settings-closed" => !self.shell.windows.contains_key(&Role::Settings),
+                    "direct-battery" => {
+                        self.ui
+                            .panel
+                            .as_ref()
+                            .is_some_and(|p| p.mode == Mode::Battery && !p.from_center)
+                            && w.is_some_and(|q| q.visible)
                     }
                     "preview" => self
                         .ui

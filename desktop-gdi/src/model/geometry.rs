@@ -263,6 +263,14 @@ pub struct Panel {
     pub sound: Sound,
 }
 impl Panel {
+    // A device page reached through Control Center still belongs to that button.
+    pub fn bar_mode(&self) -> Mode {
+        if self.from_center {
+            Mode::Controls
+        } else {
+            self.mode
+        }
+    }
     pub fn new(mode: Mode, x: f64, frame: u64) -> Self {
         Self {
             mode,

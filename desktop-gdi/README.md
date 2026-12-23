@@ -1,6 +1,6 @@
 # Luma Dock · 混合渲染与进程内设备服务
 
-这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.19.5 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
+这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.19.6 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
 
 ## 节日与面板回归
 
@@ -9,6 +9,10 @@
 日历和天气详情共用预报请求与缓存。七日预报和单日逐时详情分别由 `src/ui/scenic.rs` 和 `src/ui/scenic/hourly.rs` 绘制。隔离验证时使用 `--benchmark --weather-check` 检查详情页、返回、城市搜索和关闭。追加 `--weather-rain` 或 `--weather-night` 可复查雨天或夜间布局。
 
 在隔离测试桌面用验证构建运行 `--benchmark --holiday-check`，检查节日、连休、补班、双节与七天天气。面板控件共用 `src/ui/buttons.rs`，`ui::buttons::tests` 覆盖窄屏、不同缩放比例和点击范围。
+
+## 顶部栏面板开关回归
+
+在隔离桌面运行验证构建并传入 `--benchmark --bar-toggle-check`，检查 Win32 鼠标激活、同按钮收起、跨按钮切换、控制中心子页、偏好设置窗口和空白处关闭。
 
 ## Dock 自动隐藏回归
 

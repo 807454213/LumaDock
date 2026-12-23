@@ -57,7 +57,7 @@ impl App {
         let mut result = Value::Bool(true);
         match cmd {
             "escape" if role == Quick => self.escape()?,
-            "dismiss" if role == Quick => self.close_panel(),
+            "dismiss" if matches!(role, Quick | Finder) => self.close_panel(),
             "downloads"
                 if role == Finder
                     && self.store.island()
@@ -165,6 +165,17 @@ impl App {
             "drop" if role == Dock => self.pin(strings(&arg)),
             "settings-link" if role == Finder => self.settings_link(s)?,
             "center-action" if r(Mode::Controls) => self.center_action(s)?,
+            "system"
+                if role == Finder
+                    && s == "settings"
+                    && self
+                        .shell
+                        .windows
+                        .get(&Settings)
+                        .is_some_and(|w| w.active()) =>
+            {
+                self.destroy(Settings);
+            }
             "system" if matches!(role, Finder | Dock) || r(Mode::Power) => self.system(s)?,
             "device"
                 if role == Finder || role == Quick && self.ui.mode().is_some_and(Mode::device) =>

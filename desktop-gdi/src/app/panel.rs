@@ -63,7 +63,14 @@ impl App {
         }
         let dock = matches!(origin, Origin::Dock(_));
         let current = self.ui.panel.as_ref();
-        if let Some(old) = current.filter(|p| p.mode == mode && p.from_dock == dock && !p.preview) {
+        if let Some(old) = current.filter(|p| {
+            let active = if origin == Origin::Bar {
+                p.bar_mode()
+            } else {
+                p.mode
+            };
+            active == mode && p.from_dock == dock && !p.preview
+        }) {
             let same_group = match &origin {
                 Origin::Dock(g) => g == &old.group,
                 _ => true,
@@ -78,7 +85,7 @@ impl App {
         self.panel.serial += 1;
         let mut p = Panel::new(mode, x, self.panel.serial);
         p.preview = origin == Origin::Preview;
-        p.from_center = origin == Origin::Center;
+        p.from_center = origin == Origin::Center && mode != Mode::Controls;
         p.expanded = origin == Origin::Expanded;
         p.from_dock = dock;
         if p.preview {
@@ -122,10 +129,7 @@ impl App {
         let Some(p) = &self.ui.panel else {
             return Ok(());
         };
-        if p.from_center && m == Mode::Controls {
-            return self.open_panel(m, p.x, Origin::Bar);
-        }
-        if p.mode == Mode::Controls && m.detail() {
+        if (p.from_center && m == Mode::Controls) || (p.mode == Mode::Controls && m.detail()) {
             self.open_panel(m, p.x, Origin::Center)?;
         }
         Ok(())

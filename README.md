@@ -2,9 +2,13 @@
 
 Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口预览、音乐、日历、设备和临时文件放在桌面上下两端。
 
-**[下载 v0.19.5 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.5/LumaDock-0.19.5-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.5/LumaDock-0.19.5-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.19.6 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.6/LumaDock-0.19.6-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.6/LumaDock-0.19.6-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
 
 ![流光渐变图标与悬停放大效果](docs/images/hybrid-dock.png)
+
+## v0.19.6 顶部栏点击修复
+
+点击顶部栏按钮打开面板，再点同一个按钮即可收起。点其他按钮直接切换面板，点顶部栏空白处关闭。即使已经从控制中心进入设备详情，再点控制中心也能收起整个面板。
 
 ## v0.19.5 界面焕新与全天预报
 

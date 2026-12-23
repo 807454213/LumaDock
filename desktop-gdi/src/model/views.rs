@@ -119,7 +119,7 @@ impl Ui {
             Role::Finder => {
                 let mut data = json!({"prefs":c.prefs,"devices":self.devices,"active":self.active,"media":self.media,
                     "shelfCount":c.shelf_paths.len(),"deadline":self.deadline,"quickOpen":self.panel.is_some(),
-                    "quickMode":self.mode(),"nativePlate":self.bar_plate});
+                    "quickMode":self.panel.as_ref().map(Panel::bar_mode),"nativePlate":self.bar_plate});
                 if c.island() {
                     if !self.accessory.is_null() {
                         data["accessory"] = self.accessory.clone();
