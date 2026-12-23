@@ -652,6 +652,8 @@ mod weather_tests {
     }
     #[test]
     fn hourly_weather_navigates_midnight_and_sparse_days_without_another_request() {
+        // Keep GDI+ alive for this test even when other render tests finish first.
+        let _runtime = Runtime::start().unwrap();
         for scale in [1., 1.25, 1.5, 2.] {
             let mut view = calendar();
             view.w = 372.;
