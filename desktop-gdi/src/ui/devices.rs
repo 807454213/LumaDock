@@ -1,5 +1,77 @@
 use super::*;
 impl View {
+    // The multimedia default and the endpoints carrying sound can be different.
+    fn output_row(&mut self, row: R, device: &V) {
+        let default = device["active"] == true;
+        let playing = device["playing"] == true;
+        let hot = self.hot(row);
+        let y = row.1;
+        let blue = 0xff0959bd;
+        let green = 0xff007354;
+        if default || playing {
+            let (top, bottom, edge) = if default {
+                (0xffe1efff, 0xffc7e1ff, 0xff64a5fc)
+            } else {
+                (0xffe6faf4, 0xffcef2e9, 0xff64c9af)
+            };
+            self.canvas.gradient(row, 15., top, bottom);
+            if hot {
+                self.canvas.fill(row, 15., 0x38ffffff);
+            }
+            self.canvas.edge(row, 15., edge);
+        } else {
+            self.canvas.inset(row, 15., hot);
+        }
+        let icon = R(row.0 + 7., row.cy() - 14., 28., 28.);
+        if default || playing {
+            self.canvas
+                .fill(icon, 14., if default { BLUE } else { green });
+        }
+        self.icon(
+            icon,
+            "volume",
+            16.,
+            if default || playing {
+                0xffffffff
+            } else {
+                MUTED
+            },
+        );
+        let x = row.0 + 42.;
+        let width = row.2 - if default { 82. } else { 54. };
+        let name = if default || playing {
+            R(x, y + 3., width, 21.)
+        } else {
+            R(x, y, width, row.3)
+        };
+        self.canvas.text(name, s(&device["name"]), 12., INK, 1, 0);
+        if default {
+            self.canvas
+                .text(R(x, y + 23., 54., 19.), "默认输出", 11., blue, 1, 0);
+            let mark = R(row.0 + row.2 - 32., row.cy() - 10., 20., 20.);
+            self.canvas.fill(mark, 10., BLUE);
+            self.icon(mark, "connect", 15., 0xffffffff);
+        }
+        if playing {
+            let left = x + if default { 58. } else { 0. };
+            for (i, h) in [5., 10., 7., 4.].iter().enumerate() {
+                self.canvas.fill(
+                    R(left + i as f32 * 3., y + 33. - h * 0.5, 2., *h),
+                    1.,
+                    green,
+                );
+            }
+            self.canvas.text(
+                R(left + 16., y + 23., 65., 19.),
+                "正在播放",
+                11.,
+                green,
+                1,
+                0,
+            );
+        }
+    }
+
     pub(super) fn radio_header(&mut self, k: &str, on: bool, title_x: f32) {
         let toggle = R(title_x + if k == "wifi" { 50. } else { 38. }, 11., 48., 36.);
         let track = R(toggle.cx() - 17., 19., 34., 20.).zoom(self.tap_factor("toggle"));
@@ -408,6 +480,17 @@ impl View {
                     let active = t["active"] == true;
                     let muted = t["muted"] == true;
                     let row = R(20., y, w - 40., if mixer { 66. } else { 47. });
+                    if !input && !mixer {
+                        self.output_row(row, t);
+                        self.hit(
+                            row,
+                            &format!("device{i}"),
+                            "hardware",
+                            json!({"mode":k,"action":"select","id":t["id"]}),
+                        );
+                        y += row.3 + 6.;
+                        continue;
+                    }
                     self.canvas.inset(row, 15., self.hot(row) || active);
                     if active {
                         self.canvas.edge(row, 15., 0x615497f1);
@@ -417,10 +500,10 @@ impl View {
                         ir,
                         if muted {
                             "mute"
-                        } else if input {
-                            "input"
-                        } else {
+                        } else if mixer {
                             "volume"
+                        } else {
+                            "input"
                         },
                         15.,
                         if muted { 0xffdd595c } else { BLUE },
@@ -452,18 +535,12 @@ impl View {
                             row,
                             &format!("device{i}"),
                             "hardware",
-                            req(if input && active {
-                                "mute-input"
-                            } else if input {
-                                "select-input"
-                            } else {
-                                "select"
-                            }),
+                            req(if active { "mute-input" } else { "select-input" }),
                         );
                         if active {
                             self.icon(R(w - 61., y, 36., 42.), "connect", 14., BLUE);
                         }
-                        if input && active && !muted {
+                        if active && !muted {
                             let ms = self.epoch.elapsed().as_millis() as u64;
                             if self.extra["peakAt"].as_u64().is_none_or(|t| t <= ms) {
                                 self.extra["peakAt"] = json!(ms + 1200);
@@ -641,7 +718,7 @@ mod tests {
         let _ = name;
     }
 
-    // Only read the UI's local event queue. No real connections or radio changes.
+    // Only read the UI's local event queue. No real device changes.
     fn click(v: &mut View, id: &str) -> V {
         let r = v.hits.iter().find(|h| h.id == id).unwrap().r;
         let (x, y) = ((r.cx() * v.scale) as i32, (r.cy() * v.scale) as i32);
@@ -655,6 +732,42 @@ mod tests {
             Some(Event::Message(_, msg)) => msg["arg"].clone(),
             None => V::Null,
             _ => panic!("unexpected input event"),
+        }
+    }
+
+    #[test]
+    fn output_routes_keep_selection_separate_from_playback() {
+        let _runtime = Runtime::start().unwrap();
+        for dpi in [1., 1.25, 1.5, 2.] {
+            let mut v = View::new(
+                Source {
+                    role: Role::Quick,
+                    generation: 1,
+                },
+                None,
+            );
+            (v.w, v.h, v.scale) = (372., 440., dpi);
+            v.data = json!({"quickMode":"volume","soundPage":"output","devices":{"volume":56},
+            "hardware":{"volume":{"items":[
+                {"id":"buds","name":"耳机 (Xiaomi Buds 6 Stereo)","active":true,"playing":true},
+                {"id":"speaker","name":"扬声器 (Realtek(R) Audio)"},
+                {"id":"virtual","name":"扬声器 (网易虚拟音频设备)"},
+                {"id":"handsfree","name":"耳机 (Xiaomi Buds 6 Hands-Free AG Audio)"}
+            ]}}});
+            render(&mut v, "playing");
+            let row = |v: &View, id: &str| v.hits.iter().find(|h| h.id == id).unwrap().r;
+            let first = row(&v, "device0");
+            assert_eq!(first.3, 47.);
+            assert!(row(&v, "device3").1 + first.3 < v.h);
+            v.data["hardware"]["volume"]["items"][0]["playing"] = json!(false);
+            render(&mut v, "silent");
+            v.data["hardware"]["volume"]["items"][1]["playing"] = json!(true);
+            render(&mut v, "routed");
+            assert_eq!(first.1, row(&v, "device0").1);
+            assert_eq!(
+                click(&mut v, "device1"),
+                json!({"mode":"volume","action":"select","id":"speaker"})
+            );
         }
     }
 
