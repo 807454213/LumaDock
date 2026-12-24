@@ -74,7 +74,7 @@ impl App {
     }
     fn media_changed(&mut self) {
         self.mark(Role::Finder);
-        if self.ui.is(Mode::Media) {
+        if self.ui.is(Mode::Media) || self.ui.is(Mode::Controls) {
             self.position_panel();
             self.mark(Role::Quick);
         }

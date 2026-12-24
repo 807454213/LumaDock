@@ -350,7 +350,11 @@ impl View {
                 self.canvas.fill(
                     xy(x - (step + grow) / 2. - 6., edge + 11., 1., thick - 22.),
                     0.,
-                    0x6e91abc6,
+                    if matches!(s(&p["theme"]), "night" | "dawn") {
+                        0x82ffffff
+                    } else {
+                        0x6e91abc6
+                    },
                 );
             }
             let down = self.pressed.as_ref().is_some_and(|q| q.0.id == id);
@@ -422,16 +426,16 @@ impl View {
                 if !list(&a[i]["wins"]).is_empty() {
                     self.canvas.fill(
                         xy(
-                            x - 3.,
-                            edge + thick / 2. + dir * (thick / 2. - 6.) - 1.6,
-                            6.,
-                            3.2,
+                            x - 2.25,
+                            edge + thick / 2. + dir * (thick / 2. - 6.) - 2.25,
+                            4.5,
+                            4.5,
                         ),
                         2.,
                         if p["theme"] == "pearl" && n(&p["dockOpacity"]) > 45. {
                             0xee2561b7
                         } else {
-                            0xf2c9ecff
+                            0xfaffffff
                         },
                     );
                 }

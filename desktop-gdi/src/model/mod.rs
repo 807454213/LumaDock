@@ -3,6 +3,7 @@ pub mod geometry;
 pub mod holidays;
 pub mod pins;
 pub mod views;
+pub(crate) mod visibility;
 use pins::Pin;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -26,7 +27,7 @@ static DEFAULTS: LazyLock<Value> = LazyLock::new(|| {
     let mut prefs = json!({
         "folderShortcut":SHORTCUTS[0],"barLayout":*BAR,
         "devicePack":"original","dockPack":"original","size":52,"zoom":1.7,"gap":10,
-        "position":"bottom","hide":false,"top":true,"bounce":true,"clickMotion":true,
+        "position":"bottom","hide":false,"top":true,"alwaysShowTopBar":false,"bounce":true,"clickMotion":true,
         "preview":true,"volumeFeedback":true,"autoUpdates":true,"showRunning":true,
         "calendar":true,"autoStart":false,"display":"primary","theme":"ocean",
         "motion":true,"minimize":true,"barOpacity":28,"dockOpacity":48
@@ -121,7 +122,7 @@ fn valid_pref(key: &str, v: &Value) -> bool {
         "dockPack" => matches!(s, "original" | "aurora" | "porcelain" | "night" | "mono"),
         "dateFormat" => matches!(s, "short" | "long" | "iso" | "slash" | "md" | "none"),
         "timeFormat" => matches!(s, "12" | "24"),
-        "theme" => matches!(s, "ocean" | "pearl" | "ink"),
+        "theme" => matches!(s, "ocean" | "pearl" | "ink" | "dawn" | "night"),
         "position" => matches!(s, "bottom" | "left" | "right"),
         "barIconSize" => range(12, 26),
         "barGap" => range(4, 32),

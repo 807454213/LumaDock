@@ -273,6 +273,37 @@ impl Surface {
         }
         Ok(())
     }
+    /// Fullscreen browsers can move above topmost windows. Only repair the
+    /// order when the same foreground window still covers this bar.
+    pub fn keep_above(&self, foreground: usize) {
+        if foreground == 0 || !self.visible {
+            return;
+        }
+        unsafe {
+            if GetForegroundWindow() as usize != foreground {
+                return;
+            }
+            let mut above = self.hwnd;
+            for _ in 0..64 {
+                above = GetWindow(above, GW_HWNDPREV);
+                if above.is_null() {
+                    break;
+                }
+                if above as usize == foreground {
+                    SetWindowPos(
+                        self.hwnd,
+                        HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+                    );
+                    break;
+                }
+            }
+        }
+    }
     pub fn hide(&mut self) {
         if self.visible {
             unsafe {

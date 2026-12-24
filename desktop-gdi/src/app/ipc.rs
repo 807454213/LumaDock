@@ -209,7 +209,7 @@ impl App {
                 return Ok(());
             }
             "refresh" if role == Quick || role == Finder => self.refresh_devices(),
-            "island-cover" if role == Finder && self.music_enabled() => {
+            "island-cover" if (role == Finder || r(Mode::Controls)) && self.music_enabled() => {
                 self.cover(req, &arg, true);
                 return Ok(());
             }
@@ -219,7 +219,9 @@ impl App {
             }
             "media"
                 if r(Mode::Media)
-                    || (role == Finder && self.music_enabled() && arg["action"] != "seek") =>
+                    || ((role == Finder || r(Mode::Controls))
+                        && self.music_enabled()
+                        && arg["action"] != "seek") =>
             {
                 self.control_media(req, &arg);
                 return Ok(());
@@ -239,6 +241,14 @@ impl App {
             "cancel-update" if role == Settings => self.cancel_transfer(),
             "review-update" if role == Settings => {
                 self.review_update(self.ui.updates["available"].is_null())?
+            }
+            "appearance" if role == Finder => {
+                let theme = if self.store.text("theme") == "night" {
+                    "dawn"
+                } else {
+                    "night"
+                };
+                result = json!(self.change(&json!({"theme":theme}))?);
             }
             "pref"
                 if role == Settings
@@ -276,6 +286,9 @@ impl App {
         if !changed {
             self.mark(Role::Settings);
             return Ok(false);
+        }
+        if v.get("alwaysShowTopBar").is_some() {
+            self.sync_top_bar();
         }
         if v.get("barLayout").is_some() {
             self.close_panel();

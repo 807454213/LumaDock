@@ -2,9 +2,25 @@
 
 Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口预览、音乐、日历、设备和临时文件放在桌面上下两端。
 
-**[下载 v0.19.6 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.6/LumaDock-0.19.6-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.6/LumaDock-0.19.6-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.19.7 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.19.7/LumaDock-0.19.7-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.19.7/LumaDock-0.19.7-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
 
-![流光渐变图标与悬停放大效果](docs/images/hybrid-dock.png)
+![晨光顶部栏，悬停在灵动岛上显示播放控制](docs/images/studio-bar.png)
+
+<p align="center">
+  <img src="docs/images/studio-controls.png" width="32%" alt="晨光控制中心，包含播放卡片和亮度、音量滑杆">
+  <img src="docs/images/studio-moon.png" width="31.5%" alt="夜色日历中的节假日、调休标记和天气">
+  <img src="docs/images/studio-night.png" width="32%" alt="夜色控制中心，已启用的设备以蓝色突出显示">
+</p>
+
+## v0.19.7 晨光与夜色
+
+在 **偏好设置 → 外观与通用** 选择「晨光」或「夜色」。顶部栏出现月亮或太阳按钮时，点一下就能切换。升级会保留现有设置与自定义图标。要复现上图，可将顶部栏不透明度设为 **25%**、Dock 设为 **35%**，灵动岛选择「黑曜石」。[查看外观设置截图](docs/images/studio-settings.png)
+
+- **音乐联动**　开启灵动岛音乐后，悬停即可切歌，曲名与时间保持原位。控制中心也能暂停、切歌，点曲名可进入[播放详情](docs/images/studio-music.png)。
+- **声音与麦克风**　蓝色勾选标出默认设备，输入页保留实时电平条。再点一次当前麦克风即可切换静音。
+- **全屏显示**　在「顶部栏」中开启「始终显示顶部栏」，游戏和播放器全屏时也能看到顶部栏。
+
+截图来自 v0.19.7 原生窗口，曲目和天气为示例数据。程序沿用 Rust 原生绘制，无需安装 Electron 或 WebView2。
 
 ## v0.19.6 声音输出标识与顶部栏点击修复
 
@@ -17,9 +33,9 @@ Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口
 设置页把相关开关放在一起，控制中心用蓝色图标标出已开启的设备。面板减少了背景文字干扰，顶部栏和 Dock 的不透明度仍可单独调节。
 
 <p align="center">
-  <img src="docs/images/opal-controls.png" width="32%" alt="控制中心的设备开关与亮度、音量滑杆">
-  <img src="docs/images/opal-calendar.png" width="32%" alt="日历中的周末、节日和调休标记">
-  <img src="docs/images/opal-hourly.png" width="32%" alt="全天气温曲线和分时段的降水概率、湿度与风速">
+  <img src="docs/images/studio-calendar.png" width="32%" alt="晨光日历、调休标记与天气卡片">
+  <img src="docs/images/studio-forecast.png" width="32%" alt="逐时天气与未来七天的温度范围">
+  <img src="docs/images/studio-hourly.png" width="32%" alt="全天气温曲线和分时段的降水概率、湿度与风速">
 </p>
 
 在日历中点 **「七天」→「全天」**，或直接点七日预报中的某一天。点击气温曲线可查看对应整点的预报，滚动鼠标滚轮可切换时段。图中为示例数据，时间以所选城市为准。
@@ -79,14 +95,11 @@ Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口
 - **蓝牙设备图标**　自动识别耳机、音箱、鼠标、键盘等设备，也可手动指定图标。设备和驱动支持时会显示电量。
 - **七天天气**　查询并选择城市，点「七天」即可查看每天的最低温、最高温、天气图标与中文描述。点「收起」返回月历。
 
-<p align="center">
-  <img src="docs/images/0190-music.png" width="46%" alt="长按灵动岛展开音乐卡片">
-  <img src="docs/images/0190-weather.png" width="43%" alt="七天预报的温度和天气图标">
-</p>
-
-以上为原生窗口截图，曲目与天气均使用示例数据。灵动岛功能可在「偏好设置 → 灵动岛」中开启时间居中、动态状态和音乐活动后使用。
+在「偏好设置 → 灵动岛」中开启时间居中、动态状态和音乐活动，即可使用灵动岛的音乐控制。
 
 ## v0.18.1 的变化
+
+![流光渐变图标与悬停放大效果](docs/images/hybrid-dock.png)
 
 - 「流光渐变」去掉应用图标外面的渐变底色，保留原图轮廓和透明区域，在边缘加上细高光。
 - 鼠标悬停时，光晕跟随图标的颜色和形状。快速移开时，光晕从当前亮度淡出。图标加载时就会准备好光效，放大时直接复用。

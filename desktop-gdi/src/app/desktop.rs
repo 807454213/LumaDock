@@ -13,12 +13,10 @@ pub(super) struct Desktop {
     frame_busy: bool,
     frame_again: bool,
     full: bool,
-    overlap: bool,
+    immersive: bool,
     pub(super) tucked: bool,
     pub(super) hovered: bool,
     pub(super) last_inside: Instant,
-    reveal: Option<Instant>,
-
     sliding: bool,
 }
 impl Desktop {
@@ -35,12 +33,10 @@ impl Desktop {
             frame_busy: false,
             frame_again: false,
             full: false,
-            overlap: false,
+            immersive: false,
             tucked: false,
             hovered: false,
             last_inside: Instant::now(),
-            reveal: None,
-
             sliding: false,
         }
     }
@@ -67,7 +63,7 @@ impl App {
             || next.scale != self.desktop.screen.scale
         {
             self.desktop.full = false;
-            self.desktop.overlap = false;
+            self.desktop.immersive = false;
         }
         self.desktop.screen = next.clone();
         self.ui.displays = screens
@@ -92,7 +88,7 @@ impl App {
         } else {
             self.destroy(Role::Finder);
             self.desktop.tucked = false;
-            self.desktop.overlap = false;
+            self.desktop.immersive = false;
         }
         if self
             .ui
@@ -326,23 +322,29 @@ impl App {
         }
         self.desktop.frame_busy = true;
         self.win_cmd("front-frame", |app, f| {
-            let bar = app.desktop.screen.px(app.bar());
-            let d = &mut app.desktop;
-            d.frame_busy = false;
-            if f["pid"] != std::process::id() {
-                let overlap = bar.intersects(&f);
-                d.full = overlap && f["fullscreen"] == true;
-                d.overlap = overlap && !d.full;
-            } else if app.ui.panel.is_none() {
-                d.overlap = false;
-                d.full = false;
-            }
-            let redo = std::mem::take(&mut d.frame_again);
+            app.desktop.frame_busy = false;
+            let redo = std::mem::take(&mut app.desktop.frame_again);
+            app.update_frame(&f);
             app.tick_pointer();
+            if app.desktop.full && !app.desktop.tucked && app.ui.panel.is_none() {
+                if let Some(win) = app.shell.windows.get(&Role::Finder) {
+                    win.keep_above(f["hwnd"].as_u64().unwrap_or_default() as usize);
+                }
+            }
             if redo {
                 app.request_frame();
             }
         });
+    }
+    fn update_frame(&mut self, f: &Value) {
+        if f["pid"] == std::process::id() && self.ui.panel.is_some() {
+            return;
+        }
+        let full = f["pid"] != std::process::id()
+            && f["fullscreen"] == true
+            && self.desktop.screen.px(self.bar()).intersects(f);
+        self.desktop.full = full;
+        self.desktop.immersive = full && f["immersive"] == true;
     }
     pub(super) fn unpreview(&mut self) {
         self.win_cmd("unpreview", |_, _| {});
@@ -382,18 +384,13 @@ impl App {
         let (x, y) = self.pointer();
         self.pointer_at(x, y);
     }
-    pub(super) fn pointer_at(&mut self, x: f64, y: f64) {
-        let bar = self.bar();
+    pub(super) fn sync_top_bar(&mut self) {
         let d = &mut self.desktop;
-        if !d.overlap || !bar.contains(x, y) {
-            d.reveal = None
-        } else if y < bar.y + 2. && d.reveal.is_none() {
-            d.reveal = Some(delayed(400));
-        }
         let tucked = self.store.on("top")
             && self.ui.panel.is_none()
             && !self.actions.dragging
-            && (d.full || (d.overlap && d.reveal.is_none_or(|t| t > Instant::now())));
+            && !self.store.on("alwaysShowTopBar")
+            && d.immersive;
         if d.tucked != tucked {
             d.tucked = tucked;
             self.sync_media();
@@ -410,6 +407,9 @@ impl App {
             }
             self.sync_brightness(false);
         }
+    }
+    pub(super) fn pointer_at(&mut self, x: f64, y: f64) {
+        self.sync_top_bar();
         let g = self.ui.dock;
         let (x, y) = (x - g.x, y - g.y);
         let near = x >= -64. && y >= -64. && x <= g.w + 64. && y <= g.h + 64.;
@@ -443,13 +443,21 @@ impl App {
             || self.ui.hidden
             || self.desktop.hovered
             || self.desktop.full
-            || self.desktop.overlap
             || self.store.on("hide");
         self.schedule(Timer::Pointer, if fast { 50 } else { 250 });
     }
     #[cfg(feature = "verification")]
     pub(super) fn test_fullscreen(&mut self, full: bool) {
-        self.desktop.full = full;
+        self.test_frame("cs2.exe", full, false);
+    }
+    #[cfg(feature = "verification")]
+    pub(super) fn test_frame(&mut self, exe: &str, full: bool, other_screen: bool) {
+        let bar = self.desktop.screen.px(self.bar());
+        self.update_frame(&json!({
+            "pid":0,"left":if other_screen {bar.right()} else {bar.x},
+            "right":bar.right()+bar.width,"top":bar.y,"bottom":bar.bottom(),
+            "fullscreen":full,"immersive":crate::model::visibility::game_or_player(exe,"")
+        }));
         self.pointer_at(-800., -800.);
     }
     pub(super) fn resume(&mut self) {

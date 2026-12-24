@@ -86,7 +86,13 @@ impl View {
             self.canvas.fill(face.shift(0., 1.), radius, 0x18103662);
         }
         if bg != 0 {
-            self.canvas.fill(face, radius, bg);
+            let night = match kind {
+                Button::Segment(true) | Button::Row(true) => 0xff315481,
+                Button::Danger => 0x35ff6070,
+                Button::Accent => 0x355089e1,
+                _ => 0x2394add9,
+            };
+            self.canvas.fill(face, radius, self.canvas.tone(bg, night));
         }
         // The sound tab has a moving selection below it. Tinting the destination
         // before that selection lands would paint two overlapping capsules.
@@ -162,8 +168,14 @@ impl View {
             diameter,
         )
         .zoom(tap);
-        self.canvas
-            .fill(b, diameter / 2., if hot { 0xffd6e8ff } else { 0xadffffff });
+        self.canvas.fill(
+            b,
+            diameter / 2.,
+            self.canvas.tone(
+                if hot { 0xffd6e8ff } else { 0xadffffff },
+                if hot { 0x48a6c6ff } else { 0x249ab2e5 },
+            ),
+        );
         self.icon(b, icon, size * tap, if hot { ACCENT } else { 0xff385170 });
     }
 
@@ -173,11 +185,12 @@ impl View {
         let (ink, bg) = if danger {
             (DANGER, 0xd8ffe7ea)
         } else {
-            (ACCENT, 0xd1ffffff)
+            (INK, self.canvas.tone(0xaaffffff, 0x289ab8ed))
         };
         let circle = R(r.cx() - 16., r.cy() - 26., 32., 32.).zoom(tap);
         self.canvas.fill(circle, 16., bg);
-        self.canvas.edge(circle, 16., 0x95ffffff);
+        self.canvas
+            .edge(circle, 16., self.canvas.tone(0x65ffffff, 0x1affffff));
         if hover > 0. {
             self.canvas
                 .fill(circle, 16., motion::tint(ink, 0.12 * hover));

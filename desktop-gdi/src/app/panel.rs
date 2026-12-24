@@ -129,7 +129,10 @@ impl App {
         let Some(p) = &self.ui.panel else {
             return Ok(());
         };
-        if (p.from_center && m == Mode::Controls) || (p.mode == Mode::Controls && m.detail()) {
+        if (p.from_center && m == Mode::Controls)
+            || (p.mode == Mode::Controls
+                && (m.detail() || (m == Mode::Media && self.music_enabled())))
+        {
             self.open_panel(m, p.x, Origin::Center)?;
         }
         Ok(())

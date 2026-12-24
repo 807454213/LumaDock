@@ -87,8 +87,12 @@ impl View {
             self.canvas.gradient(r, r.2 / 2., 0xff50adff, 0xff1261ea);
             self.canvas.edge(r, r.2 / 2., 0x88ffffff);
         } else {
-            self.canvas
-                .fill(r, r.2 / 2., if hot { 0xffd5e8ff } else { 0xffe6edf6 });
+            self.canvas.fill(
+                r,
+                r.2 / 2.,
+                self.canvas
+                    .tone(if hot { 0xffd5e8ff } else { 0xffe6edf6 }, 0x29a3bce6),
+            );
         }
         self.icon(
             r,
@@ -162,13 +166,18 @@ impl View {
                 }
                 group = Some(saved);
                 y += 25.;
+                let count = rows[i..]
+                    .iter()
+                    .take_while(|r| (r["connected"] == true || r["paired"] == true) == saved)
+                    .count();
+                self.canvas
+                    .inset(R(20., y - 1., w - 40., count as f32 * 59. - 2.), 16., false);
             }
             let row = R(20., y, w - 40., 53.);
             let left = R(20., y, w - 119., 53.);
             let hot = self.point.1 >= panel::BODY_TOP && self.hot(left);
-            self.canvas.inset(row, 15., hot || connected);
-            if connected {
-                self.canvas.edge(row, 15., 0x705497f1);
+            if hot {
+                self.canvas.fill(row.pad(2.), 12., 0x2097b4e3);
             }
             self.device_badge(R(29., y + 9.5, 34., 34.), chosen(t), connected, hot);
             self.canvas.text(
@@ -235,9 +244,9 @@ impl View {
             } else {
                 self.icon(
                     R(w - 58., y, 30., 53.),
-                    "right",
+                    if connected { "connect" } else { "right" },
                     14.,
-                    if hot { BLUE } else { MUTED },
+                    if hot || connected { BLUE } else { MUTED },
                 );
             }
             y += 59.;

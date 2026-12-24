@@ -1,16 +1,21 @@
 use super::*;
 impl View {
     // The multimedia default and the endpoints carrying sound can be different.
-    fn output_row(&mut self, row: R, device: &V) {
+    fn audio_device_row(&mut self, row: R, device: &V, input: bool) {
         let default = device["active"] == true;
-        let playing = device["playing"] == true;
+        let playing = !input && device["playing"] == true;
+        let muted = input && device["muted"] == true;
         let hot = self.hot(row);
         let y = row.1;
         let blue = 0xff0959bd;
         let green = 0xff007354;
         if default || playing {
-            let (top, bottom, edge) = if default {
-                (0xffe1efff, 0xffc7e1ff, 0xff64a5fc)
+            let (top, bottom, edge) = if self.canvas.night && default {
+                (0xff284e82, 0xff204475, 0xff4384cc)
+            } else if self.canvas.night {
+                (0xff1d4753, 0xff1d414c, 0xff409b90)
+            } else if default {
+                (0xffdfedff, 0xffd6e8ff, 0xff89baff)
             } else {
                 (0xffe6faf4, 0xffcef2e9, 0xff64c9af)
             };
@@ -19,17 +24,29 @@ impl View {
                 self.canvas.fill(row, 15., 0x38ffffff);
             }
             self.canvas.edge(row, 15., edge);
-        } else {
-            self.canvas.inset(row, 15., hot);
+        } else if hot {
+            self.canvas.fill(row, 13., 0x1885a2d5);
         }
-        let icon = R(row.0 + 7., row.cy() - 14., 28., 28.);
+        let icon = R(row.0 + 7., row.cy() - 16., 32., 32.);
         if default || playing {
             self.canvas
-                .fill(icon, 14., if default { BLUE } else { green });
+                .fill(icon, 16., if default { BLUE } else { green });
+        } else {
+            self.canvas
+                .fill(icon, 16., self.canvas.tone(0x1b213d67, 0x28c1d8ff));
         }
         self.icon(
             icon,
-            "volume",
+            if input {
+                "input"
+            } else if ["耳机", "Headphones", "Buds", "Headset"]
+                .iter()
+                .any(|name| s(&device["name"]).contains(name))
+            {
+                "headphones"
+            } else {
+                "volume"
+            },
             16.,
             if default || playing {
                 0xffffffff
@@ -37,8 +54,8 @@ impl View {
                 MUTED
             },
         );
-        let x = row.0 + 42.;
-        let width = row.2 - if default { 82. } else { 54. };
+        let x = row.0 + 48.;
+        let width = row.2 - if default { 88. } else { 60. };
         let name = if default || playing {
             R(x, y + 3., width, 21.)
         } else {
@@ -46,11 +63,33 @@ impl View {
         };
         self.canvas.text(name, s(&device["name"]), 12., INK, 1, 0);
         if default {
-            self.canvas
-                .text(R(x, y + 23., 54., 19.), "默认输出", 11., blue, 1, 0);
+            self.canvas.text(
+                R(x, y + 23., 54., 19.),
+                if input {
+                    "默认输入"
+                } else {
+                    "默认输出"
+                },
+                11.,
+                blue,
+                1,
+                0,
+            );
             let mark = R(row.0 + row.2 - 32., row.cy() - 10., 20., 20.);
             self.canvas.fill(mark, 10., BLUE);
             self.icon(mark, "connect", 15., 0xffffffff);
+            if muted {
+                self.canvas.text(
+                    R(x + 58., y + 23., 62., 19.),
+                    "已静音",
+                    11.,
+                    0xffb32940,
+                    1,
+                    0,
+                );
+            } else if input {
+                self.input_meter(R(x + 58., y + 30., width - 58., 6.), &device["id"]);
+            }
         }
         if playing {
             let left = x + if default { 58. } else { 0. };
@@ -69,6 +108,25 @@ impl View {
                 1,
                 0,
             );
+        }
+    }
+
+    fn input_meter(&mut self, track: R, id: &V) {
+        let ms = self.epoch.elapsed().as_millis() as u64;
+        if self.extra["peakDevice"] != *id || self.extra["peakAt"].as_u64().is_none_or(|t| t <= ms)
+        {
+            self.extra["peakDevice"] = id.clone();
+            self.extra["peakAt"] = json!(ms + 1200);
+            self.call("watch-input", id.clone());
+        }
+        self.later(1200);
+        self.canvas
+            .fill(track, 3., self.canvas.tone(0xffabc8e8, 0xff466596));
+        let peak = &self.extra["meter"]["data"];
+        if peak["id"] == *id {
+            let width = track.2 * n(&peak["level"]).clamp(0., 100.) / 100.;
+            self.canvas
+                .fill(R(track.0, track.1, width, track.3), 3., 0xff009b72);
         }
     }
 
@@ -92,7 +150,11 @@ impl View {
         let hover = self.hover_amount(key, self.hot(scan));
         let b = scan.pad(4.).zoom(self.tap_factor(key));
         if hover > 0. {
-            self.canvas.fill(b, 14., motion::tint(0x9affffff, hover));
+            self.canvas.fill(
+                b,
+                14.,
+                motion::tint(self.canvas.tone(0x9affffff, 0x30b0ceff), hover),
+            );
         }
         let ink = if self.hot(scan) { BLUE } else { 0xff235996 };
         self.icon(R(scan.0 + 12., b.1, 16., b.3), "rescan", 16., ink);
@@ -128,50 +190,37 @@ impl View {
     fn master(&mut self, k: &str, d: &V, y: f32, center: bool) {
         let v = &d[k];
         let w = self.w;
-        let r = R(21., y, w - 42., 64.);
-        if !center {
-            self.canvas.inset(r, 16., self.hot(r))
-        }
-        let title = if center {
-            if k == "brightness" {
-                "显示器亮度"
+        let cmd = if center { "center-page" } else { "sound-page" };
+        let arg = if center { json!(k) } else { json!("mixer") };
+        let left = R(22., y, 48., 54.);
+        let right = R(w - 97., y, 75., 54.);
+        self.icon(
+            left,
+            if k == "volume" && d["muted"] == true {
+                "mute"
             } else {
-                "声音与麦克风"
-            }
-        } else {
-            "输出音量"
-        };
-        self.icon(R(27., y, 34., 32.), k, 16., BLUE);
-        self.canvas
-            .text(R(62., y, 138., 32.), title, 13., INK, 1, 0);
-        let chevron = if title == "声音与麦克风" {
-            149.
-        } else if title == "显示器亮度" {
-            134.
-        } else {
-            122.
-        };
-        self.icon(R(chevron, y, 16., 32.), "right", 10., MUTED);
+                k
+            },
+            18.,
+            INK,
+        );
         self.canvas.text(
-            R(w - 112., y, 77., 32.),
+            R(right.0, y, 49., 54.),
             &if v.is_number() {
                 format!("{v}%")
             } else {
                 "—".into()
             },
-            13.,
-            BLUE,
+            12.5,
+            MUTED,
             3,
             2,
         );
-        self.hit(
-            R(21., y, w - 42., 31.),
-            k,
-            if center { "center-page" } else { "sound-page" },
-            if center { json!(k) } else { json!("mixer") },
-        );
+        self.icon(R(w - 48., y, 22., 54.), "right", 11., MUTED);
+        self.hit(left, k, cmd, arg.clone());
+        self.hit(right, &format!("{k}-details"), cmd, arg);
         self.slider(
-            R(34., y + 28., w - 68., 30.),
+            R(70., y + 7., w - 167., 40.),
             &format!("slide-{k}"),
             n(v),
             [0., 100., 1.],
@@ -207,14 +256,22 @@ impl View {
                         if hot {
                             self.canvas.fill(r, 16., 0x131761ed);
                         }
-                        self.canvas.edge(r, 16., 0x38ffffff);
-                    } else {
                         self.canvas
-                            .fill(r, 16., if hot { 0xe8ffffff } else { 0xafffffff });
+                            .edge(r, 16., self.canvas.tone(0x4282b4ff, 0x77679ee8));
+                    } else {
+                        self.canvas.inset(r, 16., hot);
                     }
                     let factor = self.tap_factor(&format!("toggle-{id}"));
                     let b = R(r.0 + 12., r.cy() - 16., 32., 32.).zoom(factor);
-                    self.canvas.fill(b, 16., if on { BLUE } else { 0x126384a8 });
+                    self.canvas.fill(
+                        b,
+                        16.,
+                        if on {
+                            BLUE
+                        } else {
+                            self.canvas.tone(0x2016345b, 0x23b5d5ff)
+                        },
+                    );
                     self.icon(
                         b,
                         if i == 3 { "screen" } else { id },
@@ -257,13 +314,42 @@ impl View {
                         )
                     }
                 }
-                y += 132.;
-                self.canvas.inset(R(23., y, w - 46., 137.), 20., false);
-                self.canvas
-                    .fill(R(38., y + 68., w - 76., 0.8), 0., 0x1c4875a0);
-                self.master("brightness", dev, y + 4., true);
-                self.master("volume", dev, y + 72., true);
-                y += 149.;
+                y += 134.;
+                self.canvas.inset(R(23., y, w - 46., 110.), 17., false);
+                self.canvas.fill(
+                    R(38., y + 55., w - 76., 0.8),
+                    0.,
+                    self.canvas.tone(0x201c3351, 0x29ffffff),
+                );
+                self.master("brightness", dev, y, true);
+                self.master("volume", dev, y + 56., true);
+                y += 120.;
+                let m = &d["media"];
+                if !s(&m["title"]).is_empty() {
+                    let area = R(23., y, w - 46., 74.);
+                    let go = R(23., y, w - 164., 74.);
+                    self.canvas.inset(area, 17., self.hot(go));
+                    self.cover(m, R(35., y + 13., 48., 48.), true);
+                    self.canvas.text(
+                        R(94., y + 13., w - 239., 25.),
+                        s(&m["title"]),
+                        14.,
+                        INK,
+                        1,
+                        0,
+                    );
+                    self.canvas.text(
+                        R(94., y + 38., w - 239., 21.),
+                        s(&m["artist"]),
+                        12.,
+                        MUTED,
+                        0,
+                        0,
+                    );
+                    self.hit(go, "now-playing", "center-page", json!("media"));
+                    self.media_buttons(R(w - 139., y + 20., 105., 34.), m, INK);
+                    y += 84.;
+                }
                 let width = (w - 76.) * 0.25;
                 for (i, (key, title, icon)) in [
                     ("screenshot", "截屏", "screenshot"),
@@ -400,6 +486,17 @@ impl View {
             "volume" => {
                 let input = page == "input";
                 let mixer = page == "mixer";
+                if self.extra["peakDevice"].is_string()
+                    && (!input
+                        || !list(&data["inputs"]).iter().any(|d| {
+                            d["active"] == true
+                                && d["muted"] != true
+                                && d["id"] == self.extra["peakDevice"]
+                        }))
+                {
+                    self.extra["peakDevice"] = V::Null;
+                    self.extra["meter"] = V::Null;
+                }
                 if !mixer {
                     let width = (w - 42.) * 0.5;
                     self.segments(R(21., y, w - 42., 33.));
@@ -407,8 +504,8 @@ impl View {
                     let position = if input { progress } else { 1. - progress };
                     self.canvas.fill(
                         R(21. + width * position, y, width, 33.).pad(2.5),
-                        14.,
-                        0xffd6e8ff,
+                        10.,
+                        self.canvas.tone(0xfaffffff, 0xff345584),
                     );
                     for (i, id) in ["output", "input"].iter().enumerate() {
                         let a = if input && i == 1 {
@@ -436,18 +533,40 @@ impl View {
                     }
                     y += 40.;
                     if !input {
+                        self.canvas.inset(R(21., y, w - 42., 104.), 17., false);
                         self.master("volume", dev, y, false);
-                        y += 71.;
-                        self.button(
-                            R(21., y, w - 42., 30.),
-                            "mixer",
-                            "独立应用音量",
-                            "sound-page",
-                            json!("mixer"),
-                            Button::Row(false),
+                        self.canvas.fill(
+                            R(36., y + 54., w - 72., 0.8),
+                            0.,
+                            self.canvas.tone(0x201c3351, 0x29ffffff),
                         );
-                        y += 37.;
+                        let mix = R(21., y + 55., w - 42., 49.);
+                        self.icon(R(22., mix.1, 48., 49.), "controls", 17., MUTED);
+                        self.canvas.text(
+                            R(70., mix.1, w - 125., 49.),
+                            "独立应用音量",
+                            13.,
+                            if self.hot(mix) { BLUE } else { INK },
+                            1,
+                            0,
+                        );
+                        self.icon(R(w - 48., mix.1, 22., 49.), "right", 11., MUTED);
+                        self.hit(mix, "mixer", "sound-page", json!("mixer"));
+                        y += 109.;
                     }
+                    self.canvas.text(
+                        R(27., y, w - 54., 23.),
+                        if input {
+                            "输入设备"
+                        } else {
+                            "输出设备"
+                        },
+                        11.5,
+                        MUTED,
+                        1,
+                        0,
+                    );
+                    y += 26.;
                 }
                 let rows = list(
                     &data[if input {
@@ -476,42 +595,35 @@ impl View {
                     );
                     y += 45.;
                 }
+                if !mixer && !rows.is_empty() {
+                    self.canvas
+                        .inset(R(20., y, w - 40., 53. * rows.len() as f32 + 4.), 16., false);
+                    y += 5.;
+                }
                 for (i, t) in rows.iter().enumerate() {
                     let active = t["active"] == true;
                     let muted = t["muted"] == true;
-                    let row = R(20., y, w - 40., if mixer { 66. } else { 47. });
-                    if !input && !mixer {
-                        self.output_row(row, t);
-                        self.hit(
-                            row,
-                            &format!("device{i}"),
-                            "hardware",
-                            json!({"mode":k,"action":"select","id":t["id"]}),
-                        );
-                        y += row.3 + 6.;
-                        continue;
-                    }
-                    self.canvas.inset(row, 15., self.hot(row) || active);
-                    if active {
-                        self.canvas.edge(row, 15., 0x615497f1);
-                    }
-                    let ir = R(23., y, 35., if mixer { 32. } else { 44. });
-                    self.icon(
-                        ir,
-                        if muted {
-                            "mute"
-                        } else if mixer {
-                            "volume"
-                        } else {
-                            "input"
-                        },
-                        15.,
-                        if muted { 0xffdd595c } else { BLUE },
-                    );
-                    self.canvas
-                        .text(R(59., y, w - 134., ir.3), s(&t["name"]), 12., INK, 1, 0);
+                    let row = if mixer {
+                        R(20., y, w - 40., 66.)
+                    } else {
+                        R(25., y, w - 50., 47.)
+                    };
                     let req = |op: &str| json!({"mode":k,"action":op,"id":t["id"],"value":!muted});
                     if mixer {
+                        self.canvas.inset(row, 15., self.hot(row) || active);
+                        if active {
+                            self.canvas.edge(row, 15., 0x615497f1);
+                        }
+                        let ir = R(23., y, 35., 32.);
+                        self.icon(
+                            ir,
+                            if muted { "mute" } else { "volume" },
+                            15.,
+                            if muted { 0xffdd595c } else { BLUE },
+                        );
+                        self.canvas
+                            .text(R(59., y, w - 134., ir.3), s(&t["name"]), 12., INK, 1, 0);
+
                         self.hit(ir, &format!("mute{i}"), "hardware", req("app-mute"));
                         self.canvas.text(
                             R(w - 82., y, 48., 32.),
@@ -531,38 +643,28 @@ impl View {
                             req("app-volume"),
                         );
                     } else {
-                        self.hit(
-                            row,
-                            &format!("device{i}"),
-                            "hardware",
-                            req(if active { "mute-input" } else { "select-input" }),
-                        );
-                        if active {
-                            self.icon(R(w - 61., y, 36., 42.), "connect", 14., BLUE);
-                        }
-                        if active && !muted {
-                            let ms = self.epoch.elapsed().as_millis() as u64;
-                            if self.extra["peakAt"].as_u64().is_none_or(|t| t <= ms) {
-                                self.extra["peakAt"] = json!(ms + 1200);
-                                self.call("watch-input", t["id"].clone());
-                            }
-                            self.later(1200);
-                            let peak = &self.extra["meter"]["data"];
-                            let level = if peak["id"] == t["id"] {
-                                n(&peak["level"])
-                            } else {
-                                0.
-                            };
-                            self.canvas
-                                .fill(R(60., y + 36., w - 138., 4.), 2., 0xffc3d5ef);
-                            self.canvas.fill(
-                                R(60., y + 36., (w - 138.) * level / 100., 4.),
-                                2.,
-                                0xff08b989,
-                            );
-                        }
+                        self.audio_device_row(row, t, input);
+                        let action = if !input {
+                            json!({"mode":k,"action":"select","id":t["id"]})
+                        } else if active {
+                            req("mute-input")
+                        } else {
+                            req("select-input")
+                        };
+                        self.hit(row, &format!("device{i}"), "hardware", action);
                     }
                     y += row.3 + 6.;
+                }
+                if input && !rows.is_empty() {
+                    self.canvas.text(
+                        R(25., y + 3., w - 50., 23.),
+                        "再次点击当前麦克风可切换静音",
+                        11.5,
+                        MUTED,
+                        0,
+                        0,
+                    );
+                    y += 27.;
                 }
             }
             "brightness" => {
@@ -732,6 +834,76 @@ mod tests {
             Some(Event::Message(_, msg)) => msg["arg"].clone(),
             None => V::Null,
             _ => panic!("unexpected input event"),
+        }
+    }
+
+    #[test]
+    fn microphone_tracks_only_the_selected_unmuted_input() {
+        let _runtime = Runtime::start().unwrap();
+        let expect_watch = |id: &str| {
+            let Some(Event::Message(_, msg)) = platform::poll() else {
+                panic!("expected a meter request");
+            };
+            assert_eq!(msg["cmd"], "watch-input");
+            assert_eq!(msg["arg"], id);
+        };
+        for dpi in [1., 1.25, 1.5, 2.] {
+            let mut v = View::new(
+                Source {
+                    role: Role::Quick,
+                    generation: 1,
+                },
+                None,
+            );
+            (v.w, v.h, v.scale) = (372., 280., dpi);
+            v.data = json!({"quickMode":"volume","soundPage":"input","hardware":{"volume":{
+                "inputs":[
+                    {"id":"buds","name":"耳机 (Xiaomi Buds 6 Hands-Free AG Audio)","active":true},
+                    {"id":"mic","name":"麦克风阵列 (Realtek(R) Audio)"},
+                    {"id":"usb","name":"麦克风 (USB Audio Device)"}
+                ]
+            }}});
+            render(&mut v, "mic-idle");
+            expect_watch("buds");
+            // Screenshot encoding can outlast the renewal interval on slow hosts.
+            v.extra["peakAt"] = json!(u64::MAX);
+            for level in [15, 76, 34] {
+                v.notice(json!({"type":"meter","data":{"id":"buds","level":level}}));
+                render(&mut v, &format!("mic-{level}"));
+                assert!(platform::poll().is_none());
+            }
+            v.extra["peakAt"] = json!(0);
+            render(&mut v, "mic-renew");
+            expect_watch("buds");
+            let mute = click(&mut v, "device0");
+            assert_eq!(
+                mute,
+                json!({"mode":"volume","action":"mute-input","id":"buds","value":true})
+            );
+            v.data["hardware"]["volume"]["inputs"][0]["muted"] = json!(true);
+            render(&mut v, "mic-muted");
+            assert!(v.extra["meter"].is_null());
+            assert!(platform::poll().is_none());
+            assert_eq!(click(&mut v, "input")["value"], false);
+            v.data["hardware"]["volume"]["inputs"][0]["muted"] = json!(false);
+            render(&mut v, "mic-resumed");
+            expect_watch("buds");
+            let select = click(&mut v, "device1");
+            assert_eq!(select["action"], "select-input");
+            assert_eq!(select["id"], "mic");
+            v.data["hardware"]["volume"]["inputs"][0]["active"] = json!(false);
+            v.data["hardware"]["volume"]["inputs"][1]["active"] = json!(true);
+            v.notice(json!({"type":"meter","data":{"id":"buds","level":100}}));
+            render(&mut v, "mic-switch");
+            expect_watch("mic");
+            assert!(v.extra["meter"].is_null());
+            v.notice(json!({"type":"meter","data":{"id":"mic","level":63}}));
+            render(&mut v, "mic-selected");
+            assert_eq!(v.extra["meter"]["data"]["level"], 63);
+            v.data["soundPage"] = json!("output");
+            render(&mut v, "mic-closed");
+            assert!(v.extra["peakDevice"].is_null());
+            assert!(platform::poll().is_none());
         }
     }
 

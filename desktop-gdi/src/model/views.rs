@@ -93,7 +93,15 @@ impl Ui {
                 v["media"] = self.media.clone();
                 v["expanded"] = json!(panel.expanded);
             }
-            Controls => v["hotspot"] = self.hotspot.clone(),
+            Controls => {
+                v["hotspot"] = self.hotspot.clone();
+                if c.island()
+                    && c.on("islandMusic")
+                    && self.media["title"].as_str().is_some_and(|t| !t.is_empty())
+                {
+                    v["media"] = self.media.clone();
+                }
+            }
             Folders => {
                 v["activeFolderShortcut"] = json!(self.shortcut);
                 v["folderPaths"] = json!(c.folder_paths);

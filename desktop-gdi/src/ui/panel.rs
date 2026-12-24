@@ -150,16 +150,17 @@ impl View {
         let down = self.pressed.as_ref().is_some_and(|p| p.0.id == id);
         let x = r.0 + 14. + len * f;
         let track = R(r.0 + 5., y - 2.5, r.2 - 10., 5.);
-        self.canvas.fill(track, 2.5, 0x30406992);
+        self.canvas
+            .fill(track, 2.5, self.canvas.tone(0x51406992, 0x509bbbdc));
         self.canvas
             .fill(R(track.0, track.1, x - track.0, track.3), 2.5, BLUE);
         let approach = self.hover_amount(id, self.hot(r));
         let extra = if self.fx.enabled { approach } else { 0. };
         let knob = R(
-            x - 10. - extra,
-            y - 9. - extra * 0.4,
-            20. + 2. * extra,
-            18. + extra * 0.8,
+            x - 8. - extra,
+            y - 8. - extra,
+            16. + 2. * extra,
+            16. + extra * 2.,
         )
         .pad(if down {
             -1.8
@@ -188,8 +189,12 @@ impl View {
     }
     pub(super) fn entry(&mut self, r: R, key: &str, placeholder: &str, value: &str) {
         let active = self.edit == key;
-        self.canvas
-            .fill(r, 10., if active { WHITE } else { 0x104a749e });
+        self.canvas.fill(
+            r,
+            10.,
+            self.canvas
+                .tone(if active { WHITE } else { 0x104a749e }, 0x40243855),
+        );
         self.canvas
             .edge(r, 10., if active { BLUE } else { 0x10557598 });
         let mut text = if active { self.field() } else { value.into() };
@@ -244,9 +249,11 @@ impl View {
         // Very short desktops retain the scrollable calendar layout. Missing
         // observations must not masquerade as live temperatures.
         if k == "calendar" && self.has_weather_detail() {
+            self.canvas.night = false;
             self.weather_detail(d, bg);
             return;
         }
+        self.canvas.night = d["prefs"]["theme"] == "night";
         self.canvas.paper(bg, false);
         let selecting = k == "bluetooth" && self.extra["btPick"].is_object();
         let back = selecting || d["fromCenter"] == true || d["soundPage"] == "mixer";
@@ -286,7 +293,10 @@ impl View {
             self.canvas.fill(
                 b.pad(2.),
                 12.,
-                if self.hot(b) { 0xffd6e8ff } else { 0xadffffff },
+                self.canvas.tone(
+                    if self.hot(b) { 0xffd6e8ff } else { 0xadffffff },
+                    0x2691afe8,
+                ),
             );
             self.icon(
                 R(b.0 + 4., b.1, 26., 28.),
@@ -330,25 +340,25 @@ impl View {
                 let preview = d["folderPreview"] == true;
                 let cols = if rows.len() > 1 { 2 } else { 1 };
                 let width = (w - 38.) / cols as f32;
-                let row = if preview { 46. } else { 31. };
+                let row = if preview { 46. } else { 52. };
                 for (i, v) in rows.iter().enumerate() {
                     let path = s(v);
                     let r = R(
                         18. + (i % cols) as f32 * width,
                         y + (i / cols) as f32 * row,
-                        width - 2.,
-                        row - 2.,
+                        width - 6.,
+                        row - 6.,
                     );
                     if r.1 < 0. || r.1 > self.h {
                         continue;
                     }
                     self.canvas.inset(r, 11., self.hot(r));
-                    let fr = R(r.0 + 6., r.1 + if preview { 6. } else { 7. }, 17., 15.);
-                    self.canvas.fill(R(fr.0, fr.1, 8., 6.), 2., 0xffe89626);
-                    self.canvas
-                        .gradient(R(fr.0, fr.1 + 2., 17., 12.), 2.4, 0xffffd35c, 0xffee9f1b);
-                    self.canvas
-                        .fill(R(fr.0 + 1., fr.1 + 4., 15., 1.), 0.5, 0xcffff5d0);
+                    self.icon(
+                        R(r.0 + 6., r.1, 21., if preview { 25. } else { r.3 }),
+                        "folders",
+                        17.,
+                        BLUE,
+                    );
                     self.canvas.text(
                         R(
                             r.0 + 29.,
@@ -450,6 +460,13 @@ impl View {
                         1,
                     );
                 }
+                if !rows.is_empty() {
+                    self.canvas.inset(
+                        R(19., yy, w - 38., 55. * rows.len() as f32 - 1.),
+                        16.,
+                        false,
+                    );
+                }
                 for (i, path) in rows.iter().enumerate() {
                     let r = R(19., yy, w - 38., 51.);
                     yy += 55.;
@@ -457,7 +474,9 @@ impl View {
                         continue;
                     }
                     let marked = self.selection.iter().any(|x| x == path);
-                    self.canvas.inset(r, 14., self.hot(r) || marked);
+                    if marked || self.hot(r) {
+                        self.canvas.fill(r.pad(2.), 12., 0x2882a7e2);
+                    }
                     if marked {
                         self.canvas.outline(r, 14., 1.5, BLUE);
                     }
@@ -671,16 +690,20 @@ impl View {
                     y + 55.
                 } else {
                     let expanded = d["expanded"] == true;
-                    let extra = if expanded { 76. } else { 0. };
-                    let size = if expanded { 148. } else { 87. };
-                    let cover = R(27., y + 7., size, size);
-                    let x = cover.0 + size + 13.;
+                    let extra = if expanded { 146. } else { 0. };
+                    let size = if expanded { 124. } else { 87. };
+                    let cover = if expanded {
+                        R((w - size) / 2., y + 11., size, size)
+                    } else {
+                        R(27., y + 7., size, size)
+                    };
+                    let x = if expanded { 28. } else { cover.0 + size + 13. };
                     let tw = w - x - 27.;
-                    let top = y + if expanded { 28. } else { 0. };
+                    let top = y + if expanded { 146. } else { 0. };
                     if expanded {
-                        self.canvas
-                            .gradient(cover.pad(-4.), 19., 0xafffffff, 0x668cbafc);
-                        self.canvas.rim(cover.pad(-4.), 19., 0.7);
+                        let scene = R(22., y, w - 44., 146.);
+                        self.canvas.scenery(scene, 16., self.canvas.night);
+                        self.canvas.fill(scene, 16., 0x40122142);
                     }
                     self.canvas.shadow(cover, 16.);
                     self.cover(m, cover, false);
@@ -688,14 +711,20 @@ impl View {
                         .text(R(x, top + 4., tw, 30.), s(&m["title"]), 16., INK, 1, 0);
                     self.canvas
                         .text(R(x, top + 34., tw, 22.), s(&m["artist"]), 13., MUTED, 0, 0);
-                    self.canvas
-                        .text(R(x, top + 57., tw, 24.), s(&m["album"]), 12., MUTED, 0, 0);
+                    self.canvas.text(
+                        R(x, top + 57., if expanded { tw - 118. } else { tw }, 24.),
+                        s(&m["album"]),
+                        12.,
+                        MUTED,
+                        0,
+                        0,
+                    );
                     let can_time =
                         m["seek"] == true || n(&m["duration"]) > 0. || m["percent"] == true;
                     if expanded && can_time {
                         let note = playback_time(m);
                         self.canvas
-                            .text(R(x, top + 88., tw, 24.), &note, 12., BLUE, 3, 0);
+                            .text(R(w - 145., top + 57., 117., 24.), &note, 12., BLUE, 3, 2);
                     }
                     let y = y + extra;
                     let controls = if expanded && can_time {
@@ -814,8 +843,8 @@ impl View {
         let day = label(&self.extra["day"], &today.to_string());
         let selected_day = chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d").unwrap_or(today);
         let grid = R(19., y + 34., w - 38., 222.);
-        self.canvas.fill(grid, 16., 0x95ffffff);
-        self.canvas.edge(grid, 16., 0xa8ffffff);
+        self.canvas
+            .fill(grid, 16., self.canvas.tone(0x36ffffff, 0x0cffffff));
         self.canvas.fill(
             R(20. + cw * 5., y + 36., cw * 2. - 2., 218.),
             14.,
@@ -867,8 +896,14 @@ impl View {
             let number_width = if let Some((symbol, _, ink, bg)) = schedule {
                 let offset = if a.day() < 10 { 1. } else { 4. };
                 let badge = R(r.cx() + offset, r.1 + 4., 14., 14.);
-                self.canvas
-                    .fill(badge, 4., if selected { WHITE } else { bg });
+                self.canvas.fill(
+                    badge,
+                    4.,
+                    self.canvas.tone(
+                        if selected { WHITE } else { bg },
+                        if selected { 0xff192f57 } else { 0xff3a3f62 },
+                    ),
+                );
                 self.canvas.text(badge, symbol, 10.5, ink, 1, 1);
                 cw - 14.
             } else {
@@ -925,7 +960,7 @@ impl View {
         let mut x = 145.;
         if let Some((_, caption, ink, bg)) = schedule {
             let tag = R(x, y + 7., 36., 22.);
-            self.canvas.fill(tag, 11., bg);
+            self.canvas.fill(tag, 11., self.canvas.tone(bg, 0xff3a3f62));
             self.canvas.text(tag, caption, 12., ink, 1, 1);
             x += 40.;
         }
@@ -937,7 +972,8 @@ impl View {
             };
             let width = (names.chars().count() as f32 * size + 14.).min(w - 105. - x);
             let tag = R(x, y + 7., width, 22.);
-            self.canvas.fill(tag, 11., 0xffffe6eb);
+            self.canvas
+                .fill(tag, 11., self.canvas.tone(0xffffe6eb, 0x33ff5068));
             self.canvas.text(tag, &names, size, FESTIVE, 1, 1);
         }
         if !city.is_empty()
@@ -956,8 +992,28 @@ impl View {
             4,
             2,
         );
-        self.canvas
-            .inset(R(20., card_top, w - 40., card.height), 18., false);
+        let scene = self.extra["search"] != true
+            && !city.is_empty()
+            && self.extra["weather-day"]["max"].is_number()
+            && card.week == 0
+            && self.extra["weather-week"]["failed"] != true;
+        let card_rect = R(20., card_top, w - 40., card.height);
+        if scene {
+            self.canvas.scenery(card_rect, 17., self.canvas.night);
+            self.canvas.gradient(card_rect, 17., 0x4716254a, 0x0f152041);
+            self.canvas.gradient(card_rect, 17., 0x00102846, 0xdd071530);
+            self.canvas.edge(card_rect, 17., 0x4fffffff);
+            for button in [
+                R(29., card_top + 9., w - 190., 32.),
+                R(w - 151., card_top + 13., 48., 24.),
+                R(w - 89., card_top + 13., 56., 24.),
+            ] {
+                self.canvas
+                    .fill(button, 11., self.canvas.tone(0xdaffffff, 0xdd1a2c48));
+            }
+        } else {
+            self.canvas.inset(card_rect, 18., false);
+        }
         let y = card_top + WeatherCard::PAD;
         self.entry(
             R(29., y, w - 190., 32.),
@@ -1042,12 +1098,14 @@ impl View {
             let v = &self.extra["weather-day"];
             if v["max"].is_number() {
                 let (condition, icon) = weather_condition(&v["code"]);
-                icon.draw(&self.canvas, R(34., body, 25., 34.));
+                let row = body + if scene { 6. } else { 0. };
+                icon.draw(&self.canvas, R(34., row, 25., 34.));
+                let ink = if scene { WHITE } else { INK };
                 self.canvas
-                    .text(R(65., body, 87., 34.), condition, 13., INK, 1, 0);
+                    .text(R(65., row, 87., 34.), condition, 14., ink, 1, 0);
                 let temps = format!("{}°  –  {}°", v["min"], v["max"]);
                 self.canvas
-                    .text(R(150., body, w - 186., 34.), &temps, 14., INK, 5, 2);
+                    .text(R(150., row, w - 186., 34.), &temps, 15., ink, 5, 2);
             } else if v["failed"] == true {
                 self.canvas.text(
                     R(32., body, w - 129., 34.),
@@ -1138,18 +1196,25 @@ impl View {
                 footer.0 += footer.2 - source_w;
                 footer.2 = source_w;
             }
-            self.button(
-                footer,
-                "source",
-                if failed {
-                    "Open-Meteo"
-                } else {
-                    "天气数据  ·  Open-Meteo"
-                },
-                "weather-source",
-                V::Null,
-                Button::Link,
-            );
+            if scene {
+                let link = R(footer.0, footer.1 + 3., footer.2, footer.3);
+                self.canvas
+                    .text(link, "天气数据  ·  Open-Meteo", 11.5, WHITE, 0, 1);
+                self.hit(link, "source", "weather-source", V::Null);
+            } else {
+                self.button(
+                    footer,
+                    "source",
+                    if failed {
+                        "Open-Meteo"
+                    } else {
+                        "天气数据  ·  Open-Meteo"
+                    },
+                    "weather-source",
+                    V::Null,
+                    Button::Link,
+                );
+            }
         } else {
             self.canvas.text(
                 R(29., body, w - 58., 36.),

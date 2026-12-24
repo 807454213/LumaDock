@@ -85,9 +85,12 @@ impl Drop for Image {
 }
 impl Image {
     fn load(s: &str) -> Option<Self> {
+        let bytes = STANDARD.decode(s.split_once(',').map_or(s, |a| a.1)).ok()?;
+        Self::decode(&bytes)
+    }
+    fn decode(bytes: &[u8]) -> Option<Self> {
         unsafe {
-            let bytes = STANDARD.decode(s.split_once(',').map_or(s, |a| a.1)).ok()?;
-            let stream = SHCreateMemStream(Some(&bytes))?;
+            let stream = SHCreateMemStream(Some(bytes))?;
             let mut raw = null_mut();
             if GdipLoadImageFromStream(stream.as_raw(), &mut raw) != 0 {
                 return None;
@@ -133,6 +136,8 @@ pub struct Canvas {
     bmp: *mut GpBitmap,
     pub(super) g: *mut GpGraphics,
     pen: *mut GpPen,
+    pub(super) night: bool,
+    scenes: [Option<Image>; 2],
     cover: Option<(String, Image)>,
     pub(super) rims: std::cell::RefCell<super::material::Rims>,
     size: (i32, i32),
@@ -299,42 +304,6 @@ impl Canvas {
             GdipClosePathFigure(p);
         }
     }
-    // Two curved silhouettes in each desktop theme preview. Preserve the
-    // settings viewport clip and reuse the canvas path and solid brush.
-    pub(super) fn horizon(&self, r: R, far: u32, near: u32) {
-        unsafe {
-            let mut state = 0;
-            if GdipSaveGraphics(self.g, &mut state) != 0 {
-                return;
-            }
-            self.shape(r, 10.);
-            if GdipSetClipPath(self.g, self.path, CombineModeIntersect) == 0 {
-                let (x, y, w, h) = (r.0, r.1, r.2, r.3);
-                for (a, b, c, d, ink) in [
-                    (0.48, 0.10, 0.98, 0.44, far),
-                    (0.77, 0.91, 0.12, 0.58, near),
-                ] {
-                    GdipResetPath(self.path);
-                    GdipAddPathBezier(
-                        self.path,
-                        x,
-                        y + h * a,
-                        x + w * 0.39,
-                        y + h * b,
-                        x + w * 0.71,
-                        y + h * c,
-                        x + w,
-                        y + h * d,
-                    );
-                    GdipAddPathLine(self.path, x + w, y + h, x, y + h);
-                    GdipClosePathFigure(self.path);
-                    GdipSetSolidFillColor(self.brush, ink);
-                    GdipFillPath(self.g, self.brush.cast(), self.path);
-                }
-            }
-            GdipRestoreGraphics(self.g, state);
-        }
-    }
     pub fn fill(&self, a: R, r: f32, c: u32) {
         if a.2 <= 0. || a.3 <= 0. {
             return;
@@ -410,9 +379,37 @@ impl Canvas {
     pub fn edge(&self, a: R, r: f32, c: u32) {
         self.outline(a, r, 1., c)
     }
-    // Cover art has its own one-item lifetime. Retaining previously played
-    // tracks in the application icon cache would pin decoded bitmaps.
+    pub(super) fn scenery(&mut self, r: R, radius: f32, night: bool) {
+        // Only panel canvases decode these small embedded thumbnails. Never cache
+        // a desktop wallpaper or sample the screen from the bar's render loop.
+        let image = &mut self.scenes[usize::from(night)];
+        if image.is_none() {
+            *image = Image::decode(if night {
+                include_bytes!("night.png")
+            } else {
+                include_bytes!("dawn.png")
+            });
+        }
+        let Some(raw) = image.as_ref().map(|i| i.raw) else {
+            return;
+        };
+        self.shape(r, radius);
+        unsafe {
+            let mut state = 0;
+            if GdipSaveGraphics(self.g, &mut state) != 0 {
+                return;
+            }
+            if GdipSetClipPath(self.g, self.path, CombineModeIntersect) == 0 {
+                let scale = (r.2 / 448.).max(r.3 / 220.);
+                let (w, h) = (448. * scale, 220. * scale);
+                GdipDrawImageRect(self.g, raw, r.cx() - w * 0.5, r.cy() - h * 0.5, w, h);
+            }
+            GdipRestoreGraphics(self.g, state);
+        }
+    }
+    // Keep at most one decoded cover separate from application icons.
     pub fn release_artwork(&mut self) {
+        self.scenes = Default::default();
         self.cover = None;
     }
     pub fn artwork(&mut self, r: R, key: &str, url: &str, small: bool) -> bool {
@@ -429,7 +426,7 @@ impl Canvas {
             self.cover = Some((key.to_owned(), image));
         }
         let raw = self.cover.as_ref().unwrap().1.raw;
-        let radius = if small { r.2 * 0.5 } else { 16. };
+        let radius = if small { (r.2 * 0.5).min(12.) } else { 16. };
         self.shape(r, radius);
         unsafe {
             let (mut w, mut h, mut state) = (0, 0, 0);
@@ -616,6 +613,7 @@ impl Canvas {
         width
     }
     pub fn text(&mut self, a: R, s: &str, px: f32, c: u32, font: u8, align: i32) {
+        let c = self.foreground(c);
         if s.is_empty() || a.2 < 1. || a.3 < 1. {
             return;
         }
@@ -716,6 +714,8 @@ impl Canvas {
         let colour = match super::s(&p["theme"]) {
             "ink" => 1,
             "pearl" => 2,
+            "dawn" => 3,
+            "night" => 4,
             _ => 0,
         };
         let key = (bar, side, length, thickness, opacity.to_bits(), colour);
@@ -899,7 +899,7 @@ impl Canvas {
     pub(super) fn paper(&mut self, r: R, settings: bool) {
         let (w, h) = self.size;
         let len = (w * h * 4) as usize;
-        let key = (w, h, self.scale.to_bits(), settings);
+        let key = (w, h, self.scale.to_bits(), settings, self.night);
         if len > 2 * 1024 * 1024 || self.ptr.is_null() || self.studio.borrow().is_none() {
             return self.frosted(r, 26.);
         }

@@ -647,27 +647,27 @@ fn field(t: &ID2D1RenderTarget, kind: Ink, dim: (u32, u32)) -> Result<()> {
     match kind {
         Ink::Paper => {
             ramp(
-                &[(0., 0xfbf2f7ff), (0.58, 0xf9e9eff9), (1., 0xf9e2ebfa)],
+                &[(0., 0xf9e5edfc), (0.58, 0xf7e9e7ef), (1., 0xf5d6dfef)],
                 0.45,
             )?;
-            wash(0.01, 0., 0.88, 0.57, 0xafffffff)?;
-            wash(1.02, 0.2, 0.8, 0.54, 0x42b4dbff)?;
-            wash(0.25, 0.86, 0.76, 0.62, 0x47a5e9ea)?;
-            wash(0.98, 1., 0.58, 0.63, 0x48cabfff)
+            wash(0.01, 0., 0.88, 0.57, 0x64ffffff)?;
+            wash(1.02, 0.2, 0.8, 0.54, 0x418dbdfc)?;
+            wash(0.25, 0.86, 0.76, 0.62, 0x39ffdbcf)?;
+            wash(0.98, 1., 0.58, 0.63, 0x348798cc)
         }
         Ink::Ice => {
             ramp(
-                &[(0., 0xdfffffff), (0.62, 0xafffffff), (1., 0x9efcfdff)],
+                &[(0., 0x9cffffff), (0.62, 0x85ffffff), (1., 0x78fcfdff)],
                 0.62,
             )?;
-            wash(0.3, 0.05, 0.85, 0.9, 0x48ffffff)
+            wash(0.3, 0.05, 0.85, 0.9, 0x28ffffff)
         }
         Ink::Selected => {
             ramp(
-                &[(0., 0xfffbfdff), (0.56, 0xf2eaf4ff), (1., 0xe0d8eaff)],
+                &[(0., 0xffddeeff), (0.56, 0xf2d9eaff), (1., 0xf5d0e6ff)],
                 0.4,
             )?;
-            wash(0.08, 0.04, 0.54, 0.78, 0xaaffffff)
+            wash(0.08, 0.04, 0.54, 0.78, 0x42ffffff)
         }
         Ink::Button => {
             ramp(
@@ -723,6 +723,18 @@ fn field(t: &ID2D1RenderTarget, kind: Ink, dim: (u32, u32)) -> Result<()> {
 }
 impl Canvas {
     pub(super) fn light(&self, r: R, radius: f32, kind: Ink) -> bool {
+        if self.night {
+            let color = match kind {
+                Ink::Selected => Some(0xff224778),
+                Ink::Ice => Some(0x1e9ab6ed),
+                Ink::Button => Some(0x329db4dd),
+                _ => None,
+            };
+            if let Some(c) = color {
+                self.fill(r, radius, c);
+                return true;
+            }
+        }
         self.illuminate(r, r, radius, kind, 1.)
     }
     pub(super) fn illuminate(&self, clip: R, r: R, radius: f32, kind: Ink, opacity: f32) -> bool {
@@ -871,7 +883,7 @@ fn carve(pixels: &mut [u8], side: usize) {
 
 // Only the empty panel glass is reusable. Bounds and DPI are part of the
 // key. No controls, filenames, network names or thumbnail pixels enter it.
-type PaperKey = (i32, i32, u32, bool);
+type PaperKey = (i32, i32, u32, bool, bool);
 #[derive(Default)]
 pub(super) struct PaperCache {
     items: VecDeque<(PaperKey, Vec<u8>)>,
@@ -959,7 +971,7 @@ mod tests {
                     .chunks_exact(4)
                     .all(|p| p[..3].iter().all(|c| *c <= p[3])));
             }
-            engine.paper.remember((2, 2, 1, false), &[22; 16]);
+            engine.paper.remember((2, 2, 1, false, false), &[22; 16]);
             assert!(engine.scratch.is_some());
             engine.release_panel_buffers();
             assert!(engine.scratch.is_none() && engine.paper.items.is_empty());
@@ -991,15 +1003,16 @@ mod tests {
     #[test]
     fn dpi_and_layout_invalidate_the_blank_plate() {
         let mut p = PaperCache::default();
-        let a = (4, 4, 1f32.to_bits(), false);
+        let a = (4, 4, 1f32.to_bits(), false, false);
         let mut out = [0u8; 64];
         p.remember(a, &[42; 64]);
-        assert!(!p.restore((4, 4, 1.5f32.to_bits(), false), &mut out));
-        assert!(!p.restore((4, 4, a.2, true), &mut out));
+        assert!(!p.restore((4, 4, 1.5f32.to_bits(), false, false), &mut out));
+        assert!(!p.restore((4, 4, a.2, true, false), &mut out));
+        assert!(!p.restore((4, 4, a.2, false, true), &mut out));
         assert!(p.restore(a, &mut out));
         assert_eq!(out, [42; 64]);
         for i in 0..6 {
-            p.remember((i, 10, a.2, false), &vec![0; 800000]);
+            p.remember((i, 10, a.2, false, false), &vec![0; 800000]);
         }
         assert_eq!(p.items.len(), 2);
     }

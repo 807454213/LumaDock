@@ -2,6 +2,7 @@
 use super::*;
 impl View {
     pub(super) fn icon(&mut self, r: R, id: &str, size: f32, c: u32) {
+        let c = self.canvas.foreground(c);
         let d = size.min(r.2).min(r.3).max(1.);
         let k = d / 24.;
         let x = r.cx() - d * 0.5;
@@ -20,6 +21,12 @@ impl View {
                 .arc(a(u - r, v - r, r * 2., r * 2.), from, to - from, sw, c);
         };
         match id {
+            "moon" => {
+                arc(11.6, 12.4, 9., 13., 259.);
+                arc(18.8, 5.2, 8.6, 82., 188.);
+                line(19., 1., 19., 7.);
+                line(16., 4., 22., 4.);
+            }
             "folders" => {
                 self.canvas.outline(a(1., 6., 22., 15.5), 3. * k, sw, c);
                 line(2.1, 8., 2.1, 5.2);

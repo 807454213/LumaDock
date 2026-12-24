@@ -110,7 +110,10 @@ pub(super) unsafe fn frame() -> Value {
     {
         return Value::Null;
     }
-    json!({"pid":pid,"left":bounds.left,"right":bounds.right,"top":bounds.top,"bottom":bounds.bottom,"fullscreen":fullscreen(w)})
+    let full = fullscreen(w);
+    let immersive = full && crate::model::visibility::game_or_player(&image(pid), &c);
+    json!({"pid":pid,"left":bounds.left,"right":bounds.right,"top":bounds.top,"bottom":bounds.bottom,
+        "fullscreen":full,"immersive":immersive,"hwnd":w as usize})
 }
 unsafe extern "system" fn enumerate(w: HWND, param: LPARAM) -> BOOL {
     // SAFETY: EnumWindows calls this synchronously before handles() returns.

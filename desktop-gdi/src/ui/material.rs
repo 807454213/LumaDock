@@ -185,15 +185,51 @@ impl Canvas {
             GdipRestoreGraphics(self.g, state);
         }
     }
+    // Map only interface inks. Artwork, weather illustrations, switch thumbs
+    // and application icons retain their original colors and animation alpha.
+    pub(super) fn foreground(&self, c: u32) -> u32 {
+        if !self.night {
+            return c;
+        }
+        let rgb = match c | 0xff000000 {
+            super::INK | 0xff284568 | 0xff304563 | 0xff354d6a | 0xff385170 => 0xf2f5ff,
+            super::MUTED | 0xff617794 | 0xff91a1b7 | 0xff879cb6 => 0xc5cee4,
+            BLUE | 0xff0959bd | 0xff095bd5 | 0xff0a57bf | 0xff1161be | 0xff125cca | 0xff1261ea
+            | 0xff154b9d | 0xff1567d8 | 0xff1766ce | 0xff235996 | 0xff396cab => 0x96ceff,
+            0xff007354 | 0xff009674 | 0xff06876a | 0xff087957 => 0x6dedd0,
+            0xffae3545 | 0xffb32940 | 0xffb42e4c | 0xffb52e51 | 0xffbc323b | 0xffc04b39
+            | 0xff995d71 => 0xffa7b3,
+            0xffa15a0b => 0xffca88,
+            _ => return c,
+        };
+        (c & 0xff000000) | rgb
+    }
+    pub(super) fn tone(&self, day: u32, night: u32) -> u32 {
+        if self.night {
+            night
+        } else {
+            day
+        }
+    }
     pub fn frosted(&self, r: R, radius: f32) {
         self.shadow(r, radius);
+        if self.night {
+            self.gradient(r, radius, 0xfb2b3553, 0xfa1b223c);
+            self.edge(r, radius, 0x50ffffff);
+            return;
+        }
         if !self.light(r, radius, Ink::Paper) {
             self.gradient(r, radius, 0xfcf6faff, 0xf9e3ecfc);
         }
-        self.rim(r, radius, 0.46);
+        self.rim(r, radius, 0.23);
         self.edge(r, radius, 0xaeffffff);
     }
     pub fn inset(&self, r: R, radius: f32, hot: bool) {
+        if self.night {
+            self.fill(r, radius, if hot { 0x3a9bb9ef } else { 0x1e98b1e9 });
+            self.edge(r, radius, if hot { 0x629fbcea } else { 0x40b9c9ea });
+            return;
+        }
         let (a, b) = if hot {
             (0xf4ffffff, 0xe6eff6ff)
         } else {
@@ -208,6 +244,10 @@ impl Canvas {
         self.edge(r, radius, 0xafffffff);
     }
     pub fn lens(&self, r: R, radius: f32, hot: bool, active: bool) {
+        if self.night && !active {
+            self.inset(r, radius, hot);
+            return;
+        }
         if active {
             self.fill(r.shift(0., 1.6), radius, 0x221047aa);
             if !self.light(

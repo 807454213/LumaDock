@@ -1,7 +1,7 @@
 use super::panel::name;
 use super::*;
 impl View {
-    fn brand(&mut self, r: R) {
+    pub(super) fn brand(&mut self, r: R) {
         use base64::Engine;
         static LOGO: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
             base64::engine::general_purpose::STANDARD.encode(include_bytes!("../../../luma.png"))
@@ -21,6 +21,16 @@ impl View {
                 self.canvas.fill(r.pad(2.), 12., 0x101770ed);
             }
             self.setting_toggle(p, key, title, r);
+            if key == "alwaysShowTopBar" && r.2 >= 360. {
+                self.canvas.text(
+                    R(r.0 + 124., r.1, r.2 - 194., r.3),
+                    "游戏和播放器全屏时也显示",
+                    11.5,
+                    MUTED,
+                    0,
+                    0,
+                );
+            }
             *y += 44.;
         }
         *y += 10.;
@@ -80,11 +90,32 @@ impl View {
             return;
         }
         if matches!(key, "theme" | "islandTheme") {
-            let cols = options.len() as f32;
+            let cols = if key == "theme" {
+                2.
+            } else {
+                options.len() as f32
+            };
             let width = (self.w - 196.) / cols;
             let island = key == "islandTheme";
             let height = if island { 75. } else { 113. };
             for (i, (id, t)) in options.iter().enumerate() {
+                if !island && i >= 2 {
+                    let width = (self.w - 196.) / 3.;
+                    self.button(
+                        R(
+                            181. + (i - 2) as f32 * width,
+                            *y + height + 6.,
+                            width - 8.,
+                            34.,
+                        ),
+                        &format!("theme-{id}"),
+                        t,
+                        "pref",
+                        json!({(key):id}),
+                        Button::Segment(p[key] == *id),
+                    );
+                    continue;
+                }
                 let r = R(181. + width * i as f32, *y, width - 8., height);
                 let chosen = p[key] == *id;
                 self.canvas.inset(r, 16., self.hot(r));
@@ -92,16 +123,8 @@ impl View {
                     self.canvas.outline(r, 16., 1.45, 0xff418bfb)
                 }
                 let a = R(r.0 + 7., r.1 + 7., r.2 - 14., r.3 - 36.);
-                let (u, v, tone) = if island {
-                    super::bar::island_colors(id)
-                } else {
-                    match *id {
-                        "ink" => (0xff404659, 0xff111423, WHITE),
-                        "pearl" => (0xfff6fcff, 0xffb6caee, INK),
-                        _ => (0xff548bb4, 0xff173357, WHITE),
-                    }
-                };
                 if island {
+                    let (u, v, tone) = super::bar::island_colors(id);
                     let b = R(a.0 + 2., a.cy() - 11., a.2 - 4., 22.);
                     self.canvas.shadow(b, 12.);
                     self.canvas.gradient(b, 12., u, v);
@@ -111,41 +134,16 @@ impl View {
                         b,
                         if width < 82. { "9:41" } else { "09:41" },
                         11.5,
-                        tone,
+                        if tone == INK { 0xff152538 } else { tone },
                         3,
                         1,
                     );
                 } else {
-                    self.canvas.gradient(a, 10., u, v);
-                    // A miniature sky, with the same two panel positions as the desktop.
-                    let (sun, haze, ridge) = match *id {
-                        "pearl" => (0xfffffbde, 0x6898caff, 0x75979de7),
-                        "ink" => (0xffdee5ff, 0x73373b70, 0x9f171b32),
-                        _ => (0xffffe3ba, 0x6839d8e5, 0x8126688b),
-                    };
-                    let sun_x = a.0 + a.2 * 0.67;
-                    self.canvas
-                        .fill(R(sun_x - 10., a.1 + 17., 20., 20.), 10., sun);
-                    self.canvas.horizon(a, haze, ridge);
-                    self.canvas.edge(a, 10., 0x6fffffff);
-                    let bar = R(a.0 + 4., a.1 + 4., a.2 - 8., 9.);
-                    self.canvas.fill(bar, 5., 0x42ffffff);
-                    self.canvas
-                        .fill(R(a.cx() - 12., a.1 + 5., 24., 7.), 4., 0xee07102a);
-                    let b = R(a.cx() - 31., a.1 + a.3 - 25., 62., 20.);
-                    self.canvas.fill(b, 8., 0x50ffffff);
-                    self.canvas.edge(b, 8., 0x91ffffff);
-                    for (j, c) in [0xff5ac1ff, 0xffff916c, 0xff6876df, 0xff38cda6]
-                        .iter()
-                        .enumerate()
-                    {
-                        let ic = R(b.0 + 4.5 + j as f32 * 14., b.1 + 4., 11., 11.);
-                        self.canvas.fill(ic, 3.4, *c);
-                        self.canvas.edge(ic, 3.4, 0x89ffffff)
-                    }
+                    self.canvas.scenery(r.pad(3.), 13., *id == "night");
+                    self.canvas.fill(r.pad(3.), 13., 0x30101832);
                 }
                 if chosen && !island {
-                    let tick = R(r.0 + 12., r.1 + height - 24., 15., 15.);
+                    let tick = R(r.0 + r.2 - 30., r.1 + height - 24., 15., 15.);
                     self.canvas.lens(tick, 7.5, false, true);
                     self.icon(tick, "bt-check", 11., WHITE);
                 }
@@ -153,12 +151,19 @@ impl View {
                     R(r.0, r.1 + height - 30., r.2, 26.),
                     t,
                     12.5,
-                    if chosen { BLUE } else { INK },
+                    if !island {
+                        WHITE
+                    } else if chosen {
+                        BLUE
+                    } else {
+                        INK
+                    },
                     if chosen { 1 } else { 0 },
                     1,
                 );
                 self.hit(r, &format!("{key}-{id}"), "pref", json!({(key):id}));
             }
+            *y += if island { 0. } else { 42. };
             *y += height + 15.;
             return;
         }
@@ -245,18 +250,20 @@ impl View {
         let w = self.w;
         let h = self.h;
         let area = R(3., 3., w - 6., h - 6.);
+        self.canvas.night = p["theme"] == "night";
         self.canvas.paper(area, true);
-        let side = R(12., 12., 150., h - 24.);
-        self.canvas.gradient(side, 20., 0xaaffffff, 0x62f7fbff);
-        self.canvas.fill(R(27., 76., 120., 0.8), 0., 0x1e42628d);
-        self.canvas.edge(side, 20., 0xbeffffff);
+        self.canvas.fill(
+            R(162., 23., 0.8, h - 46.),
+            0.,
+            self.canvas.tone(0x20365686, 0x23dbe6ff),
+        );
         self.brand(R(26., 28., 35., 35.));
         self.canvas
             .text(R(66., 27., 94., 35.), "Luma Dock", 15., INK, 5, 0);
         let page = self.page_enter();
         let mut title = "通用";
         for (i, (id, t, icon)) in [
-            ("general", "通用", "settings"),
+            ("general", "外观与通用", "settings"),
             ("dock", "底部 Dock", "shelf"),
             ("bar", "顶部栏", "controls"),
             ("island", "灵动岛", "timer"),
@@ -274,18 +281,20 @@ impl View {
             if on || self.hot(r) {
                 let b =
                     R(r.0, r.1 + 3., r.2, r.3 - 6.).pad(if on { 2.5 * (1. - page) } else { 0. });
-                self.canvas
-                    .fill(b, 11., if on { 0xffdeebff } else { 0x111270f2 });
+                self.canvas.fill(
+                    b,
+                    11.,
+                    if on {
+                        self.canvas.tone(0xffd7e8ff, 0xff224778)
+                    } else {
+                        0x151270f2
+                    },
+                );
             }
             let fg = if on { 0xff0a57bf } else { INK };
             let pulse = self.tap_factor(id);
-            let hue = [
-                0xff5e7692, 0xff087fbd, 0xff07877b, 0xff6654c9, 0xffcb6725, 0xff2b6dd1,
-            ][i];
             let mark = R(29., r.cy() - 10.5, 21., 21.);
-            self.canvas
-                .fill(mark, 6.5, if on { BLUE } else { motion::tint(hue, 0.12) });
-            self.icon(mark, icon, 14. * pulse, if on { WHITE } else { hue });
+            self.icon(mark, icon, 16. * pulse, fg);
             self.canvas
                 .text(R(60., r.1, 88., r.3), t, 13., fg, if on { 1 } else { 0 }, 0);
             self.hit(r, id, "tab", json!(id));
@@ -355,7 +364,11 @@ impl View {
             "bar" => {
                 self.toggle_group(
                     p,
-                    &[("top", "显示顶部栏"), ("barDragSnap", "拖动图标时吸附")],
+                    &[
+                        ("top", "显示顶部栏"),
+                        ("alwaysShowTopBar", "始终显示顶部栏"),
+                        ("barDragSnap", "拖动图标时吸附"),
+                    ],
                     &mut y,
                 );
                 self.setting_slider(p, "barIconSize", "图标大小", [12., 26., 1.], &mut y);
@@ -641,7 +654,13 @@ impl View {
                     p,
                     "theme",
                     "外观",
-                    &[("ocean", "深海"), ("pearl", "珍珠"), ("ink", "墨黑")],
+                    &[
+                        ("dawn", "晨光"),
+                        ("night", "夜色"),
+                        ("ocean", "深海"),
+                        ("pearl", "珍珠"),
+                        ("ink", "墨黑"),
+                    ],
                     &mut y,
                 );
                 self.canvas
@@ -656,6 +675,34 @@ impl View {
                     ],
                     &mut y,
                 );
+                self.canvas
+                    .inset(R(181., y, self.w - 204., 92.), 16., false);
+                for (key, label) in [
+                    ("barOpacity", "顶部栏不透明度"),
+                    ("dockOpacity", "Dock 不透明度"),
+                ] {
+                    self.canvas
+                        .text(R(194., y, 121., 46.), label, 13., INK, 0, 0);
+                    self.slider(
+                        R(316., y + 6., w - 410., 34.),
+                        key,
+                        n(&p[key]),
+                        [0., 100., 1.],
+                        "pref",
+                        key,
+                        json!({}),
+                    );
+                    self.canvas.text(
+                        R(w - 91., y, 52., 46.),
+                        &format!("{}%", p[key]),
+                        13.,
+                        INK,
+                        3,
+                        2,
+                    );
+                    y += 46.;
+                }
+                y += 13.;
                 let screens: Vec<_> = list(&d["displays"])
                     .iter()
                     .map(|q| (s(&q["id"]), s(&q["name"])))

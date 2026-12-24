@@ -248,6 +248,7 @@ impl App {
             Step::Settings => self.preferences(None)?,
             Step::Close => self.close_panel(),
             Step::Hidden(flag) => self.test_fullscreen(flag),
+            Step::BarFrame(exe, full, other) => self.test_frame(exe, full, other),
             Step::PercentTrack => {
                 self.ui.media["percent"] = json!(true);
                 self.ui.media["position"] = json!(42.678901);
@@ -353,6 +354,7 @@ impl App {
             Step::Check(k) => {
                 let w = self.shell.windows.get(&Quick);
                 let valid = match k {
+                    "dawn" => self.store.text("theme") == "dawn",
                     "boot" => {
                         [Finder, DockRole].iter().all(|k| {
                             self.shell.windows.get(k).is_some_and(|w| {
@@ -470,6 +472,9 @@ impl App {
                     }
                     "dock-settled" => {
                         self.ui.hidden && self.shell.windows[&DockRole].ui.hits.is_empty()
+                    }
+                    "bar-auto" | "bar-always" => {
+                        self.store.on("alwaysShowTopBar") == (k == "bar-always")
                     }
                     "hidden" | "visible" => self.shell.windows[&Finder].visible == (k == "visible"),
                     _ => {

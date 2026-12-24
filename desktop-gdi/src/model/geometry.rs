@@ -303,17 +303,24 @@ impl Panel {
                 (372., (70. + rows as f64 * 103. + extra).clamp(176., 560.))
             }
             Mode::Controls => (
-                396.,
-                if content["devices"]["error"]
+                378.,
+                (if content["devices"]["error"]
                     .as_str()
                     .is_some_and(|s| !s.is_empty())
                     || content["hotspot"]["error"]
                         .as_str()
                         .is_some_and(|s| !s.is_empty())
                 {
-                    460.
+                    452.
                 } else {
-                    420.
+                    399.
+                }) + if content["media"]["title"]
+                    .as_str()
+                    .is_some_and(|t| !t.is_empty())
+                {
+                    84.
+                } else {
+                    0.
                 },
             ),
             Mode::Volume => {
@@ -322,8 +329,8 @@ impl Panel {
                 (
                     372.,
                     match self.sound {
-                        Sound::Input => 174. + (rows("inputs") - 1.) * 53.,
-                        Sound::Output => 284. + (rows("items") - 1.) * 53.,
+                        Sound::Input => 232. + (rows("inputs") - 1.) * 53.,
+                        Sound::Output => 318. + (rows("items") - 1.) * 53.,
                         Sound::Mixer => 88. + rows("sessions") * 72.,
                     },
                 )
@@ -381,7 +388,7 @@ impl Panel {
                     }
                 }
                 if self.expanded && h >= 248. {
-                    (396., h + if h > 248. { 54. } else { 76. })
+                    (396., h + if h > 248. { 124. } else { 146. })
                 } else {
                     (372., h)
                 }
@@ -395,7 +402,7 @@ impl Panel {
                     } else if self.preview {
                         101. + rows * 46.
                     } else {
-                        101. + rows * 31.
+                        101. + rows * 52.
                     },
                 )
             }

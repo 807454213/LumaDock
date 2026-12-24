@@ -21,6 +21,9 @@ pub(super) fn glass(c: &mut Canvas, r: R, radius: f32, p: &V, bar: bool) {
         return;
     }
     let (t, b) = match s(&p["theme"]) {
+        "dawn" if bar => (0x153970, 0x0e2752),
+        "dawn" => (0xd8eaff, 0x82abe4),
+        "night" => (0x202d54, 0x0d1636),
         "pearl" => (0xf6fbff, 0xc6dafa),
         "ink" => (0x2c2e3b, 0x0e1018),
         _ if bar => (0x1e3b57, 0x132c43),
@@ -32,8 +35,17 @@ pub(super) fn glass(c: &mut Canvas, r: R, radius: f32, p: &V, bar: bool) {
         c.shadow(r, radius);
     }
     c.gradient(r, radius, t | (alpha << 24), b | (alpha << 24));
+    if bar && matches!(s(&p["theme"]), "dawn" | "night") {
+        c.fill(
+            R(r.0, r.1 + r.3 - 1., r.2, 1.),
+            0.,
+            motion::tint(WHITE, 0.17 * light),
+        );
+        return;
+    }
     let ink = match s(&p["theme"]) {
-        "ink" => Ink::Obsidian,
+        "ink" | "night" => Ink::Obsidian,
+        "dawn" if !bar => Ink::Pearl,
         "pearl" => Ink::Pearl,
         _ => Ink::Ocean,
     };
@@ -85,7 +97,7 @@ fn estimate(t: &str, px: f32) -> f32 {
 impl View {
     pub(super) fn cover(&mut self, m: &V, r: R, small: bool) {
         let key = format!(
-            "{}|{}|{}|{}",
+            "{small}|{}|{}|{}|{}",
             m["source"], m["title"], m["artist"], m["album"]
         );
         if self.media_key != key {
@@ -101,11 +113,27 @@ impl View {
             .canvas
             .artwork(r, &self.media_key, s(&self.extra["cover"]), small)
         {
-            let rad = if small { r.2 / 2. } else { 16. };
-            self.canvas.gradient(r, rad, 0xff826ee6, 0xff344990);
+            let rad = if small { (r.2 / 2.).min(12.) } else { 16. };
+            self.canvas.gradient(r, rad, 0xfff48965, 0xff284877);
             if small {
-                self.canvas.fill(r.pad(5.), 7., 0x38ffffff);
-                self.canvas.fill(r.pad(7.2), 4., 0xffe8dbff);
+                let sun = r.2 * 0.28;
+                self.canvas.fill(
+                    R(r.cx() - sun * 0.2, r.cy() - sun, sun, sun),
+                    sun,
+                    0xffffefbe,
+                );
+                self.canvas.line(
+                    (r.0 + r.2 * 0.17, r.cy()),
+                    (r.cx() + 0.15 * r.2, r.1 + 0.8 * r.3),
+                    r.2 * 0.15,
+                    0xff154568,
+                );
+                self.canvas.line(
+                    (r.cx() - 0.16 * r.2, r.1 + 0.8 * r.3),
+                    (r.cx() + 0.34 * r.2, r.cy()),
+                    r.2 * 0.16,
+                    0xff112841,
+                );
             } else {
                 self.canvas.fill(r.pad(8.), r.2 * 0.5, 0xed101532);
                 for i in 0..5 {
@@ -116,7 +144,7 @@ impl View {
                     .gradient(r.pad(r.2 * 0.34), 20., 0xfff29db2, 0xff956aed);
                 self.canvas.fill(r.pad(r.2 * 0.46), 4., 0xee10152b);
             }
-            self.canvas.rim(r, rad, 0.47);
+            self.canvas.rim(r, rad, 0.22);
         }
     }
     pub(super) fn media_buttons(&mut self, r: R, m: &V, fg: u32) {
@@ -156,23 +184,30 @@ impl View {
             };
             let d = d * pulse;
             let circle = R(a.cx() - d / 2., a.cy() - d / 2., d, d);
-            if big {
-                let color = match (middle && enabled, glow) {
-                    (true, true) => 0xffbddaff,
-                    (true, false) => 0xffd3e8ff,
-                    (false, true) => 0xffe9f4ff,
-                    (false, false) => 0x9affffff,
-                };
-                self.canvas.fill(circle, d / 2., color);
-            } else if glow {
-                self.canvas.fill(circle, d, 0x45889ab0);
+            let panel = self.source.role == Role::Quick;
+            if panel && middle && enabled {
+                self.canvas.fill(
+                    circle,
+                    d / 2.,
+                    if big || self.canvas.night { BLUE } else { INK },
+                );
+            } else if big || glow {
+                self.canvas.fill(
+                    circle,
+                    d / 2.,
+                    if glow {
+                        0x45889ab0
+                    } else {
+                        self.canvas.tone(0x96ffffff, 0x219dbef4)
+                    },
+                );
             }
             let color = if !enabled {
-                MUTED
-            } else if big && middle {
-                0xff0a57bf
+                self.canvas.foreground(MUTED)
+            } else if panel && middle {
+                WHITE
             } else {
-                fg
+                self.canvas.foreground(fg)
             };
             if *k == "pause" {
                 let h = if big { 16. } else { 10. } * pulse;
@@ -304,25 +339,22 @@ impl View {
             estimate(&note, 12.).min(150.)
                 + detail_width
                 + 40.
-                + if mode == "media" {
-                    if hover {
-                        78.
-                    } else {
-                        22.
-                    }
-                } else {
-                    0.
-                }
+                + if mode == "media" { 22. } else { 0. }
         } else if full.is_empty() {
             0.
         } else {
             estimate(&full, 12.) + if dynamic { 39. } else { 19. }
         };
         let target = (tw + nw + 5.).min(self.w * 0.45);
-        let target = if mode == "media" || !self.over.is_empty() {
+        let resting = if mode == "media" || !self.over.is_empty() {
             target.max((tw + 78.).min(self.w * 0.45))
         } else {
             target
+        };
+        let target = if mode == "media" && hover {
+            (resting + 78.).min(self.w * 0.45)
+        } else {
+            resting
         };
         if !dynamic || self.pill == 0. || !self.fx.enabled {
             self.pill = target;
@@ -335,6 +367,13 @@ impl View {
             }
         }
         let cw = self.pill;
+        // Only the transport extends towards the left. The pointer stays on the
+        // original clock or song while the spring grows and settles.
+        let transport = if mode == "media" {
+            (cw - resting).clamp(0., 78.)
+        } else {
+            0.
+        };
         let cy = h * 0.5;
         for side in ["left", "right"] {
             let mut entries = vec![];
@@ -344,12 +383,10 @@ impl View {
                     continue;
                 }
                 let text = match id {
-                    "settings" => "偏好设置".into(),
-                    "desktop" => "通知中心".into(),
                     "calendar" => format!("{full}  {time}"),
                     "active" => {
                         if d["active"] == "桌面" {
-                            "访达".into()
+                            "Luma Dock".into()
                         } else {
                             label(&d["active"], "Luma Dock")
                         }
@@ -362,7 +399,7 @@ impl View {
                     "battery" if p["batteryPercent"] == true && level <= 100 => format!("{level}%"),
                     _ => String::new(),
                 };
-                let size = if matches!(id, "active" | "settings" | "calendar") {
+                let size = if matches!(id, "active" | "calendar") {
                     0.
                 } else {
                     n(&p["barIconSize"])
@@ -377,7 +414,13 @@ impl View {
             }
             let total: f32 = entries.iter().map(|x| x.3).sum();
             let room = if center {
-                (self.w - cw) * 0.5
+                (self.w - cw
+                    + if side == "left" {
+                        -transport
+                    } else {
+                        transport
+                    })
+                    * 0.5
                     - 22.
                     - if side == "right" && face.extra.is_some() {
                         28.
@@ -393,6 +436,31 @@ impl View {
             } else {
                 self.w - total * scale - 12.
             };
+            // Never shrink, steal or move a manually positioned icon for the shortcut.
+            if side == "right"
+                && matches!(s(&p["theme"]), "dawn" | "night")
+                && room - total > 54.
+                && (p["barDragSnap"] != false
+                    || l["positions"].as_object().is_none_or(|pos| pos.is_empty()))
+            {
+                let button = R(x - 47., cy - 15., 34., 30.);
+                if self.hot(button) {
+                    self.canvas.fill(button, 10., 0x31ffffff);
+                }
+                self.icon(
+                    button,
+                    if p["theme"] == "night" {
+                        "brightness"
+                    } else {
+                        "moon"
+                    },
+                    17.,
+                    fg,
+                );
+                self.canvas
+                    .fill(R(x - 7., cy - 8., 1., 16.), 0., 0x44ffffff);
+                self.hit(button, "appearance", "appearance", V::Null);
+            }
             for (id, text, sz, width, text_width, numeric) in entries {
                 let width = width * scale;
                 let sz = sz
@@ -519,7 +587,10 @@ impl View {
                 let ir = ir.zoom(pulse).shift(0., -raise);
                 let tr = tr.shift(0., -raise + (1. - pulse) * 6.);
                 let sz = sz * pulse;
-                if sz > 0. {
+                if id == "menu" {
+                    let logo = (sz * 1.25).clamp(1., 24.);
+                    self.brand(R(ir.cx() - logo / 2., ir.cy() - logo / 2., logo, logo));
+                } else if sz > 0. {
                     let ic = if id == "volume" && dev["muted"] == true {
                         "mute"
                     } else {
@@ -599,7 +670,7 @@ impl View {
             self.fx.meter = None;
         }
         if center {
-            let a = R((self.w - cw) / 2., cy - 14., cw, 28.);
+            let a = R((self.w - cw - transport) / 2., cy - 14., cw, 28.);
             if !dynamic {
                 let txt = format!("{full}  {time}");
                 self.canvas
@@ -672,7 +743,11 @@ impl View {
                 "pearl" => 0.38,
                 _ => 0.48,
             };
-            let accent = island::accent(mode, tc == INK);
+            let accent = if mode == "media" && tc != INK {
+                0xff7eeacd
+            } else {
+                island::accent(mode, tc == INK)
+            };
             if !matches!(mode, "calendar" | "media") {
                 self.canvas.fill(
                     base.pad(0.7),
@@ -712,6 +787,13 @@ impl View {
             self.canvas
                 .edge(base, 14., if hover { 0x5fffffff } else { 0x23ffffff });
             let tm = R(a.0 + cw - tw - 3., a.1, tw, a.3);
+            if !note.is_empty() {
+                self.canvas.fill(
+                    R(tm.0 - 1., cy - 6., 0.85, 12.),
+                    0.4,
+                    motion::tint(tc, 0.25),
+                );
+            }
             let left = R(a.0, a.1, tm.0 - a.0, a.3);
             self.quick_hit(
                 if note.is_empty() { a } else { tm },
@@ -757,16 +839,20 @@ impl View {
                     );
                 }
             } else {
-                let icon = R(left.0 + 5., a.1 + 4., 20., 20.).zoom(0.84 + 0.16 * reveal);
-                let mut tx = R(icon.0 + 23., a.1, left.2 - 30., 28.);
+                // Open the transport to the left, keeping the artwork, waveform
+                // and clock together. Wait for actual space before enabling hits.
+                let icon =
+                    R(left.0 + 5. + transport, a.1 + 3., 22., 22.).zoom(0.84 + 0.16 * reveal);
+                let mut tx = R(icon.0 + 26., a.1, left.2 - 33. - transport, 28.);
                 if mode == "media" {
                     self.cover(m, icon, true);
-                    self.quick_hit(left, "island-song", "media");
-                    if hover {
-                        tx.2 -= 76.;
-                        self.media_buttons(R(tm.0 - 76., a.1, 76., 28.), m, tc);
-                    } else {
-                        tx.2 -= 21.;
+                    let song = R(left.0 + transport, a.1, (left.2 - transport).max(0.), 28.);
+                    self.quick_hit(song, "island-song", "media");
+                    if hover && transport >= 74. {
+                        self.media_buttons(R(left.0 + 2., a.1, transport - 2., 28.), m, tc);
+                    }
+                    tx.2 -= 21.;
+                    {
                         let anim = m["playing"] == true && p["motion"] == true;
                         for i in 0..4 {
                             let v = if anim {
@@ -824,7 +910,7 @@ impl View {
                 }
             }
             self.canvas.text(tm, &time, 14., tc, 5, 1);
-            if nw > 0. {
+            if nw > 0. && note.is_empty() {
                 self.canvas.fill(
                     R(tm.0 - 1., cy - 1., 2.5, 2.5),
                     2.,
