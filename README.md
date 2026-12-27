@@ -2,7 +2,9 @@
 
 Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口预览、音乐、日历、设备和临时文件放在桌面上下两端。
 
-**[下载 v0.20.1 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.20.1/LumaDock-0.20.1-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.20.1/LumaDock-0.20.1-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.20.1 安装版 EXE](https://github.com/807454213/LumaDock/releases/download/v0.20.1/LumaDock-0.20.1-Setup-x64.exe)** · [下载免安装版 ZIP](https://github.com/807454213/LumaDock/releases/download/v0.20.1/LumaDock-0.20.1-win-x64.zip) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
+
+首次使用推荐 EXE，双击后点「安装」即可。两个版本都支持软件内更新。下载包未进行代码签名，可核对 [EXE 校验值](https://github.com/807454213/LumaDock/releases/download/v0.20.1/LumaDock-0.20.1-Setup-x64.exe.sha256) 或 [ZIP 校验值](https://github.com/807454213/LumaDock/releases/download/v0.20.1/LumaDock-0.20.1-win-x64.zip.sha256)。
 
 ## v0.20.1 分体玻璃与自动隐藏
 
@@ -148,7 +150,7 @@ Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口
 
 ## 使用和升级
 
-1. 新用户请完整解压 ZIP 到可写目录，保留 `resources` 和 `locales`，双击 `LumaDock.exe`。程序未签名，请从本仓库下载并核对 SHA-256。
+1. **安装版**双击 EXE，按需勾选桌面快捷方式，点「安装」。默认安装到当前用户的 `%LOCALAPPDATA%\Programs\Luma Dock`，可从开始菜单启动，从 Windows「设置 → 应用」卸载。**免安装版**请将 ZIP 完整解压到可写目录，保留 `resources` 和 `locales`，双击 `LumaDock.exe`。
 2. 旧版用户可在软件内检查更新。跨版本升级建议先保存原目录及 `%APPDATA%\Luma Dock\dock.json`。手动升级时先从系统托盘退出旧版，解压到新目录，按需复制 `resources\app\personal-icons`。
 3. 在「偏好设置 → 更新」查看当前版本。要回退，退出此版后运行保留目录中的程序。上一个 Electron 正式版见 [v0.17.5](https://github.com/807454213/LumaDock/releases/tag/v0.17.5)。
 
@@ -170,9 +172,13 @@ npm.cmd test
 npm.cmd run test:rust
 npm.cmd run smoke
 npm.cmd run pack:public
+npm.cmd run pack:setup
+npm.cmd run test:setup
 ~~~
 
 `npm.cmd start` 启动 Rust 开发版，会使用现有的 Luma Dock 配置。`npm.cmd run desktop` 只生成便携目录。`npm.cmd run pack:public` 在 `release/rust-版本号/` 生成不含个人文件的 ZIP 和 SHA-256 文件，已有同名目录时另建目录。`npm.cmd run pack` 可能带上本地自定义图标及 `personal.json`，请勿分发。`npm.cmd run start:legacy` 和 `npm.cmd run pack:legacy` 保留旧版入口。
+
+生成 EXE 时使用 Inno Setup 7.1.1，确保 `ISCC.exe` 在 PATH 中，或将环境变量 `ISCC` 指向编译器。安装包从公开 ZIP 生成，先核对 SHA-256、版本及文件清单。若 ZIP 在另建目录中，使用 `npm.cmd run pack:setup -- "目录路径"` 指定该目录。用 PowerShell 7 在未安装此安装版的测试账户执行 `npm.cmd run test:setup`，也可用同样的方式传入目录。测试会安装、修复并卸载临时副本。
 
 ## 隐私与开源协议
 

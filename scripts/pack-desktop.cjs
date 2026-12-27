@@ -161,4 +161,4 @@ async function pack({ exe, metadata, publicBuild = true, zip = true }) {
   return dir
 }
 
-module.exports = { pack, verify, helpers, releaseEnvironment, checkBuildPaths }
+module.exports = { pack, verify, helpers, artworkLicenses, releaseEnvironment, checkBuildPaths }

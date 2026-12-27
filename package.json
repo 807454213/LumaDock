@@ -13,6 +13,8 @@
     "bench": "node scripts/desktop.cjs benchmark",
     "pack": "node scripts/desktop.cjs pack",
     "pack:public": "node scripts/desktop.cjs pack --public",
+    "pack:setup": "node scripts/pack-setup.cjs",
+    "test:setup": "pwsh.exe -NoProfile -File scripts/test-setup.ps1",
     "start:legacy": "electron .",
     "pack:legacy": "node scripts/pack.cjs",
     "native": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-native.ps1",
