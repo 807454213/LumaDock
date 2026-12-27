@@ -107,8 +107,17 @@ impl App {
         } else {
             format!("Luma Dock v{} · Rust", env!("CARGO_PKG_VERSION"))
         };
-        if !self.paths.test {
-            self.shell.tray(&tip, None);
+        if self.paths.test {
+            return;
+        }
+        // Explorer may broadcast TaskbarCreated before the notification area
+        // accepts icons. One timer, cancelled on success, no steady polling.
+        self.cancel(Timer::RestoreTray);
+        if self.shell.tray(&tip, None) {
+            self.tray_attempts = 0;
+        } else if self.tray_attempts < 6 {
+            self.schedule(Timer::RestoreTray, 500 << self.tray_attempts);
+            self.tray_attempts += 1;
         }
     }
     fn store_pins(&mut self, next: Vec<Pin>) -> bool {

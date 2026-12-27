@@ -27,6 +27,7 @@ pub enum Step {
     TopEdge,
     DockRim,
     MonitorRefresh,
+    Recovery(&'static str),
     DockCalendar,
     DockDrag(&'static str, &'static str),
     DockRelease(&'static str),
@@ -76,7 +77,24 @@ impl Check {
         let stress = crate::switch("--stress-panels");
         let dock = crate::switch("--dock-benchmark");
         let edge = crate::switch("--edge-check");
-        if edge {
+        if crate::switch("--recovery-check") {
+            q.extend([
+                Wait(480),
+                Settings,
+                Wait(390),
+                Recovery("move"),
+                Wait(180),
+                Recovery("capture"),
+                Wait(140),
+                Recovery("lost"),
+                Wait(100),
+                Recovery("paint"),
+                Wait(20),
+                Recovery("restore"),
+                Wait(350),
+                Recovery("check"),
+            ]);
+        } else if edge {
             edges::queue(&mut q);
         } else if crate::switch("--dock-folders-check") {
             q.extend([

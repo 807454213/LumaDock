@@ -105,6 +105,7 @@ pub enum Input {
     Move(i32, i32),
     Down(i32, i32),
     Up(i32, i32),
+    CancelPress,
     Right(i32, i32),
     Wheel(i32, i32, i32),
     Leave,
@@ -132,6 +133,7 @@ pub struct View {
     dirty: bool,
     focus: bool,
     deadline: Option<Instant>,
+    retry: Option<(Instant, u8)>,
     bluetooth_due: Option<Instant>,
     last: Option<Instant>,
     period: Duration,
@@ -171,6 +173,11 @@ pub struct View {
     selection: Vec<String>,
 }
 impl View {
+    #[cfg(feature = "verification")]
+    pub fn has_press(&self) -> bool {
+        self.pressed.is_some()
+    }
+
     pub fn new(source: Source, section: Option<&str>) -> Self {
         let now = Instant::now();
         Self {
@@ -185,6 +192,7 @@ impl View {
             dirty: true,
             focus: false,
             deadline: None,
+            retry: None,
             bluetooth_due: None,
             last: None,
             period: refresh(),
@@ -455,12 +463,33 @@ impl View {
             }
         }
     }
+    pub fn refresh_rate(&mut self) {
+        self.period = refresh();
+        self.next_frame = None;
+    }
+    pub fn defer_failed_frame(&mut self) -> bool {
+        let previous = self.retry.map_or(0, |(_, n)| n);
+        let delay = Duration::from_millis(75 << previous.min(6));
+        self.retry = Some((Instant::now() + delay, previous.saturating_add(1)));
+        self.canvas = Canvas::default();
+        self.dirty = true;
+        previous == 0
+    }
+    pub fn retrying(&self) -> bool {
+        self.retry.is_some()
+    }
     pub fn due(&self) -> bool {
+        if let Some((at, _)) = self.retry {
+            return Instant::now() >= at;
+        }
         self.dirty
             || self.deadline.is_some_and(|t| t <= Instant::now())
             || self.fx.present_at.is_some_and(|t| t <= Instant::now())
     }
     pub fn wait(&self) -> Option<Duration> {
+        if let Some((at, _)) = self.retry {
+            return Some(at.saturating_duration_since(Instant::now()));
+        }
         self.deadline
             .into_iter()
             .chain(self.fx.present_at)
@@ -553,6 +582,7 @@ impl View {
         }
         self.data = d;
         self.canvas.present(h, b.x as i32, b.y as i32, alpha)?;
+        self.retry = None;
         #[cfg(feature = "verification")]
         {
             self.paint_ms = now.elapsed().as_secs_f64() * 1000.;

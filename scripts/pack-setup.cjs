@@ -5,6 +5,7 @@ const { createHash } = require('node:crypto')
 const { execFileSync } = require('node:child_process')
 const { helpers, artworkLicenses, verify } = require('./pack-desktop.cjs')
 const { version } = require('../package.json')
+const { signer } = require('./code-sign.cjs')
 const root = path.resolve(__dirname, '..')
 const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex').toUpperCase()
 
@@ -59,6 +60,7 @@ async function build(folder) {
     await verify(payload, true)
     icon(path.join(work, 'luma.ico'))
     execFileSync(process.env.ISCC || 'ISCC.exe', ['--quiet', '--output-dir=' + work,
+      ...(signer()?.setup ?? []),
       '--define=Stage=' + work, '--define=AppVer=' + version, path.join(__dirname, 'LumaDock.iss')], {
       windowsHide: true, stdio: 'inherit',
     })

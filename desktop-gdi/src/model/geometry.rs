@@ -46,6 +46,22 @@ pub struct Monitor {
     pub scale: f64,
 }
 impl Monitor {
+    pub fn settings_rect(&self) -> Rect {
+        let a = self.work();
+        let w = 664_f64.min(a.width);
+        let h = 775_f64.min(a.height);
+        self.px(Rect::new(
+            a.x + (a.width - w) / 2.,
+            a.y + (a.height - h) / 2.,
+            w,
+            h,
+        ))
+    }
+    pub fn can_reach_title(&self, rect: Rect) -> bool {
+        let a = self.available;
+        rect.right().min(a.right()) - rect.x.max(a.x) >= 64.
+            && (rect.y + 48. * self.scale).min(a.bottom()) - rect.y.max(a.y) >= 16.
+    }
     pub fn local(&self, r: Rect) -> Rect {
         let s = self.scale;
         Rect::new(
@@ -493,6 +509,10 @@ mod tests {
             available: Rect::new(-1920., -181., 1920., 960.),
         };
         assert_eq!(mon.px(mon.work()), mon.available);
+        assert!(mon.can_reach_title(mon.settings_rect()));
+        assert!(mon.can_reach_title(Rect::new(-130., 110., 700., 600.)));
+        assert!(!mon.can_reach_title(Rect::new(-25., 110., 700., 600.)));
+        assert!(!mon.can_reach_title(Rect::new(-1200., -850., 700., 900.)));
         let mut c = Config::default();
         for side in ["left", "bottom", "right"] {
             c.prefs["position"] = Value::from(side);

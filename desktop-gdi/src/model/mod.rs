@@ -284,12 +284,37 @@ pub struct Store {
     path: PathBuf,
     cfg: Config,
     original: Option<Vec<u8>>,
+    pub checkpoint_pending: bool,
+    pub recovered: bool,
 }
 impl Store {
     pub fn load(root: &Path, bundled: &Path) -> io::Result<Self> {
         let path = root.join("dock.json");
+        let mut recovered = false;
         let (cfg, original) = match fs::read(&path) {
-            Ok(bytes) => (Config::parse(&bytes)?, Some(bytes)),
+            Ok(bytes) => match Config::parse(&bytes) {
+                Ok(cfg) => (cfg, Some(bytes)),
+                Err(error) => {
+                    // Never turn a read/permission error into a settings reset. Only
+                    // replace malformed JSON if a separately validated copy exists.
+                    let Some((cfg, good)) = fs::read(root.join("dock.last-good.json"))
+                        .ok()
+                        .and_then(|data| Config::parse(&data).ok().map(|cfg| (cfg, data)))
+                    else {
+                        return Err(error);
+                    };
+                    let mut bad = tempfile::Builder::new()
+                        .prefix("dock.damaged-")
+                        .suffix(".json")
+                        .tempfile_in(root)?;
+                    bad.write_all(&bytes)?;
+                    bad.as_file().sync_all()?;
+                    bad.keep()?;
+                    Self::write_copy(&path, &good)?;
+                    recovered = true;
+                    (cfg, Some(good))
+                }
+            },
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 let mut config = Config::default();
                 if let Ok(data) = fs::read(bundled.join("personal.json")) {
@@ -302,8 +327,30 @@ impl Store {
         Ok(Self {
             cfg,
             path,
+            checkpoint_pending: original.is_some(),
+            recovered,
             original,
         })
+    }
+    fn write_copy(path: &Path, bytes: &[u8]) -> io::Result<()> {
+        let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+        tmp.write_all(bytes)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(path)?;
+        Ok(())
+    }
+    pub fn checkpoint(&self) -> io::Result<()> {
+        let data = fs::read(&self.path)?;
+        // A different program may have edited the file since we last saved.
+        // Never promote unreadable data to the recovery copy.
+        if Config::parse(&data)? != self.cfg {
+            return Err(io::Error::other("配置已由其他程序修改"));
+        }
+        let dest = self.path.with_file_name("dock.last-good.json");
+        if fs::read(&dest).is_ok_and(|previous| previous == data) {
+            return Ok(());
+        }
+        Self::write_copy(&dest, &data)
     }
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) -> io::Result<bool> {
         let mut next = self.cfg.clone();
@@ -327,6 +374,7 @@ impl Store {
         tmp.persist(&self.path)?;
         self.cfg = next;
         self.original = None;
+        self.checkpoint_pending = true;
         Ok(true)
     }
 }
@@ -340,6 +388,35 @@ impl std::ops::Deref for Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn damaged_settings_require_a_valid_checkpoint_and_keep_the_original_bytes() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path();
+        let path = dir.join("dock.json");
+        let good = dir.join("dock.last-good.json");
+        let broken = br#"{"prefs":"#;
+        fs::write(&path, broken).unwrap();
+        assert!(Store::load(dir, dir).is_err());
+        fs::write(&good, b"null").unwrap();
+        assert!(Store::load(dir, dir).is_err());
+        assert_eq!(fs::read(&path).unwrap(), broken);
+        fs::write(&path, br#"{"pins":[],"future":7}"#).unwrap();
+        let mut store = Store::load(dir, dir).unwrap();
+        store.set(|s| s.prefs["top"] = json!(false)).unwrap();
+        store.checkpoint().unwrap();
+        fs::write(&path, broken).unwrap();
+        assert!(store.checkpoint().is_err());
+        let restored = Store::load(dir, dir).unwrap();
+        assert!(restored.recovered);
+        assert_eq!(restored.extra["future"], 7);
+        assert!(!restored.on("top"));
+        assert_eq!(fs::read(path).unwrap(), fs::read(good).unwrap());
+        assert!(fs::read_dir(dir).unwrap().flatten().any(|entry| entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("dock.damaged-")
+            && fs::read(entry.path()).unwrap() == broken));
+    }
     #[test]
     fn v0175_round_trip_keeps_all_fields() {
         // Optional read-only compatibility check. Only the selected file is

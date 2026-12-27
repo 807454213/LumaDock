@@ -404,6 +404,13 @@ impl View {
                     }
                 }
             }
+            Input::CancelPress => {
+                if self.pressed.take().is_some() {
+                    self.dock_join = None;
+                    self.island.hold = None;
+                    self.dirty = true;
+                }
+            }
             Input::Leave => {
                 self.dock_join = None;
                 self.island.hold = None;

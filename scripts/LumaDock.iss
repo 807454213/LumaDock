@@ -22,6 +22,10 @@ AllowNoIcons=yes
 SetupIconFile={#Stage}\luma.ico
 UninstallDisplayIcon={app}\LumaDock.exe
 OutputBaseFilename=LumaDock-{#AppVer}-Setup-x64
+#ifdef SignBuild
+SignTool=Luma
+SignedUninstaller=yes
+#endif
 Compression=lzma2
 SolidCompression=yes
 RestartApplications=no

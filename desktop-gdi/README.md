@@ -1,6 +1,6 @@
 # Luma Dock · 混合渲染与进程内设备服务
 
-这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.20.1 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
+这个目录以 GDI+ 和分层窗口呈现桌面，用 Direct2D 软件渲染与 DirectWrite 生成可复用的光影和文字。这是 v0.21.0 默认的 Windows x64 工程。旧 DirectComposition 实验工程留在独立试验分支。
 
 ## 节日与面板回归
 
@@ -23,6 +23,12 @@
 `app/island.rs` 只向顶部栏传递设备摘要和下载大小。后台不扫描附近蓝牙设备，热插拔、音频端点和现有无线状态刷新共用合并读取。下载目录用系统变更通知唤醒短任务，监听失效后以 5 秒到 2 分钟的间隔重试，关闭动态状态后释放监听并取消重试。手势与活动优先级在 `ui/island.rs`。验证构建使用 `--benchmark --fixes-check` 在隔离配置下检查重复选择、天气重试及下载监听恢复，使用 `--benchmark --island-check` 在隔离配置下检查交互，使用 `--benchmark --island-benchmark` 采集连续展开收起的帧间隔。请勿在日常使用配置上运行验证。
 
 ## 构建和验证
+
+安装版与免安装版由同一份文件生成。执行 `npm.cmd run pack:public` 后，使用 Inno Setup 7.1.1 的 `ISCC.exe`（可用环境变量 `ISCC` 指定路径）执行 `npm.cmd run pack:setup`。在未安装此安装版的独立测试账户中可用 PowerShell 7 运行 `npm.cmd run test:setup`。目录不是默认的 `release/rust-版本号` 时，两条 setup 命令均可追加 `-- "目录路径"`。
+
+本机签名构建需要在两条打包命令中同时设置 `LUMA_SIGN_CERT`（当前用户个人证书库中代码签名证书的 SHA-1 选择指纹）与 `LUMA_SIGNTOOL`（Windows SDK 的 SignTool 绝对路径）。文件及 RFC 3161 时间戳采用 SHA-256。私钥不放入源码或包内。未配置签名的开发构建不含签名。
+
+隔离桌面的 `--smoke-test --recovery-check` 依次检查设置窗口移动后重绘、丢失鼠标捕获和临时绘制失败后的恢复。故障注入只在验证构建生效。
 
 在项目根目录、已配置 x64 Rust 工具链和本地依赖缓存的 Windows 终端中运行以下命令。生成便携目录需要 Node.js 及原有的兼容程序和升级器。如果这些程序缺失，请先使用仓库现有的 `npm.cmd run native` 构建。
 

@@ -62,6 +62,75 @@ impl App {
             Ok(((hit.r.cx() * sc) as i32, (hit.r.cy() * sc) as i32))
         };
         match step {
+            Step::Recovery(stage) => {
+                use windows_sys::Win32::UI::WindowsAndMessaging::*;
+                let settings = Role::Settings;
+                let w = &self.shell.windows[&settings];
+                match stage {
+                    "move" => {
+                        let x = w.bounds.x as i32 + 25;
+                        fs::write(c.dir.join("expected-x"), x.to_string())?;
+                        if unsafe {
+                            SetWindowPos(
+                                w.hwnd,
+                                std::ptr::null_mut(),
+                                x,
+                                w.bounds.y as i32,
+                                0,
+                                0,
+                                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
+                            )
+                        } == 0
+                        {
+                            return Err(platform::last_error());
+                        }
+                        self.mark(settings);
+                    }
+                    "capture" => {
+                        let mut r = windows_sys::Win32::Foundation::RECT::default();
+                        if unsafe { GetWindowRect(w.hwnd, &mut r) } == 0 {
+                            return Err(platform::last_error());
+                        }
+                        fs::write(c.dir.join("actual-x"), r.left.to_string())?;
+                        let (x, y) = find(Finder, "island-time")?;
+                        let other = w.hwnd;
+                        let f = self.shell.windows.get_mut(&Finder).unwrap();
+                        f.ui.input(Input::Down(x, y), f.hwnd);
+                        if !f.ui.has_press() {
+                            return Err("test press missing".into());
+                        }
+                        unsafe {
+                            SendMessageW(f.hwnd, WM_CAPTURECHANGED, 0, other as isize);
+                        }
+                    }
+                    "lost" => {
+                        fs::write(
+                            c.dir.join("stuck"),
+                            self.shell.windows[&Finder].ui.has_press().to_string(),
+                        )?;
+                    }
+                    "paint" => {
+                        // Model a transient invalid surface, then restore valid physical bounds.
+                        let dock = self.shell.windows.get_mut(&DockRole).unwrap();
+                        c.last_frame = dock.ui.frames;
+                        dock.bounds.width = 0.;
+                        self.mark(DockRole);
+                    }
+                    "restore" => {
+                        let r = self.desktop.screen.px(self.ui.dock.rect());
+                        self.shell.windows.get_mut(&DockRole).unwrap().bounds = r;
+                    }
+                    "check" => {
+                        if fs::read(c.dir.join("expected-x"))? != fs::read(c.dir.join("actual-x"))?
+                            || fs::read(c.dir.join("stuck"))? != b"false"
+                            || self.shell.windows[&DockRole].ui.frames <= c.last_frame
+                        {
+                            return Err("position, capture or paint did not recover".into());
+                        }
+                    }
+                    _ => return Err("unknown recovery step".into()),
+                }
+            }
             Step::Phase(k) => fs::write(c.dir.join("phase"), k)?,
             Step::Wait(ms) => c.next = delayed(ms),
             Step::Start => {

@@ -250,6 +250,27 @@ pub struct Surface {
     clip: Option<[i32; 4]>,
 }
 impl Surface {
+    // A native title-bar drag and WM_DPICHANGED both move the real HWND.
+    // Using the creation rect in UpdateLayeredWindow would move it right back.
+    pub fn settings_metrics(&mut self) -> f32 {
+        unsafe {
+            let mut r = RECT::default();
+            if IsIconic(self.hwnd) == 0
+                && GetWindowRect(self.hwnd, &mut r) != 0
+                && r.right > r.left
+                && r.bottom > r.top
+            {
+                self.bounds = Rect::new(
+                    r.left as _,
+                    r.top as _,
+                    (r.right - r.left) as _,
+                    (r.bottom - r.top) as _,
+                );
+            }
+            GetDpiForWindow(self.hwnd).max(96) as f32 / 96.
+        }
+    }
+
     pub fn position(&mut self, r: Rect) {
         if r == self.bounds {
             return;
@@ -277,11 +298,14 @@ impl Surface {
         if Some(bounds) == self.clip {
             return;
         }
-        self.clip = Some(bounds);
         unsafe {
             let h = CreateRectRgn(bounds[0], bounds[1], bounds[2], bounds[3]);
-            if !h.is_null() && SetWindowRgn(self.hwnd, h, 1) == 0 {
-                DeleteObject(h);
+            if !h.is_null() {
+                if SetWindowRgn(self.hwnd, h, 1) == 0 {
+                    DeleteObject(h);
+                } else {
+                    self.clip = Some(bounds);
+                }
             }
         }
     }
@@ -452,7 +476,7 @@ impl Windows {
     pub fn modal(&self, modal: bool) {
         input::modal(modal);
     }
-    pub fn tray(&mut self, tooltip: &str, balloon: Option<(&str, &str)>) {
+    pub fn tray(&mut self, tooltip: &str, balloon: Option<(&str, &str)>) -> bool {
         unsafe {
             let mut data = NOTIFYICONDATAW {
                 cbSize: size_of::<NOTIFYICONDATAW>() as u32,
@@ -477,9 +501,10 @@ impl Windows {
                 fill(&mut data.szInfo, detail);
             }
             if self.tray_added && Shell_NotifyIconW(NIM_MODIFY, &data) != 0 {
-                return;
+                return true;
             }
             self.tray_added = Shell_NotifyIconW(NIM_ADD, &data) != 0;
+            self.tray_added
         }
     }
     pub fn shortcut(&mut self, name: &str) -> Option<String> {

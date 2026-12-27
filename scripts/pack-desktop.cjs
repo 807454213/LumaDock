@@ -4,6 +4,7 @@ const crypto = require('node:crypto')
 const { execFileSync } = require('node:child_process')
 const pkg = require('../package.json')
 const { inspect } = require('../installer.cjs')
+const { signer } = require('./code-sign.cjs')
 const root = path.resolve(__dirname, '..')
 const helpers = ['Audio', 'Bluetooth', 'Controls', 'Displays', 'Hotspot', 'Media', 'PowerMode', 'Updater', 'Wifi', 'WindowHost']
 
@@ -154,6 +155,10 @@ async function pack({ exe, metadata, publicBuild = true, zip = true }) {
   licenses(notices, metadata)
   for (const name of artworkLicenses) {
     fs.copyFileSync(path.join(root, 'licenses', name), path.join(notices, name))
+  }
+  if (publicBuild) {
+    signer()?.sign([path.join(dir, 'LumaDock.exe'),
+      ...helpers.map(name => path.join(app, 'native', name + '.exe'))])
   }
   const files = await verify(dir, publicBuild)
   console.log('Windows x64', path.join(dir, 'LumaDock.exe'))

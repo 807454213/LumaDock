@@ -127,7 +127,11 @@ pub fn monitors() -> Vec<Monitor> {
 pub fn cursor() -> (f64, f64) {
     unsafe {
         let mut pt = POINT::default();
-        GetCursorPos(&mut pt);
+        if GetCursorPos(&mut pt) == 0 {
+            // The secure desktop may deny access while locked. (0,0) would
+            // incorrectly look like an intentional top-edge dwell.
+            return (-1.0e9, -1.0e9);
+        }
         (pt.x as f64, pt.y as f64)
     }
 }

@@ -61,14 +61,17 @@ pub unsafe fn route(h: HWND, r: Role, m: u32, p: usize, l: isize) -> Option<isiz
             Input::Down(x, y)
         }
         WM_LBUTTONUP => {
+            // ReleaseCapture synchronously delivers WM_CAPTURECHANGED. Deliver
+            // the genuine button-up first, so loss of capture can't eat a click.
+            queue(r, h, Input::Up(x, y));
             if GetCapture() == h {
                 ReleaseCapture();
             }
-            Input::Up(x, y)
+            return Some(0);
         }
         WM_RBUTTONUP => Input::Right(x, y),
         WM_MOUSEWHEEL => Input::Wheel(x, y, (p >> 16) as i16 as i32),
-        WM_KEYDOWN if p == 27 => {
+        WM_KEYDOWN if p == 27 && matches!(r, Role::Quick | Role::Settings) => {
             send(Event::Close(r));
             return Some(0);
         }
@@ -80,7 +83,11 @@ pub unsafe fn route(h: HWND, r: Role, m: u32, p: usize, l: isize) -> Option<isiz
             }
             return None;
         }
-        WM_CANCELMODE => Input::Leave,
+        WM_CAPTURECHANGED | WM_CANCELMODE => {
+            queue(r, h, Input::CancelPress);
+            // Let DefWindowProc release capture on WM_CANCELMODE.
+            return None;
+        }
         _ => return None,
     };
     queue(r, h, i);

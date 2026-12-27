@@ -15,6 +15,7 @@ pub(super) struct Desktop {
     frame_again: bool,
     foreground: Foreground,
     pending_frame: Option<(Foreground, usize)>,
+    missing_screens: u8,
     dock_edge: EdgeDwell,
     pub(super) foreground_hwnd: usize,
     reveal: BarReveal,
@@ -40,6 +41,7 @@ impl Desktop {
             frame_again: false,
             foreground: Foreground::default(),
             pending_frame: None,
+            missing_screens: 0,
             dock_edge: EdgeDwell::default(),
             foreground_hwnd: 0,
             reveal: BarReveal::default(),
@@ -95,6 +97,12 @@ impl App {
             }
         }
         self.desktop.screen = next.clone();
+        if let Some(settings) = self.shell.windows.get_mut(&Role::Settings) {
+            settings.settings_metrics();
+            if !screens.iter().any(|m| m.can_reach_title(settings.bounds)) {
+                settings.position(next.settings_rect());
+            }
+        }
         self.ui.displays = screens
             .iter()
             .map(|s| json!({"id":s.id,"name":s.name}))
@@ -145,16 +153,7 @@ impl App {
         Ok(())
     }
     pub(super) fn preferences(&mut self, section: Option<&str>) -> Result<()> {
-        let m = &self.desktop.screen;
-        let a = m.work();
-        let w = 664_f64.min(a.width);
-        let h = 775_f64.min(a.height);
-        let r = m.px(Rect::new(
-            a.x + (a.width - w) / 2.,
-            a.y + (a.height - h) / 2.,
-            w,
-            h,
-        ));
+        let r = self.desktop.screen.settings_rect();
         self.ensure(Role::Settings, r, section)?;
         self.shell
             .windows
@@ -619,7 +618,21 @@ impl App {
                 }
             }
             Timer::Layout => {
-                self.select_screen(platform::monitors());
+                let screens = platform::monitors();
+                if screens.is_empty() {
+                    // During display reconfiguration Windows can briefly report
+                    // no monitors. Preserve the current geometry while it settles.
+                    if self.desktop.missing_screens < 4 {
+                        self.schedule(Timer::Layout, 200 << self.desktop.missing_screens);
+                        self.desktop.missing_screens += 1;
+                    }
+                    return Ok(());
+                }
+                self.desktop.missing_screens = 0;
+                self.select_screen(screens);
+                for w in self.shell.windows.values_mut() {
+                    w.ui.refresh_rate();
+                }
                 self.layout()?;
             }
             Timer::Reserve => self.reserve(true),

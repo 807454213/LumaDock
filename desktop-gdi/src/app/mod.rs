@@ -110,6 +110,8 @@ enum Timer {
     TrimPanels,
     Accessory,
     RetryDownloads,
+    Checkpoint,
+    RestoreTray,
 }
 
 pub struct App {
@@ -132,6 +134,7 @@ pub struct App {
     dirty: HashSet<Role>,
     shell: Windows,
     closing: bool,
+    tray_attempts: u8,
     #[cfg(feature = "verification")]
     checks: Option<crate::verify::Check>,
 }
@@ -181,6 +184,7 @@ impl App {
             paths,
             shell,
             closing: false,
+            tray_attempts: 0,
             #[cfg(feature = "verification")]
             checks,
         };
@@ -190,6 +194,9 @@ impl App {
         app.register_shortcut();
         if !app.paths.test {
             app.tray();
+            if app.store.recovered {
+                app.log("已从上次有效配置恢复，损坏的配置已另存");
+            }
             if crate::switch("--luma-rollback") {
                 app.shell.tray(
                     &format!("Luma Dock v{}", env!("CARGO_PKG_VERSION")),
@@ -258,6 +265,9 @@ impl App {
                 }
             }
             self.flush()?;
+            if std::mem::take(&mut self.store.checkpoint_pending) {
+                self.schedule(Timer::Checkpoint, 1500);
+            }
             #[cfg(feature = "verification")]
             if let Some(mut check) = self.checks.take() {
                 self.verify(&mut check)?;
@@ -282,11 +292,18 @@ impl App {
                 .shell
                 .windows
                 .values()
-                .filter(|w| w.visible)
+                .filter(|w| {
+                    w.visible
+                        || (w.ui.retrying()
+                            && !(w.source.role == Role::Finder && self.desktop.tucked))
+                })
                 .filter_map(|w| w.ui.wait())
                 .fold(timeout, Duration::min);
             self.shell
                 .pump(timeout.min(Duration::from_millis(if self.paths.test { 8 } else { 250 })));
+        }
+        if self.store.checkpoint_pending || self.timers.contains_key(&Timer::Checkpoint) {
+            self.checkpoint();
         }
         self.cancel_transfer();
         if let Some((_, off)) = self.desktop.reservation.sync(None, false) {
@@ -318,6 +335,8 @@ impl App {
     }
     fn tick(&mut self, t: Timer) -> Result<()> {
         match t {
+            Timer::Checkpoint => self.checkpoint(),
+            Timer::RestoreTray => self.tray(),
             Timer::Pointer
             | Timer::Region
             | Timer::Frame
@@ -375,6 +394,7 @@ impl App {
             Event::Menu => self.menu(None)?,
             Event::TrayRestart => {
                 if !self.paths.test {
+                    self.tray_attempts = 0;
                     self.tray();
                     self.schedule(Timer::Reserve, 250);
                 }
@@ -405,6 +425,8 @@ impl App {
                 }
             }
             Event::Resume => {
+                self.tray_attempts = 0;
+                self.tray();
                 self.resume();
                 self.check_reminders(epoch_ms() as i64);
                 self.accessory_event();
@@ -498,6 +520,7 @@ impl App {
     }
     fn flush(&mut self) -> Result<()> {
         let mut started = false;
+        let mut report = None;
         for (&role, w) in &mut self.shell.windows {
             let update = self.dirty.remove(&role);
             if update {
@@ -506,13 +529,19 @@ impl App {
             if role == Role::Finder && self.desktop.tucked {
                 continue;
             }
-            if !w.visible || w.ui.due() {
-                w.ui.draw(
-                    w.hwnd,
-                    w.bounds,
-                    self.desktop.screen.scale as f32,
-                    &self.desktop.icons,
-                )?;
+            if (!w.visible && !w.ui.retrying()) || w.ui.due() {
+                let scale = if role == Role::Settings {
+                    w.settings_metrics()
+                } else {
+                    self.desktop.screen.scale as f32
+                };
+                if let Err(err) = w.ui.draw(w.hwnd, w.bounds, scale, &self.desktop.icons) {
+                    // Don't block healthy windows or spin on overdue animation frames.
+                    if w.ui.defer_failed_frame() {
+                        report = Some(format!("{role:?} 暂时无法绘制，将自动重试：{err}"));
+                    }
+                    continue;
+                }
                 let focus = w.ui.take_focus();
                 if !w.visible || focus {
                     w.show(focus)?;
@@ -527,6 +556,9 @@ impl App {
                 }
             }
         }
+        if let Some(error) = report {
+            self.log(error);
+        }
         if started {
             self.confirm_startup()
         }
@@ -536,6 +568,11 @@ impl App {
         let path = self.paths.profile.join("errors.log");
         if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
             let _ = writeln!(f, "{} {s}", chrono::Local::now().to_rfc3339());
+        }
+    }
+    fn checkpoint(&self) {
+        if let Err(error) = self.store.checkpoint() {
+            self.log(format!("保存恢复副本失败：{error}"));
         }
     }
     fn report(&self, title: &str, error: impl std::fmt::Display) {
