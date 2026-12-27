@@ -24,6 +24,29 @@ use windows_sys::Win32::{
     UI::{Shell::ShellExecuteW, WindowsAndMessaging::*},
 };
 
+/// WinMM keeps the memory pointer until asynchronous playback finishes.
+/// The embedded PCM stays valid even when the timer panel is closed.
+pub fn timer_chime() -> bool {
+    use windows::Win32::Media::Audio::{PlaySoundA, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+    static CHIME: &[u8] = include_bytes!("timer-done.wav");
+    unsafe {
+        PlaySoundA(
+            windows_core::PCSTR(CHIME.as_ptr()),
+            None,
+            SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
+        )
+        .as_bool()
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "plays one short chime through the current Windows output"]
+fn timer_chime_plays_on_windows() {
+    assert!(timer_chime());
+    std::thread::sleep(std::time::Duration::from_millis(950));
+}
+
 pub fn system32(file: &str) -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()))
         .join("System32")
@@ -88,7 +111,7 @@ pub fn pick(parent: HWND, title: &str, kind: Pick) -> Result<Vec<String>> {
         if matches!(kind, Pick::Programs) {
             d.SetFileTypes(&[COMDLG_FILTERSPEC {
                 pszName: w!("应用与快捷方式"),
-                pszSpec: w!("*.exe;*.lnk"),
+                pszSpec: w!("*.exe;*.lnk;*.url;*.appref-ms"),
             }])?;
         }
         d.SetOptions(flags)?;

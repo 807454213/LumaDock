@@ -1,6 +1,58 @@
 use super::*;
 use windows_sys::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
+fn dock_center(r: R, (x, y): (f32, f32)) -> bool {
+    (x - r.cx()).abs() <= r.2 * 0.32 && (y - r.cy()).abs() <= r.3 * 0.40
+}
+const JOIN_DELAY: Duration = Duration::from_millis(420);
+
 impl View {
+    fn track_folder(&mut self, external: bool) {
+        let next = self
+            .hits
+            .iter()
+            .rev()
+            .find(|h| h.cmd == "open" && self.hot(h.r))
+            .filter(|h| {
+                let item =
+                    h.id.strip_prefix("app:")
+                        .and_then(|id| id.parse::<usize>().ok())
+                        .and_then(|idx| list(&self.data["items"]).get(idx));
+                item.is_some_and(|v| {
+                    v["pinned"] == true
+                        && v["path"] == h.arg
+                        && (dock_center(h.r, self.point) || (external && v["members"].is_array()))
+                })
+            })
+            .filter(|h| {
+                external
+                    || self.pressed.as_ref().is_some_and(|(from, _, _)| {
+                        from.cmd == "open"
+                            && from.arg != h.arg
+                            && list(&self.data["items"]).iter().any(|v| {
+                                v["path"] == from.arg
+                                    && v["pinned"] == true
+                                    && !v["members"].is_array()
+                            })
+                    })
+            })
+            .map(|h| s(&h.arg));
+        if next == self.dock_join.as_ref().map(|(path, _)| path.as_str()) {
+            return;
+        }
+        self.dock_join = next.map(|key| {
+            let immediate = external && key.starts_with("group:");
+            (
+                key.to_owned(),
+                Instant::now()
+                    + if immediate {
+                        Duration::ZERO
+                    } else {
+                        JOIN_DELAY
+                    },
+            )
+        });
+        self.dirty = true;
+    }
     fn at(&self) -> Option<Hit> {
         self.hits.iter().rev().find(|h| self.hot(h.r)).cloned()
     }
@@ -45,7 +97,11 @@ impl View {
     }
     fn slide_action(&mut self, hit: &Hit) {
         let mut a = hit.arg.clone();
-        let f = hit.r.slider_fraction(self.point.0);
+        let f = if let Some(vertical) = a["vertical"].as_bool() {
+            duo::level_at(hit.r, self.point, vertical)
+        } else {
+            hit.r.slider_fraction(self.point.0)
+        };
         let key = s(&a["field"]).to_owned();
         let step = n(&a["step"]).max(0.01);
         let v = ((n(&a["lo"]) + f * (n(&a["hi"]) - n(&a["lo"]))) / step).round() * step;
@@ -69,17 +125,18 @@ impl View {
             Role::Dock
                 if from.id.starts_with("app:") && to.id.starts_with("app:") && from.id != to.id =>
             {
-                let i = from.id[4..].parse::<usize>().unwrap_or(0);
-                let j = to.id[4..].parse::<usize>().unwrap_or(0);
-                let cmd = if unsafe { GetKeyState(VK_CONTROL as i32) } < 0 {
+                let joined = self.dock_join.as_ref().is_some_and(|(path, due)| {
+                    to.arg == path.as_str()
+                        && dock_center(to.r, self.point)
+                        && *due <= Instant::now()
+                });
+                let cmd = if joined || unsafe { GetKeyState(VK_CONTROL as i32) } < 0 {
                     "combine"
                 } else {
                     "move"
                 };
-                self.call(
-                    cmd,
-                    json!([self.data["items"][i]["path"], self.data["items"][j]["path"]]),
-                );
+                // Use the original paths, even if the list changed mid-drag.
+                self.call(cmd, json!([from.arg, to.arg]));
             }
             Role::Finder => {
                 let mut a = self.data["prefs"]["barLayout"].clone();
@@ -143,6 +200,19 @@ impl View {
         self.click = hit.id.clone();
         self.click_time = Instant::now();
         match hit.cmd {
+            "reminder-open" => {
+                let alerts = self.data["alerts"].clone();
+                self.open_reminders(s(&a), &alerts);
+            }
+            "reminder-time" => {
+                self.save_draft();
+                self.extra["suggestion"] = a;
+                self.extra["draftTime"] = json!("");
+                self.extra["reminderError"] = V::Null;
+                self.edit.clear();
+                self.buffer.clear();
+            }
+            "reminder-save" => self.submit_reminder(),
             "bt-pick" => {
                 let Some(device) = list(&self.extra["connections"]["items"])
                     .iter()
@@ -173,6 +243,7 @@ impl View {
                 self.extra = json!({});
             }
             "field" => {
+                self.save_draft();
                 self.edit = hit.id;
                 self.buffer = s(&a).encode_utf16().collect();
             }
@@ -227,7 +298,19 @@ impl View {
                 }
                 self.extra["month"] = a;
             }
-            "rename" => self.call("group", json!({"action":"rename","name":self.field()})),
+            "edit-group" => {
+                self.edit = "name".into();
+                self.buffer = s(&a).encode_utf16().collect();
+            }
+            "rename" => {
+                let label = self.field();
+                if label.trim().is_empty() {
+                    self.notify("请输入文件夹名称");
+                } else {
+                    self.call("group", json!({"action":"rename","name":label}));
+                    self.extra["pendingRename"] = json!(self.seq);
+                }
+            }
             "schedule" => self.call(
                 "power",
                 json!({"action":"schedule","minutes":self.field().parse::<u64>().unwrap_or(0)}),
@@ -294,6 +377,9 @@ impl View {
                     if (self.point.0 - x0).hypot(self.point.1 - y0) > 6. {
                         self.island.hold = None;
                     }
+                    if self.source.role == Role::Dock && h.cmd == "open" {
+                        self.track_folder(false);
+                    }
                     if h.cmd == "slider"
                         && h.arg["cmd"] != "pref"
                         && h.arg["cmd"] != "media"
@@ -319,11 +405,13 @@ impl View {
                 }
             }
             Input::Leave => {
+                self.dock_join = None;
                 self.island.hold = None;
                 self.point = (-1000., -1000.);
                 self.motion();
             }
             Input::Down(x, y) => {
+                self.dock_join = None;
                 self.point(x, y);
                 self.motion();
                 self.dirty = true;
@@ -331,7 +419,9 @@ impl View {
                 // Blank space and non-panel actions still count as outside clicks.
                 if self.source.role == Role::Finder
                     && self.data["quickOpen"] == true
-                    && hit.as_ref().is_none_or(|h| h.cmd != "quick")
+                    && hit
+                        .as_ref()
+                        .is_none_or(|h| !matches!(h.cmd, "quick" | "island-countdown"))
                 {
                     self.call("dismiss", V::Null);
                 }
@@ -364,6 +454,7 @@ impl View {
                         self.dispatch(h);
                     }
                 }
+                self.dock_join = None;
             }
             Input::Right(x, y) => {
                 self.island.hold = None;
@@ -432,10 +523,20 @@ impl View {
                     {
                         self.buffer.pop();
                     }
+                } else if c == 9 && matches!(self.edit.as_str(), "draftTitle" | "draftTime") {
+                    self.save_draft();
+                    self.edit = if self.edit == "draftTitle" {
+                        "draftTime"
+                    } else {
+                        "draftTitle"
+                    }
+                    .into();
+                    self.buffer = s(&self.extra[&self.edit]).encode_utf16().collect();
                 } else if c == 13 {
                     let id = match self.edit.as_str() {
                         "password" => "join",
                         "query" => "search",
+                        "draftTitle" | "draftTime" => "reminder-save",
                         "name" => "rename",
                         _ => "schedule",
                     };
@@ -451,6 +552,9 @@ impl View {
                 self.island.hold = None;
                 self.point(x, y);
                 let id = self.at().map_or(String::new(), |h| h.id);
+                if self.source.role == Role::Dock {
+                    self.track_folder(true);
+                }
                 let key = match id.as_str() {
                     "folders" | "shelf" | "trash" => id.as_str(),
                     k if k.starts_with("island") => "island",
@@ -470,16 +574,31 @@ impl View {
                         "folders" => "folders-drop",
                         "shelf" => "shelf-drop",
                         "trash" => "recycle",
+                        "group" => "drop",
                         _ => "",
                     },
                     _ => "",
                 };
                 if !cmd.is_empty() && !paths.is_empty() {
-                    self.call(cmd, json!(paths));
+                    if self.source.role == Role::Dock && cmd == "drop" {
+                        self.track_folder(true);
+                        let join = self
+                            .dock_join
+                            .as_ref()
+                            .filter(|(_, at)| *at <= Instant::now())
+                            .map(|(key, _)| key);
+                        self.call(cmd, json!({"paths":paths,"join":join}));
+                    } else {
+                        self.call(cmd, json!(paths));
+                    }
                 }
+                self.dock_join = None;
                 self.offer("");
             }
-            Input::Out => self.offer(""),
+            Input::Out => {
+                self.dock_join = None;
+                self.offer("");
+            }
             _ => (),
         }
     }

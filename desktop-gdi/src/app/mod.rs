@@ -15,6 +15,7 @@ mod island;
 mod media;
 mod panel;
 mod radios;
+mod reminders;
 mod updates;
 mod workspace;
 
@@ -90,6 +91,9 @@ enum Timer {
     Reserve,
     Hover,
     Power,
+    Countdown,
+    Reminders,
+    ClearAlert,
     Control,
     Radio,
     RadioResult,
@@ -200,6 +204,7 @@ impl App {
                 app.preferences(Some("bar"))?;
             }
         }
+        app.schedule(Timer::Reminders, 1200);
         app.start_devices();
         app.sync_media();
         app.sync_island();
@@ -329,6 +334,12 @@ impl App {
             }
             Timer::Hover => self.panel_timer(t)?,
             Timer::Power => self.deadline(false),
+            Timer::Countdown => self.countdown("tick"),
+            Timer::Reminders => self.check_reminders(epoch_ms() as i64),
+            Timer::ClearAlert => {
+                self.ui.reminder_alert.clear();
+                self.mark(Role::Finder);
+            }
 
             Timer::Control
             | Timer::Radio
@@ -384,8 +395,16 @@ impl App {
                     w.ui.power_changed();
                 }
             }
+            Event::ClockChanged => {
+                self.check_reminders(epoch_ms() as i64);
+                self.mark(Role::Finder);
+                if self.ui.is(Mode::Calendar) {
+                    self.mark(Role::Quick);
+                }
+            }
             Event::Resume => {
                 self.resume();
+                self.check_reminders(epoch_ms() as i64);
                 self.accessory_event();
             }
             Event::Display(changed) => {
@@ -493,6 +512,11 @@ impl App {
                 let focus = w.ui.take_focus();
                 if !w.visible || focus {
                     w.show(focus)?;
+                    // A fullscreen browser can outrank an already topmost
+                    // window. Repair z-order after the first peek frame.
+                    if role == Role::Finder && self.ui.panel.is_none() {
+                        w.keep_above(self.desktop.foreground_hwnd);
+                    }
                 }
                 if role == Role::Dock && w.ui.frames == 1 {
                     started = true;

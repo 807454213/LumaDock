@@ -154,6 +154,73 @@ impl App {
                 let w = self.shell.windows.get_mut(&DockRole).unwrap();
                 w.ui.input(Input::Move(x, y), w.hwnd);
             }
+            Step::DockDrag(from, to) => {
+                let (x, y) = find(DockRole, from)?;
+                let (u, v) = find(DockRole, to)?;
+                let w = self.shell.windows.get_mut(&DockRole).unwrap();
+                for input in [Input::Down(x, y), Input::Move(u, v)] {
+                    w.ui.input(input, w.hwnd);
+                }
+            }
+            Step::DockRelease(id) => {
+                let (x, y) = find(DockRole, id)?;
+                let w = self.shell.windows.get_mut(&DockRole).unwrap();
+                w.ui.input(Input::Up(x, y), w.hwnd);
+                w.ui.input(Input::Leave, w.hwnd);
+            }
+            Step::DockOffer(role, id, kind) => {
+                let (x, y) = find(role, id)?;
+                let w = &self.shell.windows[&role];
+                let pos = POINTL {
+                    x: w.bounds.x as i32 + x,
+                    y: w.bounds.y as i32 + y,
+                };
+                let path = if kind == "link" {
+                    let path = c.dir.join("字符映射表.lnk");
+                    if !path.exists() {
+                        use windows::{
+                            core::{Interface, PCWSTR},
+                            Win32::{
+                                System::Com::*,
+                                UI::Shell::{IShellLinkW, ShellLink},
+                            },
+                        };
+                        let wide = |p: &std::path::Path| {
+                            p.to_string_lossy()
+                                .encode_utf16()
+                                .chain([0])
+                                .collect::<Vec<_>>()
+                        };
+                        let app = std::path::PathBuf::from(
+                            std::env::var_os("SystemRoot").ok_or("no Windows")?,
+                        )
+                        .join("System32/charmap.exe");
+                        unsafe {
+                            let link: IShellLinkW =
+                                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+                            link.SetPath(PCWSTR(wide(&app).as_ptr()))?;
+                            link.cast::<IPersistFile>()?
+                                .Save(PCWSTR(wide(&path).as_ptr()), true)?;
+                        }
+                    }
+                    path
+                } else {
+                    let path = c.dir.join("项目资料");
+                    fs::create_dir_all(&path)?;
+                    path
+                };
+                // The verification driver runs on the initialized OLE UI thread.
+                let obj = unsafe { platform::shell::data(&[path.to_string_lossy().into_owned()])? };
+                let target = input::target(w.hwnd, role);
+                let mut effect = DROPEFFECT(if kind == "link" { 4 } else { 1 });
+                unsafe {
+                    target.DragEnter(&obj, MODIFIERKEYS_FLAGS(1), pos, &mut effect)?;
+                    target.Drop(&obj, MODIFIERKEYS_FLAGS(0), pos, &mut effect)?;
+                }
+                if effect.0 == 0 || effect.0 & 2 != 0 || !path.exists() {
+                    return Err("invalid Dock drop effect".into());
+                }
+            }
             Step::DockPointer("enable") => {
                 self.change(&json!({"hide":true}))?;
             }
@@ -248,7 +315,7 @@ impl App {
             Step::Settings => self.preferences(None)?,
             Step::Close => self.close_panel(),
             Step::Hidden(flag) => self.test_fullscreen(flag),
-            Step::BarFrame(exe, full, other) => self.test_frame(exe, full, other),
+            Step::BarFrame(full, maximized, other) => self.test_frame(full, maximized, other),
             Step::PercentTrack => {
                 self.ui.media["percent"] = json!(true);
                 self.ui.media["position"] = json!(42.678901);
@@ -259,6 +326,39 @@ impl App {
             // Tests never use live HTTP. No cached response exercises the
             // same failed-request path as a network outage.
             Step::WeatherOffline => self.weather = Default::default(),
+            Step::Text(text) => {
+                let w = self
+                    .shell
+                    .windows
+                    .get_mut(&Quick)
+                    .ok_or("missing calendar")?;
+                for c in text.encode_utf16() {
+                    w.ui.input(Input::Char(c), w.hwnd);
+                }
+            }
+            Step::ReminderDue => {
+                let at = self
+                    .store
+                    .calendar_reminders
+                    .first()
+                    .ok_or("no reminder")?
+                    .at;
+                self.check_reminders(at - 1);
+                if !self.ui.reminder_alert.is_empty() {
+                    return Err("early reminder".into());
+                }
+                // Bring the isolated appointment forward; let the actual app timer fire.
+                let now = epoch_ms() as i64;
+                self.store
+                    .set(|cfg| cfg.calendar_reminders[0].at = now + 1000)?;
+                self.check_reminders(now);
+            }
+            Step::RecheckDue => {
+                if self.ui.reminder_alert.is_empty() {
+                    return Err("deadline did not fire".into());
+                }
+                self.check_reminders(epoch_ms() as i64);
+            }
             Step::Query => {
                 let w = self
                     .shell
@@ -298,7 +398,7 @@ impl App {
                         .unwrap()
                         .ui
                         .test_supply(action == "plug"),
-                    "timer" => {
+                    "mock-shutdown" => {
                         self.ui.deadline = epoch_ms() + 28 * 60000;
                         self.mark(Finder);
                     }
@@ -354,6 +454,41 @@ impl App {
             Step::Check(k) => {
                 let w = self.shell.windows.get(&Quick);
                 let valid = match k {
+                    "link-pinned" => {
+                        self.store.pins.len() == 7
+                            && self.store.pins[6]
+                                .target()
+                                .to_lowercase()
+                                .ends_with("charmap.exe")
+                    }
+                    "sorted" => {
+                        self.ui.items.len() == 7 && self.store.pins[1].path.ends_with("calc.exe")
+                    }
+                    "pair" => self.ui.items[1]["members"]
+                        .as_array()
+                        .is_some_and(|m| m.len() == 2),
+                    "four" => {
+                        self.ui.items.len() == 4
+                            && self.store.pins.len() == 7
+                            && self.ui.items[1]["members"]
+                                .as_array()
+                                .is_some_and(|m| m.len() == 4)
+                    }
+                    "five" => self.store.pins.len() == 8 && find(Quick, "member:4").is_ok(),
+                    "renamed" => {
+                        self.ui.items[1]["name"] == "效率工具"
+                            && model::Config::parse(&fs::read(c.dir.join("dock.json"))?)?.pins
+                                == self.store.pins
+                    }
+                    "extracted" => self.ui.items.len() == 5 && find(Quick, "member:4").is_err(),
+                    "member-open" => self.actions.events.iter().any(|e| e == "group:open"),
+                    "ungrouped" => {
+                        self.ui.panel.is_none()
+                            && self.ui.items.len() == 8
+                            && self.store.pins.iter().all(|p| p.group_id.is_none())
+                            && c.dir.join("字符映射表.lnk").is_file()
+                            && c.dir.join("项目资料").is_dir()
+                    }
                     "dawn" => self.store.text("theme") == "dawn",
                     "boot" => {
                         [Finder, DockRole].iter().all(|k| {
@@ -445,6 +580,65 @@ impl App {
                     }
                     "cities-visible" => {
                         find(Quick, "city0").is_ok() && find(Quick, "city7").is_ok()
+                    }
+                    "timer-silent" | "timer-chimed" | "timer-chimed-twice" => {
+                        let expected = match k {
+                            "timer-silent" => 0,
+                            "timer-chimed" => 1,
+                            _ => 2,
+                        };
+                        self.actions
+                            .events
+                            .iter()
+                            .filter(|s| *s == "timer-chime")
+                            .count()
+                            == expected
+                    }
+                    "timer-running" => {
+                        matches!(self.ui.timer.phase, model::countdown::Phase::Running(_))
+                    }
+                    "reminder-saved" => {
+                        let stored = Store::load(&self.paths.profile, &self.paths.resources)?;
+                        let rows = &stored.calendar_reminders;
+                        rows.len() == 1
+                            && rows[0].title == "项目复盘"
+                            && rows[0].view()["time"] == "14:30"
+                            && self.timers.contains_key(&Timer::Reminders)
+                    }
+                    "reminder-two" => self.store.calendar_reminders.len() == 2,
+                    "reminder-fired" => {
+                        self.actions
+                            .events
+                            .iter()
+                            .filter(|s| *s == "reminder-chime")
+                            .count()
+                            == 1
+                            && self.ui.reminder_alert.len() == 1
+                            && self.ui.reminder_alert[0]["title"] == "项目复盘"
+                            && Store::load(&self.paths.profile, &self.paths.resources)?
+                                .calendar_reminders
+                                .is_empty()
+                            && !self.timers.contains_key(&Timer::Reminders)
+                            && self.shell.windows[&Finder].ui.island_target("calendar")
+                    }
+                    "timer-extended" => {
+                        self.ui.timer.seconds == 120
+                            && matches!(self.ui.timer.phase, model::countdown::Phase::Running(_))
+                            && self.timers.contains_key(&Timer::Countdown)
+                    }
+                    "timer-paused-extended" => {
+                        self.ui.timer.seconds == 180
+                            && matches!(self.ui.timer.phase, model::countdown::Phase::Paused(_))
+                            && !self.timers.contains_key(&Timer::Countdown)
+                    }
+                    "timer-paused" => {
+                        matches!(self.ui.timer.phase, model::countdown::Phase::Paused(_))
+                            && self.ui.deadline == 0
+                    }
+                    "timer-ended" => {
+                        self.ui.timer.phase == model::countdown::Phase::Finished
+                            && self.ui.deadline == 0
+                            && self.shell.windows[&Finder].ui.island_target("timer")
                     }
                     "fits" => w.is_some_and(|q| q.ui.content_fits()),
                     "day" => w.is_some_and(|q| q.ui.has_day()),

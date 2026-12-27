@@ -3,6 +3,37 @@ use crate::platform::shell;
 use std::path::Path;
 
 impl App {
+    pub(super) fn countdown(&mut self, action: &str) {
+        use model::countdown::{now_ms, Phase};
+        let now = now_ms();
+        let changed = self.ui.timer.apply(action, now);
+        if !changed && action != "tick" {
+            return;
+        }
+        self.cancel(Timer::Countdown);
+        if let Phase::Running(end) = self.ui.timer.phase {
+            self.schedule(Timer::Countdown, end.saturating_sub(now));
+        }
+        if !changed {
+            return;
+        }
+        if self.ui.is(Mode::Timer) && matches!(action, "start" | "resume") {
+            self.close_panel();
+        } else if self.ui.is(Mode::Timer) {
+            self.mark(Role::Quick);
+        }
+        self.mark(Role::Finder);
+        // Only a transition into Finished reaches here. Further ticks, repainting
+        // the island and reopening the panel must never replay the alert.
+        if self.ui.timer.phase == Phase::Finished {
+            if !self.intercept("timer-chime") && !shell::timer_chime() {
+                self.log("Timer chime playback unavailable");
+            }
+            if !self.store.island() && !self.ui.is(Mode::Timer) {
+                self.info("计时器", "倒计时结束。");
+            }
+        }
+    }
     fn set_deadline(&mut self, at: u64) {
         self.cancel(Timer::Power);
         self.ui.deadline = at;

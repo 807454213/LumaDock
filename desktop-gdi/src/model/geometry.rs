@@ -193,6 +193,7 @@ pub enum Mode {
     Trash,
     Group,
     Power,
+    Timer,
     Media,
     Folders,
     Controls,
@@ -214,6 +215,7 @@ impl Mode {
             Trash => "trash",
             Group => "group",
             Power => "power",
+            Timer => "timer",
             Media => "media",
             Folders => "folders",
             Controls => "controls",
@@ -365,6 +367,7 @@ impl Panel {
                 },
             ),
             Mode::Trash => (372., 156.),
+            Mode::Timer => (372., 264.),
             Mode::Power => (
                 372.,
                 if content["deadline"].as_i64().unwrap_or(0) > 0 {
@@ -408,7 +411,7 @@ impl Panel {
             }
             Mode::Group => (
                 372.,
-                138. + count(&content["group"]["members"]).div_ceil(4).min(4) as f64 * 90.,
+                102. + count(&content["group"]["members"]).div_ceil(4).min(4) as f64 * 90.,
             ),
         };
         let w = w.min(bar.width).min(area.width);
@@ -498,6 +501,7 @@ mod tests {
         for mode in [
             "wifi",
             "power",
+            "timer",
             "group",
             "media",
             "volume",

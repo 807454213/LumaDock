@@ -1,7 +1,9 @@
 pub mod bluetooth;
+pub mod countdown;
 pub mod geometry;
 pub mod holidays;
 pub mod pins;
+pub mod reminders;
 pub mod views;
 pub(crate) mod visibility;
 use pins::Pin;
@@ -29,7 +31,7 @@ static DEFAULTS: LazyLock<Value> = LazyLock::new(|| {
         "devicePack":"original","dockPack":"original","size":52,"zoom":1.7,"gap":10,
         "position":"bottom","hide":false,"top":true,"alwaysShowTopBar":false,"bounce":true,"clickMotion":true,
         "preview":true,"volumeFeedback":true,"autoUpdates":true,"showRunning":true,
-        "calendar":true,"autoStart":false,"display":"primary","theme":"ocean",
+        "calendar":true,"autoStart":false,"display":"primary","theme":"moon","verticalControls":false,"matchIsland":true,
         "motion":true,"minimize":true,"barOpacity":28,"dockOpacity":48
     });
     let style: Value = serde_json::from_str(include_str!("../../../bar-style.json")).unwrap();
@@ -122,7 +124,10 @@ fn valid_pref(key: &str, v: &Value) -> bool {
         "dockPack" => matches!(s, "original" | "aurora" | "porcelain" | "night" | "mono"),
         "dateFormat" => matches!(s, "short" | "long" | "iso" | "slash" | "md" | "none"),
         "timeFormat" => matches!(s, "12" | "24"),
-        "theme" => matches!(s, "ocean" | "pearl" | "ink" | "dawn" | "night"),
+        "theme" => matches!(
+            s,
+            "ocean" | "pearl" | "ink" | "dawn" | "night" | "sea" | "matte" | "moon"
+        ),
         "position" => matches!(s, "bottom" | "left" | "right"),
         "barIconSize" => range(12, 26),
         "barGap" => range(4, 32),
@@ -177,6 +182,8 @@ pub struct Config {
     pub pins: Vec<Pin>,
     pub folder_paths: Vec<String>,
     pub shelf_paths: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub calendar_reminders: Vec<reminders::Reminder>,
     #[serde(flatten)]
     extra: BTreeMap<String, Value>,
 }
@@ -204,6 +211,7 @@ impl Default for Config {
             prefs: DEFAULTS.clone(),
             folder_paths: vec![],
             shelf_paths: vec![],
+            calendar_reminders: vec![],
             extra: BTreeMap::new(),
         }
     }

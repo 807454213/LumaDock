@@ -146,6 +146,50 @@ pub fn edit(
     Some(normalize(rows.into_iter().flatten().collect()))
 }
 
+/// Apply one shell drop to the latest saved layout. A named destination
+/// must still exist after the shell worker has finished resolving links.
+pub fn dropped(
+    current: &[Pin],
+    incoming: Vec<Pin>,
+    join: Option<&str>,
+) -> Option<(Vec<Pin>, bool)> {
+    let mut next = current.to_vec();
+    let mut key = join.map(str::to_owned);
+    if let Some(id) = &key {
+        if !current.iter().any(|pin| pin.key() == id) {
+            return None;
+        }
+    }
+    let mut full = false;
+    for item in incoming {
+        let path = super::key(&item.path);
+        let source = if let Some(existing) = next.iter().find(|p| super::key(&p.path) == path) {
+            // Keep custom icons and launch arguments. Never silently move
+            // a member out of a different folder or group an icon with itself.
+            if key.is_none()
+                || existing.group_id.is_some()
+                || key.as_deref() == Some(existing.key())
+            {
+                continue;
+            }
+            existing.path.clone()
+        } else {
+            if next.len() >= super::PIN_LIMIT {
+                full = true;
+                continue;
+            }
+            let src = item.path.clone();
+            next.push(item);
+            src
+        };
+        if let Some(target) = &key {
+            next = edit(&next, "combine", &source, target, "")?;
+            key = Some(next.iter().find(|p| p.path == source)?.key().to_string());
+        }
+    }
+    Some((next, full))
+}
+
 fn executable_key(path: &str) -> String {
     let path = path.to_lowercase();
     match path.strip_suffix("dingtalklauncher.exe") {
@@ -241,6 +285,56 @@ pub fn leaves(items: &[Value]) -> impl Iterator<Item = &Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_drop_is_atomic_and_preserves_existing_icons() {
+        let pin = |path: &str| Pin::new(path.to_string());
+        let mut first = pin("a.lnk");
+        first.extra.insert("icon".into(), json!("custom.png"));
+        first.extra.insert("args".into(), json!(["--open"]));
+        let original = vec![first.clone(), pin("b.exe")];
+        let (same, _) = dropped(&original, vec![pin("A.LNK")], None).unwrap();
+        assert_eq!(original, same);
+        let (batch, full) = dropped(
+            &original,
+            vec![pin("A.LNK"), pin("c.url"), pin("d.exe")],
+            Some("b.exe"),
+        )
+        .unwrap();
+        assert!(!full);
+        assert_eq!(batch.len(), 4);
+        let group = batch[0].key();
+        assert!(valid_group(group));
+        assert!(batch.iter().all(|p| p.key() == group));
+        assert_eq!(batch[1].extra, first.extra);
+        let (more, _) = dropped(&batch, vec![pin("d.exe"), pin("e.lnk")], Some(group)).unwrap();
+        assert_eq!(more.len(), 5);
+        assert_eq!(more.last().unwrap().key(), group);
+        assert!(dropped(&original, vec![pin("z.lnk")], Some(group)).is_none());
+        assert_eq!(
+            dropped(&original, vec![pin("a.lnk")], Some("a.lnk"))
+                .unwrap()
+                .0,
+            original
+        );
+    }
+    #[test]
+    fn grouping_at_pin_limit_never_removes_or_duplicates_entries() {
+        let pins: Vec<_> = (0..super::super::PIN_LIMIT)
+            .map(|i| Pin::new(format!("{i}.exe")))
+            .collect();
+        let (next, full) = dropped(
+            &pins,
+            vec![Pin::new("new.lnk".into()), pins[1].clone()],
+            Some("0.exe"),
+        )
+        .unwrap();
+        assert!(full);
+        assert_eq!(next.len(), pins.len());
+        assert!(next[0].group_id.is_some());
+        assert!(!next.iter().any(|p| p.path == "new.lnk"));
+        let (unchanged, _) = dropped(&next, vec![pins[1].clone()], Some("2.exe")).unwrap();
+        assert_eq!(unchanged, next);
+    }
     #[test]
     fn custom_icon_flag_exposes_no_filename() {
         let mut p = Pin::new("browser.exe".into());

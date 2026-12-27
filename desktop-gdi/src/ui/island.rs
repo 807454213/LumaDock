@@ -17,7 +17,8 @@ pub(super) struct Face<'a> {
     pub detail: String,
     pub extra: Option<&'static str>,
 }
-const ORDER: [&str; 8] = [
+const ORDER: [&str; 9] = [
+    "timer",
     "media",
     "power",
     "update",
@@ -27,10 +28,11 @@ const ORDER: [&str; 8] = [
     "battery",
     "calendar",
 ];
-fn available(d: &V, k: &str, timer: bool, music: bool) -> bool {
+fn available(d: &V, k: &str, shutdown: bool, music: bool) -> bool {
     match k {
+        "timer" => d["timer"].is_object(),
         "media" => music,
-        "power" => timer,
+        "power" => shutdown,
         "update" => d["updateProgress"].is_object(),
         "download" => d["download"].is_object(),
         "bluetooth" => d["accessory"].is_object(),
@@ -39,21 +41,21 @@ fn available(d: &V, k: &str, timer: bool, music: bool) -> bool {
         _ => false,
     }
 }
-fn primary(d: &V, timer: bool, music: bool) -> &'static str {
-    ORDER[..4]
+fn primary(d: &V, shutdown: bool, music: bool) -> &'static str {
+    ORDER[..5]
         .iter()
         .copied()
-        .find(|k| available(d, k, timer, music))
+        .find(|k| available(d, k, shutdown, music))
         .unwrap_or("calendar")
 }
-fn step(d: &V, timer: bool, music: bool, from: &str, forward: bool) -> &'static str {
+fn step(d: &V, shutdown: bool, music: bool, from: &str, forward: bool) -> &'static str {
     let start = ORDER
         .iter()
         .position(|k| *k == from)
         .unwrap_or(ORDER.len() - 1);
     for n in 1..=ORDER.len() {
         let k = ORDER[(start + if forward { n } else { ORDER.len() - n }) % ORDER.len()];
-        if available(d, k, timer, music) {
+        if available(d, k, shutdown, music) {
             return k;
         }
     }
@@ -72,7 +74,7 @@ pub(super) fn accent(mode: &str, pale: bool) -> u32 {
     let (deep, light) = match mode {
         "bluetooth" => (0xff1452bc, 0xff80caff),
         "battery" => (0xff007d59, 0xff65efac),
-        "power" | "brightness" => (0xff994900, 0xffffca77),
+        "timer" | "power" | "brightness" => (0xff994900, 0xffffca77),
         "download" | "update" => (0xff006985, 0xff6de5ff),
         "folders" | "shelf" => (0xff6542bf, 0xffc7abff),
         "media" => (0xff006354, 0xff84ead5),
@@ -105,6 +107,10 @@ impl View {
             self.toast.clear();
             return;
         }
+        if d["timer"].is_object() && d["timer"] != self.data["timer"] {
+            self.island.selected = None;
+            self.toast.clear();
+        }
         let accessory = &d["accessory"];
         if accessory["serial"].as_u64().is_some_and(|x| x > 0)
             && accessory["serial"] != self.data["accessory"]["serial"]
@@ -131,17 +137,17 @@ impl View {
         let forward = self.island.wheel < 0;
         self.island.wheel %= 120;
         let d = &self.data;
-        let timer = d["deadline"].as_i64().unwrap_or(0) > chrono::Utc::now().timestamp_millis();
+        let shutdown = d["deadline"].as_i64().unwrap_or(0) > chrono::Utc::now().timestamp_millis();
         let music = music_on(d);
         let current = if !self.toast.is_empty() && ORDER.contains(&self.island.event) {
             self.island.event
         } else {
             self.island
                 .selected
-                .map_or_else(|| primary(d, timer, music), |v| v.0)
+                .map_or_else(|| primary(d, shutdown, music), |v| v.0)
         };
         self.island.selected = Some((
-            step(d, timer, music, current, forward),
+            step(d, shutdown, music, current, forward),
             Instant::now() + Duration::from_secs(8),
         ));
         self.island.hold = None;
@@ -155,12 +161,12 @@ impl View {
         music: bool,
         power: (u8, bool, bool),
     ) -> Face<'a> {
-        let timer = countdown > 0;
-        let normal = primary(d, timer, music);
+        let shutdown = countdown > 0;
+        let normal = primary(d, shutdown, music);
         let now = Instant::now();
         let mut mode = normal;
         if let Some((key, until)) = self.island.selected {
-            if now < until && available(d, key, timer, music) {
+            if now < until && available(d, key, shutdown, music) {
                 mode = key;
                 self.wake(until)
             } else {
@@ -181,6 +187,15 @@ impl View {
                 "松手暂存"
             }
             .into();
+        } else if d["reminderAlert"].is_object() {
+            mode = "calendar";
+            let alert = &d["reminderAlert"];
+            label = s(&alert["title"]).to_owned();
+            detail = if n(&alert["count"]) > 1. {
+                format!("{} 项", alert["count"])
+            } else {
+                s(&alert["time"]).to_owned()
+            };
         } else if !self.toast.is_empty() {
             mode = match self.island.event {
                 "" if self.toast.contains("收藏") => "folders",
@@ -205,6 +220,7 @@ impl View {
         }
         let (level, ac, charging) = power;
         let symbol = match mode {
+            "calendar" if d["reminderAlert"].is_object() => "desktop",
             "bluetooth" => {
                 let device = &d["accessory"];
                 label = s(&device["name"]).to_string();
@@ -217,6 +233,24 @@ impl View {
                     detail = "已连接".into();
                 }
                 s(&device["icon"])
+            }
+            "timer" => {
+                use crate::model::countdown::{clock, Phase};
+                let (timer, left) = self.timer_display(d);
+                match timer.phase {
+                    Phase::Finished => {
+                        label = "时间到".into();
+                        "timer"
+                    }
+                    Phase::Paused(_) => {
+                        label = clock(left);
+                        "pause"
+                    }
+                    _ => {
+                        label = clock(left);
+                        "timer"
+                    }
+                }
             }
             "power" => {
                 label = format!("关机 {countdown} 分");
@@ -265,10 +299,10 @@ impl View {
             "volume" if d["devices"]["muted"] == true => "mute",
             _ => mode,
         };
-        let extra = ORDER[..4]
+        let extra = ORDER[..5]
             .iter()
             .copied()
-            .find(|&k| k != mode && available(d, k, timer, music));
+            .find(|&k| k != mode && available(d, k, shutdown, music));
         Face {
             mode,
             label,
@@ -283,14 +317,16 @@ mod tests {
     use super::*;
     #[test]
     fn cycle_skips_missing_wraps_and_returns_to_live_priority() {
-        let d = json!({"accessory":{},"shelfCount":2,"updateProgress":{},"download":{}});
+        let mut d = json!({"accessory":{},"shelfCount":2,"updateProgress":{},"download":{}});
         assert_eq!(primary(&d, true, true), "media");
         assert_eq!(primary(&d, false, false), "update");
+        d["timer"] = json!({"seconds":60,"phase":{"Running":60000}});
+        assert_eq!(primary(&d, true, true), "timer");
         for pair in ORDER.windows(2) {
             assert_eq!(step(&d, true, true, pair[0], true), pair[1]);
             assert_eq!(step(&d, true, true, pair[1], false), pair[0]);
         }
-        assert_eq!(step(&d, true, true, "calendar", true), "media");
+        assert_eq!(step(&d, true, true, "calendar", true), "timer");
         let empty = json!({});
         assert_eq!(step(&empty, false, false, "calendar", true), "battery");
         assert_eq!(primary(&empty, false, false), "calendar");

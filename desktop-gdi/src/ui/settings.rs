@@ -24,7 +24,7 @@ impl View {
             if key == "alwaysShowTopBar" && r.2 >= 360. {
                 self.canvas.text(
                     R(r.0 + 124., r.1, r.2 - 194., r.3),
-                    "游戏和播放器全屏时也显示",
+                    "全屏或最大化时也显示",
                     11.5,
                     MUTED,
                     0,
@@ -91,19 +91,19 @@ impl View {
         }
         if matches!(key, "theme" | "islandTheme") {
             let cols = if key == "theme" {
-                2.
+                3.
             } else {
                 options.len() as f32
             };
             let width = (self.w - 196.) / cols;
             let island = key == "islandTheme";
-            let height = if island { 75. } else { 113. };
+            let height = if island { 75. } else { 104. };
             for (i, (id, t)) in options.iter().enumerate() {
-                if !island && i >= 2 {
-                    let width = (self.w - 196.) / 3.;
+                if !island && i >= 3 {
+                    let width = (self.w - 196.) / 5.;
                     self.button(
                         R(
-                            181. + (i - 2) as f32 * width,
+                            181. + (i - 3) as f32 * width,
                             *y + height + 6.,
                             width - 8.,
                             34.,
@@ -117,10 +117,12 @@ impl View {
                     continue;
                 }
                 let r = R(181. + width * i as f32, *y, width - 8., height);
-                let chosen = p[key] == *id;
+                let chosen = p[key] == *id
+                    && !(island && self.canvas.finish.split() && p["matchIsland"] != false);
                 self.canvas.inset(r, 16., self.hot(r));
                 if chosen {
-                    self.canvas.outline(r, 16., 1.45, 0xff418bfb)
+                    self.canvas
+                        .outline(r, 16., 1.45, self.canvas.finish.accent())
                 }
                 let a = R(r.0 + 7., r.1 + 7., r.2 - 14., r.3 - 36.);
                 if island {
@@ -139,13 +141,43 @@ impl View {
                         1,
                     );
                 } else {
-                    self.canvas.scenery(r.pad(3.), 13., *id == "night");
-                    self.canvas.fill(r.pad(3.), 13., 0x30101832);
+                    self.canvas.scenery(r.pad(3.), 13., *id != "sea");
+                    self.canvas.fill(r.pad(3.), 13., 0x45101832);
+                    let style = match *id {
+                        "sea" => Finish::Sea,
+                        "matte" => Finish::Matte,
+                        _ => Finish::Moon,
+                    };
+                    let unit = (r.2 - 22.) / 3.;
+                    for (left, w) in [
+                        (r.0 + 9., unit * 0.83),
+                        (r.cx() - unit * 0.42, unit * 0.84),
+                        (r.0 + r.2 - 9. - unit * 0.83, unit * 0.83),
+                    ] {
+                        self.canvas
+                            .split_surface(R(left, r.1 + 11., w, 9.), 4.5, style, 35., true);
+                    }
+                    for (left, w) in [
+                        (r.cx() - unit * 0.96, unit * 1.17),
+                        (r.cx() + unit * 0.27, unit * 0.68),
+                    ] {
+                        self.canvas.split_surface(
+                            R(left, r.1 + 53., w, 12.),
+                            5.,
+                            style,
+                            45.,
+                            false,
+                        );
+                    }
                 }
                 if chosen && !island {
                     let tick = R(r.0 + r.2 - 30., r.1 + height - 24., 15., 15.);
-                    self.canvas.lens(tick, 7.5, false, true);
-                    self.icon(tick, "bt-check", 11., WHITE);
+                    if self.canvas.finish.lime() {
+                        self.canvas.fill(tick, 7.5, self.canvas.finish.accent());
+                    } else {
+                        self.canvas.lens(tick, 7.5, false, true);
+                    }
+                    self.icon(tick, "bt-check", 11., self.canvas.finish.over_accent());
                 }
                 self.canvas.text(
                     R(r.0, r.1 + height - 30., r.2, 26.),
@@ -161,7 +193,16 @@ impl View {
                     if chosen { 1 } else { 0 },
                     1,
                 );
-                self.hit(r, &format!("{key}-{id}"), "pref", json!({(key):id}));
+                self.hit(
+                    r,
+                    &format!("{key}-{id}"),
+                    "pref",
+                    if island && self.canvas.finish.split() {
+                        json!({(key):id,"matchIsland":false})
+                    } else {
+                        json!({(key):id})
+                    },
+                );
             }
             *y += if island { 0. } else { 42. };
             *y += height + 15.;
@@ -250,7 +291,7 @@ impl View {
         let w = self.w;
         let h = self.h;
         let area = R(3., 3., w - 6., h - 6.);
-        self.canvas.night = p["theme"] == "night";
+        self.canvas.use_finish(p);
         self.canvas.paper(area, true);
         self.canvas.fill(
             R(162., 23., 0.8, h - 46.),
@@ -285,7 +326,11 @@ impl View {
                     b,
                     11.,
                     if on {
-                        self.canvas.tone(0xffd7e8ff, 0xff224778)
+                        if self.canvas.finish.lime() {
+                            0x34bffa8a
+                        } else {
+                            self.canvas.tone(0xffd7e8ff, 0xff224778)
+                        }
                     } else {
                         0x151270f2
                     },
@@ -437,6 +482,7 @@ impl View {
                             },
                         ),
                         ("islandMusic", "在灵动岛显示音乐和播放控制"),
+                        ("matchIsland", "分体主题下灵动岛跟随外观"),
                     ],
                     &mut y,
                 );
@@ -655,6 +701,9 @@ impl View {
                     "theme",
                     "外观",
                     &[
+                        ("sea", "潮汐玻璃"),
+                        ("matte", "夜航"),
+                        ("moon", "夜航玻璃"),
                         ("dawn", "晨光"),
                         ("night", "夜色"),
                         ("ocean", "深海"),
@@ -672,6 +721,7 @@ impl View {
                         ("autoStart", "开机自动启动"),
                         ("motion", "界面动效"),
                         ("volumeFeedback", "调节音量时播放提示音"),
+                        ("verticalControls", "控制中心使用竖向滑杆"),
                     ],
                     &mut y,
                 );

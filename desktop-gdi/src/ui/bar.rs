@@ -20,6 +20,10 @@ pub(super) fn glass(c: &mut Canvas, r: R, radius: f32, p: &V, bar: bool) {
     if a < 0.1 {
         return;
     }
+    let finish = Finish::get(p);
+    if finish.split() {
+        return c.split_surface(r, radius, finish, a, bar);
+    }
     let (t, b) = match s(&p["theme"]) {
         "dawn" if bar => (0x153970, 0x0e2752),
         "dawn" => (0xd8eaff, 0x82abe4),
@@ -189,7 +193,13 @@ impl View {
                 self.canvas.fill(
                     circle,
                     d / 2.,
-                    if big || self.canvas.night { BLUE } else { INK },
+                    if self.canvas.finish.lime() {
+                        self.canvas.finish.accent()
+                    } else if big || self.canvas.night {
+                        BLUE
+                    } else {
+                        INK
+                    },
                 );
             } else if big || glow {
                 self.canvas.fill(
@@ -205,7 +215,7 @@ impl View {
             let color = if !enabled {
                 self.canvas.foreground(MUTED)
             } else if panel && middle {
-                WHITE
+                self.canvas.finish.over_accent()
             } else {
                 self.canvas.foreground(fg)
             };
@@ -287,8 +297,10 @@ impl View {
             day
         };
         let h = self.h - 5.;
+        let finish = Finish::get(p);
+        let split = finish.split();
         let plate = R(0., 0., self.w, h);
-        if !self.canvas.base_sheet(plate, 11., p, true) {
+        if !split && !self.canvas.base_sheet(plate, 11., p, true) {
             glass(&mut self.canvas, plate, 11., p, true);
         }
         let dark = p["theme"] == "pearl" && n(&p["barOpacity"]) > 45.;
@@ -385,7 +397,13 @@ impl View {
                 let text = match id {
                     "calendar" => format!("{full}  {time}"),
                     "active" => {
-                        if d["active"] == "桌面" {
+                        if split
+                            && (d["active"] == "桌面"
+                                || s(&d["active"]).is_empty()
+                                || d["active"] == "Luma Dock")
+                        {
+                            "LUMA".into()
+                        } else if d["active"] == "桌面" {
                             "Luma Dock".into()
                         } else {
                             label(&d["active"], "Luma Dock")
@@ -431,25 +449,70 @@ impl View {
                 self.w * if side == "left" { 0.42 } else { 0.58 } - 16.
             };
             let scale = (room / total.max(1.)).clamp(0.15, 1.);
+            let inset = if split { 16. } else { 12. };
             let mut x = if side == "left" {
-                12.
+                inset
             } else {
-                self.w - total * scale - 12.
+                self.w - total * scale - inset
             };
             // Never shrink, steal or move a manually positioned icon for the shortcut.
-            if side == "right"
-                && matches!(s(&p["theme"]), "dawn" | "night")
-                && room - total > 54.
-                && (p["barDragSnap"] != false
-                    || l["positions"].as_object().is_none_or(|pos| pos.is_empty()))
-            {
+            let manual = p["barDragSnap"] == false
+                && l["positions"]
+                    .as_object()
+                    .is_some_and(|pos| !pos.is_empty());
+            let shortcut = side == "right"
+                && (split || matches!(s(&p["theme"]), "dawn" | "night"))
+                && room - total > 64.
+                && !manual;
+            if split && (!entries.is_empty() || shortcut) {
+                // Draw compact runs around manually spaced buttons, leaving
+                // user-defined gaps transparent. Button hit boxes never move.
+                let mut spans = Vec::with_capacity(entries.len() + 1);
+                if shortcut {
+                    spans.push((x - 47., x));
+                }
+                let mut cursor = x;
+                for (id, _, _, width, _, _) in &entries {
+                    let width = *width * scale;
+                    let left = if manual && l["positions"][*id].is_number() {
+                        (n(&l["positions"][*id]) * self.w - width / 2.)
+                            .clamp(0., (self.w - width).max(0.))
+                    } else {
+                        cursor
+                    };
+                    spans.push((left, left + width));
+                    cursor += width;
+                }
+                spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+                let (mut left, mut right) = spans[0];
+                let draw = |lo: f32, hi: f32| {
+                    let start = (lo - 6.).max(0.);
+                    let rect = R(start, 2., (hi + 6.).min(self.w) - start, h - 4.);
+                    self.canvas.split_surface(
+                        rect,
+                        if finish == Finish::Matte { 11. } else { 16. },
+                        finish,
+                        n(&p["barOpacity"]),
+                        true,
+                    );
+                };
+                for &(lo, hi) in &spans[1..] {
+                    if lo > right + 14. {
+                        draw(left, right);
+                        left = lo;
+                    }
+                    right = hi.max(right);
+                }
+                draw(left, right);
+            }
+            if shortcut {
                 let button = R(x - 47., cy - 15., 34., 30.);
                 if self.hot(button) {
                     self.canvas.fill(button, 10., 0x31ffffff);
                 }
                 self.icon(
                     button,
-                    if p["theme"] == "night" {
+                    if p["theme"] == "night" || finish.lime() {
                         "brightness"
                     } else {
                         "moon"
@@ -508,6 +571,22 @@ impl View {
                 }
                 let mut raise = if self.fx.enabled { hover * 0.8 } else { 0. };
                 let mut color = fg;
+                if split && id == "controls" && selected {
+                    self.canvas.fill(
+                        r.pad(2.),
+                        12.,
+                        if finish.lime() {
+                            finish.accent()
+                        } else {
+                            WHITE
+                        },
+                    );
+                    color = if finish.lime() {
+                        finish.over_accent()
+                    } else {
+                        BLUE
+                    };
+                }
                 if (!self.over.is_empty() || self.extra["dragging"]["data"] == true)
                     && matches!(id, "folders" | "shelf")
                 {
@@ -589,7 +668,25 @@ impl View {
                 let sz = sz * pulse;
                 if id == "menu" {
                     let logo = (sz * 1.25).clamp(1., 24.);
-                    self.brand(R(ir.cx() - logo / 2., ir.cy() - logo / 2., logo, logo));
+                    if split {
+                        let col = if finish.lime() {
+                            finish.accent()
+                        } else {
+                            0xff9affee
+                        };
+                        let pt = |x: f32, y: f32| (ir.cx() + x * logo, ir.cy() + y * logo);
+                        for (a, b, c, d) in [
+                            (-0.44, 0.26, -0.12, -0.3),
+                            (-0.12, -0.3, 0.19, 0.16),
+                            (0.19, 0.16, 0.44, -0.16),
+                            (-0.12, 0.32, 0., 0.1),
+                            (0., 0.1, 0.12, 0.32),
+                        ] {
+                            self.canvas.line(pt(a, b), pt(c, d), logo * 0.124, col);
+                        }
+                    } else {
+                        self.brand(R(ir.cx() - logo / 2., ir.cy() - logo / 2., logo, logo));
+                    }
                 } else if sz > 0. {
                     let ic = if id == "volume" && dev["muted"] == true {
                         "mute"
@@ -671,7 +768,12 @@ impl View {
         }
         if center {
             let a = R((self.w - cw - transport) / 2., cy - 14., cw, 28.);
+            let follow = split && p["matchIsland"] != false;
             if !dynamic {
+                if split {
+                    self.canvas
+                        .split_surface(a, 14., finish, n(&p["barOpacity"]), true);
+                }
                 let txt = format!("{full}  {time}");
                 self.canvas
                     .text(a.shift(0., 1.), &txt, 13., 0xb3112233, 1, 1);
@@ -679,7 +781,11 @@ impl View {
                 self.quick_hit(a, "calendar", "calendar");
                 return;
             }
-            let (u, v, tc) = island_colors(s(&p["islandTheme"]));
+            let (u, v, tc) = if follow {
+                finish.capsule()
+            } else {
+                island_colors(s(&p["islandTheme"]))
+            };
             let held = self
                 .pressed
                 .as_ref()
@@ -734,17 +840,28 @@ impl View {
             self.canvas.shadow(base, 14.);
             self.canvas
                 .fill(base.pad(-0.4).shift(0., 1.), 14.5, 0x20101c33);
-            if s(&p["islandTheme"]) != "obsidian" || !self.canvas.light(base, 14., Ink::Black) {
+            if follow
+                || s(&p["islandTheme"]) != "obsidian"
+                || !self.canvas.light(base, 14., Ink::Black)
+            {
                 self.canvas.gradient(base, 14., u, v);
             }
-            let strength = match s(&p["islandTheme"]) {
-                "obsidian" => 0.18,
-                "glass" => 0.44,
-                "pearl" => 0.38,
-                _ => 0.48,
+            let strength = match (follow, finish) {
+                (true, Finish::Matte) => 0.16,
+                (true, _) => 0.54,
+                _ => match s(&p["islandTheme"]) {
+                    "obsidian" => 0.18,
+                    "glass" => 0.44,
+                    "pearl" => 0.38,
+                    _ => 0.48,
+                },
             };
             let accent = if mode == "media" && tc != INK {
-                0xff7eeacd
+                if follow && finish.lime() {
+                    finish.accent()
+                } else {
+                    0xff7eeacd
+                }
             } else {
                 island::accent(mode, tc == INK)
             };
@@ -874,8 +991,36 @@ impl View {
                         }
                     }
                 } else {
-                    self.canvas.fill(icon, 10., motion::tint(accent, 0.16));
-                    self.icon(icon, face.symbol, 14., accent);
+                    let timer_action = if mode == "timer" && hover {
+                        let phase = &d["timer"]["phase"];
+                        if phase["Running"].is_number() {
+                            Some(("pause", "pause"))
+                        } else if phase["Paused"].is_number() {
+                            Some(("resume", "play"))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    let toggle = R(left.0, left.1, 31., left.3);
+                    if let Some((_, symbol)) = timer_action {
+                        let pressed = self.hot(toggle);
+                        self.canvas.fill(
+                            icon,
+                            11.,
+                            motion::tint(accent, if pressed { 1. } else { 0.84 }),
+                        );
+                        self.icon(
+                            icon,
+                            symbol,
+                            13.,
+                            if tc == INK { WHITE } else { 0xff18202d },
+                        );
+                    } else {
+                        self.canvas.fill(icon, 10., motion::tint(accent, 0.16));
+                        self.icon(icon, face.symbol, 14., accent);
+                    }
                     if detail_width > 0. {
                         tx.2 -= detail_width;
                         if left.2 > detail_width + 32. {
@@ -897,6 +1042,18 @@ impl View {
                             .fill(R(tx.0, cy + 10., tx.2.max(0.) * level, 2.), 1., accent);
                     } else if mode == "download" {
                         self.hit(left, "island-activity", "downloads", V::Null);
+                    } else if let Some((action, _)) = timer_action {
+                        self.hit(
+                            toggle,
+                            "island-timer-toggle",
+                            "island-countdown",
+                            json!(action),
+                        );
+                        self.quick_hit(
+                            R(left.0 + 31., left.1, (left.2 - 31.).max(0.), left.3),
+                            "island-activity",
+                            mode,
+                        );
                     } else {
                         self.quick_hit(left, "island-activity", mode);
                     }
@@ -937,7 +1094,7 @@ impl View {
                 self.icon(
                     r,
                     match extra {
-                        "power" => "timer",
+                        "power" | "timer" => "timer",
                         "media" => "media",
                         _ => "download",
                     },

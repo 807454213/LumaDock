@@ -108,6 +108,23 @@ mod tests {
         assert!(r.sync(None, true).is_none());
     }
     #[test]
+    fn hidden_bar_releases_once_and_restores_after_maximize() {
+        let mut r = Reservation::default();
+        let s = screen("primary", 0., 1.);
+        let (first, _) = r.sync(Some(&s), false).unwrap();
+        assert_eq!(r.notice(notice(first, 0)), Notice::Positioned);
+        assert_eq!(r.sync(None, false).unwrap().1, "bar off");
+        assert!(r.rect.is_none());
+        assert!(r.sync(None, false).is_none());
+        assert!(r.sync(None, true).is_none());
+        assert_eq!(r.notice(notice(first, 0)), Notice::Stale);
+        let (next, line) = r.sync(Some(&s), false).unwrap();
+        assert_eq!(line, format!("bar {next} 960 540 39"));
+        assert_eq!(r.notice(notice(next, 0)), Notice::Positioned);
+        assert!(r.sync(Some(&s), false).is_none());
+    }
+
+    #[test]
     fn failed_or_misplaced_reservation_can_be_reissued() {
         let mut r = Reservation::default();
         let s = screen("left", -1920., 1.5);

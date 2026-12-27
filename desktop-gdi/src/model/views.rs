@@ -26,6 +26,8 @@ pub struct Ui {
     pub displays: Vec<Value>,
     pub shortcut: Option<String>,
     pub deadline: u64,
+    pub reminder_alert: Vec<Value>,
+    pub timer: super::countdown::Countdown,
     pub login_revision: u64,
     pub update_focus: u64,
     pub dock: Dock,
@@ -49,6 +51,8 @@ impl Ui {
             displays: Vec::new(),
             shortcut: None,
             deadline: 0,
+            reminder_alert: Vec::new(),
+            timer: Default::default(),
             login_revision: 0,
             update_focus: 0,
             dock,
@@ -113,6 +117,18 @@ impl Ui {
                 }
             }
             Shelf => v["shelfPaths"] = json!(c.shelf_paths),
+            Calendar => {
+                v["reminders"] = Value::Array(
+                    c.calendar_reminders
+                        .iter()
+                        .map(super::reminders::Reminder::view)
+                        .collect(),
+                );
+                if !self.reminder_alert.is_empty() {
+                    v["alerts"] = json!(self.reminder_alert);
+                }
+            }
+            Timer => v["timer"] = json!(self.timer),
             Power => v["deadline"] = json!(self.deadline),
             Group => v["group"] = json!(panel.group.as_deref().and_then(|s| self.item(s))),
             _ => (),
@@ -128,7 +144,13 @@ impl Ui {
                 let mut data = json!({"prefs":c.prefs,"devices":self.devices,"active":self.active,"media":self.media,
                     "shelfCount":c.shelf_paths.len(),"deadline":self.deadline,"quickOpen":self.panel.is_some(),
                     "quickMode":self.panel.as_ref().map(Panel::bar_mode),"nativePlate":self.bar_plate});
+                if self.timer.active() {
+                    data["timer"] = json!(self.timer);
+                }
                 if c.island() {
+                    if let Some(alert) = self.reminder_alert.first() {
+                        data["reminderAlert"] = json!({"title":alert["title"],"time":alert["time"],"count":self.reminder_alert.len()});
+                    }
                     if !self.accessory.is_null() {
                         data["accessory"] = self.accessory.clone();
                     }

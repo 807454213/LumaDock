@@ -236,97 +236,102 @@ impl View {
         let page = s(&d["soundPage"]);
         match k {
             "controls" => {
-                for (i, id) in ["wifi", "bluetooth", "hotspot", "awake"].iter().enumerate() {
-                    let r = R(
-                        23. + (i % 2) as f32 * (w - 36.) * 0.5,
-                        y + (i / 2) as f32 * 66.,
-                        (w - 56.) * 0.5,
-                        58.,
-                    );
-                    let on = if i == 2 {
-                        d["hotspot"]["enabled"] == true
-                    } else {
-                        dev[*id] == true
-                    };
-                    let hot = self.hot(r);
-                    if on {
-                        if !self.canvas.light(r, 16., Ink::Selected) {
-                            self.canvas.fill(r, 16., 0xffe6f1ff);
-                        }
-                        if hot {
-                            self.canvas.fill(r, 16., 0x131761ed);
-                        }
-                        self.canvas
-                            .edge(r, 16., self.canvas.tone(0x4282b4ff, 0x77679ee8));
-                    } else {
-                        self.canvas.inset(r, 16., hot);
-                    }
-                    let factor = self.tap_factor(&format!("toggle-{id}"));
-                    let b = R(r.0 + 12., r.cy() - 16., 32., 32.).zoom(factor);
-                    self.canvas.fill(
-                        b,
-                        16.,
+                let duo = self.canvas.finish.split();
+                if duo {
+                    y = self.duo_controls(d, y);
+                } else {
+                    for (i, id) in ["wifi", "bluetooth", "hotspot", "awake"].iter().enumerate() {
+                        let r = R(
+                            23. + (i % 2) as f32 * (w - 36.) * 0.5,
+                            y + (i / 2) as f32 * 66.,
+                            (w - 56.) * 0.5,
+                            58.,
+                        );
+                        let on = if i == 2 {
+                            d["hotspot"]["enabled"] == true
+                        } else {
+                            dev[*id] == true
+                        };
+                        let hot = self.hot(r);
                         if on {
-                            BLUE
+                            if !self.canvas.light(r, 16., Ink::Selected) {
+                                self.canvas.fill(r, 16., 0xffe6f1ff);
+                            }
+                            if hot {
+                                self.canvas.fill(r, 16., 0x131761ed);
+                            }
+                            self.canvas
+                                .edge(r, 16., self.canvas.tone(0x4282b4ff, 0x77679ee8));
                         } else {
-                            self.canvas.tone(0x2016345b, 0x23b5d5ff)
-                        },
-                    );
-                    self.icon(
-                        b,
-                        if i == 3 { "screen" } else { id },
-                        18. * factor,
-                        if on { WHITE } else { MUTED },
-                    );
-                    self.canvas.text(
-                        R(r.0 + 55., r.1 + 7., r.2 - 75., 24.),
-                        ["Wi-Fi", "蓝牙", "移动热点", "保持常亮"][i],
-                        13.,
-                        INK,
-                        1,
-                        0,
-                    );
-                    self.canvas.text(
-                        R(r.0 + 55., r.1 + 27., r.2 - 71., 22.),
-                        if on { "已开启" } else { "已关闭" },
-                        12.,
-                        if on { 0xff1766ce } else { MUTED },
-                        0,
-                        0,
-                    );
-                    if i != 3 {
-                        self.icon(R(r.0 + r.2 - 27., r.1, 21., r.3), "right", 11.5, MUTED);
-                        if i < 2 {
-                            self.hit(r, id, "center-page", json!(id))
+                            self.canvas.inset(r, 16., hot);
+                        }
+                        let factor = self.tap_factor(&format!("toggle-{id}"));
+                        let b = R(r.0 + 12., r.cy() - 16., 32., 32.).zoom(factor);
+                        self.canvas.fill(
+                            b,
+                            16.,
+                            if on {
+                                BLUE
+                            } else {
+                                self.canvas.tone(0x2016345b, 0x23b5d5ff)
+                            },
+                        );
+                        self.icon(
+                            b,
+                            if i == 3 { "screen" } else { id },
+                            18. * factor,
+                            if on { WHITE } else { MUTED },
+                        );
+                        self.canvas.text(
+                            R(r.0 + 55., r.1 + 7., r.2 - 75., 24.),
+                            ["Wi-Fi", "蓝牙", "移动热点", "保持常亮"][i],
+                            13.,
+                            INK,
+                            1,
+                            0,
+                        );
+                        self.canvas.text(
+                            R(r.0 + 55., r.1 + 27., r.2 - 71., 22.),
+                            if on { "已开启" } else { "已关闭" },
+                            12.,
+                            if on { 0xff1766ce } else { MUTED },
+                            0,
+                            0,
+                        );
+                        if i != 3 {
+                            self.icon(R(r.0 + r.2 - 27., r.1, 21., r.3), "right", 11.5, MUTED);
+                            if i < 2 {
+                                self.hit(r, id, "center-page", json!(id))
+                            } else {
+                                self.hit(r, id, "center-action", json!("hotspot-settings"))
+                            }
+                        }
+                        let area = if i == 3 { r } else { R(r.0, r.1, 55., r.3) };
+                        if i == 2 {
+                            self.hit(area, "toggle-hotspot", "hotspot", json!(!on))
                         } else {
-                            self.hit(r, id, "center-action", json!("hotspot-settings"))
+                            self.hit(
+                                area,
+                                &format!("toggle-{id}"),
+                                "device",
+                                json!({"key":id,"value":!on}),
+                            )
                         }
                     }
-                    let area = if i == 3 { r } else { R(r.0, r.1, 55., r.3) };
-                    if i == 2 {
-                        self.hit(area, "toggle-hotspot", "hotspot", json!(!on))
-                    } else {
-                        self.hit(
-                            area,
-                            &format!("toggle-{id}"),
-                            "device",
-                            json!({"key":id,"value":!on}),
-                        )
-                    }
+                    y += 134.;
+                    self.canvas.inset(R(23., y, w - 46., 110.), 17., false);
+                    self.canvas.fill(
+                        R(38., y + 55., w - 76., 0.8),
+                        0.,
+                        self.canvas.tone(0x201c3351, 0x29ffffff),
+                    );
+                    self.master("brightness", dev, y, true);
+                    self.master("volume", dev, y + 56., true);
+                    y += 120.;
                 }
-                y += 134.;
-                self.canvas.inset(R(23., y, w - 46., 110.), 17., false);
-                self.canvas.fill(
-                    R(38., y + 55., w - 76., 0.8),
-                    0.,
-                    self.canvas.tone(0x201c3351, 0x29ffffff),
-                );
-                self.master("brightness", dev, y, true);
-                self.master("volume", dev, y + 56., true);
-                y += 120.;
                 let m = &d["media"];
                 if !s(&m["title"]).is_empty() {
-                    let area = R(23., y, w - 46., 74.);
+                    let area = R(23., y, w - 46., if duo { 89. } else { 74. });
                     let go = R(23., y, w - 164., 74.);
                     self.canvas.inset(area, 17., self.hot(go));
                     self.cover(m, R(35., y + 13., 48., 48.), true);
@@ -348,13 +353,16 @@ impl View {
                     );
                     self.hit(go, "now-playing", "center-page", json!("media"));
                     self.media_buttons(R(w - 139., y + 20., 105., 34.), m, INK);
-                    y += 84.;
+                    if duo {
+                        self.music_trace(R(36., y + 65., w - 72., 17.), m);
+                    }
+                    y += if duo { 99. } else { 84. };
                 }
                 let width = (w - 76.) * 0.25;
                 for (i, (key, title, icon)) in [
                     ("screenshot", "截屏", "screenshot"),
                     ("calculator", "计算器", "calculator"),
-                    ("desktop", "显示桌面", "screen"),
+                    ("timer", "计时器", "timer"),
                     ("windows-settings", "电脑设置", "settings"),
                 ]
                 .iter()
@@ -362,7 +370,16 @@ impl View {
                 {
                     let r = R(23. + i as f32 * (width + 10.), y, width, 62.);
                     self.shortcut(r, key, icon, title, false);
-                    self.hit(r, key, "center-action", json!(key))
+                    self.hit(
+                        r,
+                        key,
+                        if *key == "timer" {
+                            "center-page"
+                        } else {
+                            "center-action"
+                        },
+                        json!(key),
+                    )
                 }
                 y += 65.;
                 for msg in [&dev["error"], &d["hotspot"]["error"]] {

@@ -131,7 +131,7 @@ impl App {
         };
         if (p.from_center && m == Mode::Controls)
             || (p.mode == Mode::Controls
-                && (m.detail() || (m == Mode::Media && self.music_enabled())))
+                && (m.detail() || m == Mode::Timer || (m == Mode::Media && self.music_enabled())))
         {
             self.open_panel(m, p.x, Origin::Center)?;
         }

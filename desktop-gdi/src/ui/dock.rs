@@ -48,17 +48,22 @@ impl View {
         let radius = r.2 * 0.244;
         if !all.is_empty() {
             self.tool_halo(r, "", light);
-            self.canvas.gradient(r, radius, 0xffd6e8ff, 0xff7e99bc);
-            self.canvas.rim(r, radius, 0.72);
-            self.canvas.edge(r, radius, 0xc2ffffff);
-            let step = r.2 * 0.44;
+            let (top, bottom) = if self.canvas.night {
+                (0xdc7187ad, 0xd82a3853)
+            } else {
+                (0xe5f2f8ff, 0xb78cb8ee)
+            };
+            self.canvas.gradient(r, radius, top, bottom);
+            self.canvas.rim(r, radius, 0.56);
+            self.canvas.edge(r, radius, 0xb0ffffff);
+            let step = r.2 * 0.43;
             for (i, t) in all.iter().take(4).enumerate() {
                 self.tile(
                     R(
-                        r.0 + r.2 * 0.08 + (i % 2) as f32 * step,
-                        r.1 + r.2 * 0.08 + (i / 2) as f32 * step,
-                        step * 0.91,
-                        step * 0.91,
+                        r.0 + r.2 * 0.10 + (i % 2) as f32 * step,
+                        r.1 + r.2 * 0.10 + (i / 2) as f32 * step,
+                        r.2 * 0.37,
+                        r.2 * 0.37,
                     ),
                     t,
                     icons,
@@ -241,6 +246,8 @@ impl View {
     }
     pub(super) fn dock(&mut self, d: &V, icons: &HashMap<String, String>, dt: f32) {
         let p = &d["prefs"];
+        self.canvas.use_finish(p);
+        let finish = self.canvas.finish;
         let g = &d["geo"];
         let a = list(&d["items"]);
         let size = n(&g["size"]);
@@ -316,15 +323,29 @@ impl View {
         } else {
             R(plate.0 - stretch, plate.1, span + stretch * 2., thick)
         };
-        if !self.canvas.base_sheet(glass, 25., p, false) {
-            super::bar::glass(&mut self.canvas, glass, 25., p, false);
+        let middle = start + 13. + a.len() as f32 * step + 6. - sum * 0.5
+            + weights[..a.len()].iter().map(|w| w.1).sum::<f32>();
+        let plates = if finish.split() && !a.is_empty() {
+            duo::split_plates(glass, side, middle)
+        } else {
+            None
+        };
+        let radius = if finish == Finish::Matte { 19. } else { 25. };
+        for segment in plates
+            .as_ref()
+            .map_or(std::slice::from_ref(&glass), |v| v.as_slice())
+        {
+            if !self.canvas.base_sheet(*segment, radius, p, false) {
+                super::bar::glass(&mut self.canvas, *segment, radius, p, false);
+            }
         }
         if self.zoom > 0. && move_on && n(&p["dockOpacity"]) > 0. {
             let width = size * 3.4;
             let beam = xy(focus - width / 2., edge - thick * 0.21, width, thick * 1.2);
             let amount = self.zoom * (n(&p["dockOpacity"]) / 48.).min(1.);
+            let glass = plates.map_or(glass, |parts| parts[usize::from(focus >= middle)]);
             self.canvas
-                .illuminate(glass, beam, 25., Ink::Focus, amount * 0.42);
+                .illuminate(glass, beam, radius, Ink::Focus, amount * 0.42);
             self.canvas.illuminate(
                 glass,
                 xy(focus - width / 2., edge - 1., width, 4.2),
@@ -335,6 +356,8 @@ impl View {
         }
         let mut shift = -sum / 2.;
         let mut active = None;
+        let mut joining = false;
+        let mut hint = None;
         let pack = s(&p["dockPack"]);
         for (i, weight) in weights.iter_mut().enumerate() {
             let (base, grow, _) = *weight;
@@ -346,7 +369,7 @@ impl View {
             } else {
                 format!("app:{i}")
             };
-            if i == a.len() {
+            if i == a.len() && !finish.split() {
                 self.canvas.fill(
                     xy(x - (step + grow) / 2. - 6., edge + 11., 1., thick - 22.),
                     0.,
@@ -394,6 +417,34 @@ impl View {
                 step,
                 thick + grow,
             );
+            if !builtin
+                && self
+                    .dock_join
+                    .as_ref()
+                    .is_some_and(|(key, _)| a[i]["path"] == key.as_str())
+            {
+                let due = self.dock_join.as_ref().unwrap().1;
+                let folder = a[i]["members"].is_array();
+                if Instant::now() >= due {
+                    joining = true;
+                    self.canvas.fill(tile.pad(-5.), z * 0.29, 0x794190f9);
+                    self.canvas.outline(tile.pad(-4.), z * 0.29, 2., 0xffe9f6ff);
+                    hint = Some((
+                        i,
+                        x,
+                        if folder {
+                            "松开加入文件夹"
+                        } else {
+                            "松开创建文件夹"
+                        },
+                        z,
+                    ));
+                } else {
+                    self.wake(due);
+                    self.canvas
+                        .outline(tile.pad(-3.), z * 0.27, 1.6, 0xaaffffff);
+                }
+            }
             if self.hover == id || self.tip == Some(i) {
                 let name = if builtin {
                     keys[i - a.len()].1.to_owned()
@@ -426,13 +477,16 @@ impl View {
                 if !list(&a[i]["wins"]).is_empty() {
                     self.canvas.fill(
                         xy(
-                            x - 2.25,
-                            edge + thick / 2. + dir * (thick / 2. - 6.) - 2.25,
-                            4.5,
-                            4.5,
+                            x - if finish.split() { 6. } else { 2.25 },
+                            edge + thick / 2. + dir * (thick / 2. - 6.)
+                                - if finish.split() { 1.5 } else { 2.25 },
+                            if finish.split() { 12. } else { 4.5 },
+                            if finish.split() { 3. } else { 4.5 },
                         ),
                         2.,
-                        if p["theme"] == "pearl" && n(&p["dockOpacity"]) > 45. {
+                        if finish.lime() {
+                            finish.accent()
+                        } else if p["theme"] == "pearl" && n(&p["dockOpacity"]) > 45. {
                             0xee2561b7
                         } else {
                             0xfaffffff
@@ -449,14 +503,29 @@ impl View {
         }
         self.dock_weights = weights;
         if let Some((i, tile, light)) = active {
+            let tile = if joining {
+                tile.zoom(0.57).shift(tile.2 * 0.30, tile.3 * 0.24)
+            } else {
+                tile
+            };
             self.tile(tile, &a[i], icons, pack, light);
         }
+        if let Some((i, x, label, z)) = hint {
+            info = Some((i, x, label.into(), z, z));
+        } else if !self.over.is_empty() {
+            let label = if self.over == "trash" {
+                "移到回收站"
+            } else {
+                "松开固定到 Dock"
+            };
+            info = Some((a.len(), axis, label.into(), size, size));
+        }
         if let Some((i, x, name, base_size, extent)) = info {
-            if self.pressed.is_some() {
+            if self.pressed.is_some() && !joining {
                 return;
             }
             let window = a.get(i).and_then(|item| list(&item["wins"]).first());
-            let show = window.is_some() && p["preview"] == true;
+            let show = !joining && self.over.is_empty() && window.is_some() && p["preview"] == true;
             let waited = self.hover_time.elapsed().as_millis() as u64;
             let preview = show && (self.tip == Some(i) || waited >= 300);
             if show && !preview {

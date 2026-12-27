@@ -7,15 +7,19 @@ mod buttons;
 mod canvas;
 mod devices;
 mod dock;
+mod duo;
+use duo::Finish;
 mod interaction;
 mod island;
 mod material;
 mod motion;
 mod panel;
+mod reminders;
 mod scenic;
 mod settings;
 mod studio;
 mod symbols;
+mod timer;
 mod weather;
 use crate::{
     model::{geometry::Rect, views::Role},
@@ -146,6 +150,7 @@ pub struct View {
     hover: String,
     over: String,
     drag_time: Instant,
+    dock_join: Option<(String, Instant)>,
     hover_time: Instant,
     tab: String,
     scroll: f32,
@@ -198,6 +203,7 @@ impl View {
             hover: String::new(),
             over: String::new(),
             drag_time: now,
+            dock_join: None,
             hover_time: now,
             tab: section.unwrap_or("general").into(),
             scroll: 0.,
@@ -281,6 +287,9 @@ impl View {
             self.canvas.release_artwork();
             self.toast.clear();
             self.over.clear();
+            if d["quickMode"] == "calendar" && d["alerts"][0]["day"].is_string() {
+                self.open_reminders(&chrono::Local::now().date_naive().to_string(), &d["alerts"]);
+            }
         }
         if self.source.role == Role::Settings
             && d["updateFocus"] != self.data["updateFocus"]
@@ -376,6 +385,7 @@ impl View {
                         self.dirty = true;
                     }
                 }
+                "calendar-reminder" => self.reminder_result(a),
                 "bluetooth-icon" => self.icon_saved(a),
                 "weather-day" | "weather-week" | "weather-search" if a.is_null() => {
                     // A missing reply payload means the request finished without
@@ -401,6 +411,15 @@ impl View {
                         self.extra[&cmd] = a.clone();
                         self.dirty = true;
                     }
+                }
+                "group"
+                    if a == true
+                        && self.edit == "name"
+                        && self.extra["pendingRename"] == v["seq"] =>
+                {
+                    self.edit.clear();
+                    self.buffer.clear();
+                    self.dirty = true;
                 }
                 "folders-drop" | "folder-shortcut" | "shelf-drop" | "shelf" | "trash" | "power"
                 | "group" | "pref" | "hardware" | "device" | "media" | "hotspot" => {

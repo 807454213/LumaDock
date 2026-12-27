@@ -195,7 +195,13 @@ impl Canvas {
             super::INK | 0xff284568 | 0xff304563 | 0xff354d6a | 0xff385170 => 0xf2f5ff,
             super::MUTED | 0xff617794 | 0xff91a1b7 | 0xff879cb6 => 0xc5cee4,
             BLUE | 0xff0959bd | 0xff095bd5 | 0xff0a57bf | 0xff1161be | 0xff125cca | 0xff1261ea
-            | 0xff154b9d | 0xff1567d8 | 0xff1766ce | 0xff235996 | 0xff396cab => 0x96ceff,
+            | 0xff154b9d | 0xff1567d8 | 0xff1766ce | 0xff235996 | 0xff396cab => {
+                if self.finish.lime() {
+                    0xc5fa85
+                } else {
+                    0x96ceff
+                }
+            }
             0xff007354 | 0xff009674 | 0xff06876a | 0xff087957 => 0x6dedd0,
             0xffae3545 | 0xffb32940 | 0xffb42e4c | 0xffb52e51 | 0xffbc323b | 0xffc04b39
             | 0xff995d71 => 0xffa7b3,
@@ -213,6 +219,9 @@ impl Canvas {
     }
     pub fn frosted(&self, r: R, radius: f32) {
         self.shadow(r, radius);
+        if self.finish.split() {
+            return self.duo_paper(r, radius);
+        }
         if self.night {
             self.gradient(r, radius, 0xfb2b3553, 0xfa1b223c);
             self.edge(r, radius, 0x50ffffff);
@@ -225,6 +234,30 @@ impl Canvas {
         self.edge(r, radius, 0xaeffffff);
     }
     pub fn inset(&self, r: R, radius: f32, hot: bool) {
+        if self.finish.split() {
+            let (a, b) = match self.finish {
+                super::Finish::Matte => (0xff262b39, 0xff212634),
+                super::Finish::Moon => (0x31e1ebff, 0x1aa9b7fb),
+                _ => (0xbaffffff, 0x84f0f9ff),
+            };
+            self.gradient(r, radius, a, b);
+            if hot {
+                self.fill(r, radius, self.tone(0x400f5ca4, 0x19ffffff));
+            }
+            self.edge(
+                r,
+                radius,
+                self.tone(
+                    0xcaffffff,
+                    if self.finish == super::Finish::Moon {
+                        0x49ffffff
+                    } else {
+                        0x15ffffff
+                    },
+                ),
+            );
+            return;
+        }
         if self.night {
             self.fill(r, radius, if hot { 0x3a9bb9ef } else { 0x1e98b1e9 });
             self.edge(r, radius, if hot { 0x629fbcea } else { 0x40b9c9ea });

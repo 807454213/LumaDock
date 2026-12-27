@@ -350,7 +350,10 @@ fn identity(s: &IAudioSessionControl2) -> Result<(String, String)> {
                 return Ok((format!("app:{}", path.to_lowercase()), name));
             }
         }
-        Ok((format!("pid:{pid}"), format!("音频应用 {pid}")))
+        // A system-managed app can have a mixable session but no readable
+        // image path. Keep the per-PID key and use only the display label.
+        let name = crate::platform::process_label(pid).unwrap_or_else(|| format!("音频应用 {pid}"));
+        Ok((format!("pid:{pid}"), name))
     }
 }
 

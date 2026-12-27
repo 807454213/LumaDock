@@ -40,13 +40,29 @@ impl View {
             (false, true) => 0xff879cb6,
             (false, false) => 0xffbcc9d9,
         };
+        let style = self.canvas.finish;
+        let color = if style.lime() {
+            if on {
+                style.accent()
+            } else if hot {
+                0xff63748d
+            } else {
+                0xff526078
+            }
+        } else {
+            color
+        };
         self.canvas.fill(track, track.3 / 2., color);
         let size = track.3 - 4.;
         let stretch = 1.6 * (position * std::f32::consts::PI).sin();
         let x = track.0 + 2. + position * (track.2 - track.3);
         let thumb = R(x - stretch, track.1 + 2., size + 2. * stretch, size);
         self.canvas.fill(thumb.shift(0., 1.), size / 2., 0x35162b50);
-        self.canvas.fill(thumb, size / 2., WHITE);
+        self.canvas.fill(
+            thumb,
+            size / 2.,
+            if on { style.over_accent() } else { WHITE },
+        );
     }
 
     fn button_face(&mut self, r: R, key: &str, text: &str, kind: Button) {
@@ -87,6 +103,11 @@ impl View {
         }
         if bg != 0 {
             let night = match kind {
+                Button::Segment(true) | Button::Row(true) | Button::Accent
+                    if self.canvas.finish.lime() =>
+                {
+                    0x38bffa8a
+                }
                 Button::Segment(true) | Button::Row(true) => 0xff315481,
                 Button::Danger => 0x35ff6070,
                 Button::Accent => 0x355089e1,
@@ -188,7 +209,15 @@ impl View {
             (INK, self.canvas.tone(0xaaffffff, 0x289ab8ed))
         };
         let circle = R(r.cx() - 16., r.cy() - 26., 32., 32.).zoom(tap);
-        self.canvas.fill(circle, 16., bg);
+        self.canvas.fill(
+            circle,
+            if self.canvas.finish == Finish::Matte {
+                10.
+            } else {
+                16.
+            },
+            bg,
+        );
         self.canvas
             .edge(circle, 16., self.canvas.tone(0x65ffffff, 0x1affffff));
         if hover > 0. {

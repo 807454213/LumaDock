@@ -16,6 +16,95 @@ fn compact_buttons_leave_blank_space_inert() {
     assert_eq!(Button::Segment(true).target(slot, "平衡").2, slot.2);
 }
 
+#[test]
+fn folder_drag_cancels_on_exit_and_skips_unpinned_apps() {
+    let mut v = View::new(
+        Source {
+            role: Role::Dock,
+            generation: 1,
+        },
+        None,
+    );
+    v.data = json!({"items":[
+        {"pinned":true,"path":"a.exe"},
+        {"pinned":false,"path":"b.exe"},
+        {"pinned":true,"path":"group:g","members":[]}
+    ]});
+    for (i, path) in ["a.exe", "b.exe", "group:g"].iter().enumerate() {
+        v.hit(
+            R(i as f32 * 60., 0., 60., 60.),
+            &format!("app:{i}"),
+            "open",
+            json!(path),
+        );
+    }
+    let hwnd = std::ptr::null_mut();
+    v.input(Input::Over(30, 30), hwnd);
+    let (key, deadline) = v.dock_join.clone().unwrap();
+    assert_eq!(key, "a.exe");
+    v.input(Input::Over(33, 30), hwnd);
+    assert_eq!(v.dock_join.as_ref().unwrap().1, deadline);
+    v.input(Input::Over(57, 30), hwnd);
+    assert!(v.dock_join.is_none());
+    v.input(Input::Over(90, 30), hwnd);
+    assert!(v.dock_join.is_none());
+    v.input(Input::Over(150, 30), hwnd);
+    let (key, deadline) = v.dock_join.as_ref().unwrap();
+    assert_eq!(key, "group:g");
+    assert!(*deadline <= Instant::now());
+    v.input(Input::Out, hwnd);
+    assert!(v.dock_join.is_none() && v.over.is_empty() && v.requests.is_empty());
+}
+
+#[test]
+fn full_folder_scroll_reaches_every_member_and_dissolve() {
+    let _runtime = Runtime::start().unwrap();
+    let config = Config::default();
+    let members: Vec<_> = (0..crate::model::PIN_LIMIT)
+        .map(|i| {
+            json!({
+                "name":format!("工具 {i}"), "path":format!("{i}.exe")
+            })
+        })
+        .collect();
+    let data = json!({"quickMode":"group","group":{"name":"工具","members":members}});
+    let area = Rect::new(0., 0., 1280., 720.);
+    let dock = Dock::new(&config, area, 6);
+    let rect = Panel::new(Mode::Group, 130., 1).anchor(
+        area,
+        Rect::new(0., 0., 1280., 39.),
+        dock,
+        &config,
+        &data,
+    );
+    let mut v = View::new(
+        Source {
+            role: Role::Quick,
+            generation: 1,
+        },
+        None,
+    );
+    (v.w, v.h) = (rect.width as f32, rect.height as f32);
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..2 {
+        v.hits.clear();
+        v.canvas.begin(v.w as i32, v.h as i32, 1.).unwrap();
+        v.quick(&data, &HashMap::new());
+        for h in &v.hits {
+            if h.id.starts_with("member:") && h.r.1 >= 47. && h.r.1 + h.r.3 <= v.h {
+                seen.insert(h.id.clone());
+            }
+        }
+        assert!(v.limit > 0.);
+        v.scroll = v.limit;
+    }
+    assert_eq!(seen.len(), crate::model::PIN_LIMIT);
+    assert!(v
+        .hits
+        .iter()
+        .any(|h| h.id == "dissolve" && h.r.1 + h.r.3 <= v.h));
+}
+
 // Exercise the real layout and painter without issuing a power, audio or file command.
 #[test]
 fn compact_panels_fit_their_native_bounds_and_route_actions() {
@@ -36,6 +125,8 @@ fn compact_panels_fit_their_native_bounds_and_route_actions() {
         let dock = Dock::new(&config, area, 6);
         for (page, key, cmd) in [
             ("controls", "bluetooth", "center-page"),
+            ("controls", "timer", "center-page"),
+            ("timer", "start", "countdown"),
             ("power", "schedule", "schedule"),
             ("power", "cancel", "power"),
             ("trash", "empty", "trash"),

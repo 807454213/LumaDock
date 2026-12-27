@@ -104,11 +104,20 @@ fn format() -> FORMATETC {
 impl Offer {
     fn over(&self, p: &POINTL, e: *mut DROPEFFECT, drop: Option<Vec<String>>) {
         unsafe {
-            let ok = self.files.get() && !e.is_null() && (*e).0 & 1 != 0;
-            if !e.is_null() {
-                (*e).0 = u32::from(ok)
+            if e.is_null() {
+                return;
             }
-            if ok {
+            // Never advertise MOVE: adding a Dock shortcut must leave the
+            // source in Explorer. Some desktop launchers allow only LINK.
+            let offered = (*e).0;
+            (*e).0 = if !self.files.get() {
+                0
+            } else if self.role == Role::Dock && offered & 4 != 0 {
+                4
+            } else {
+                offered & 1
+            };
+            if (*e).0 != 0 {
                 let mut xy = POINT { x: p.x, y: p.y };
                 ScreenToClient(self.hwnd.0, &mut xy);
                 queue(

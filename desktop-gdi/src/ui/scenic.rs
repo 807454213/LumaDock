@@ -306,6 +306,13 @@ impl View {
             && self.extra["weather-week"][0]["current"]["temperature_2m"].is_number()
     }
     pub(crate) fn back_to_calendar(&mut self) -> bool {
+        if self.extra["reminderDay"].take().is_string() {
+            self.edit.clear();
+            self.buffer.clear();
+            self.scroll = self.extra["reminderScroll"].as_f64().unwrap_or_default() as f32;
+            self.dirty = true;
+            return true;
+        }
         if list(&self.extra["weather-week"]).is_empty() {
             return false;
         }

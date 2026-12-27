@@ -79,6 +79,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, m: u32, w: WPARAM, l: LPARAM) 
             WM_HOTKEY => send(Event::Hotkey),
             WM_DISPLAYCHANGE => send(Event::Display(true)),
             WM_SETTINGCHANGE if w == SPI_SETWORKAREA as usize => send(Event::Display(false)),
+            WM_TIMECHANGE => send(Event::ClockChanged),
             WM_WTSSESSION_CHANGE if w == 8 => send(Event::Resume),
             WM_POWERBROADCAST if w == PBT_APMPOWERSTATUSCHANGE as usize => {
                 send(Event::PowerChanged)
@@ -104,18 +105,11 @@ pub fn activate_previous() -> bool {
     }
 }
 
-/// Electron has no native.lock. Avoid running two AppBars/updaters on the
-/// same profile when a user tries a portable migration in a new directory.
-pub fn older_instance() -> bool {
-    use windows_sys::Win32::System::{
-        Diagnostics::ToolHelp::*, RemoteDesktop::ProcessIdToSessionId,
-    };
+/// Process enumeration supplies only the executable basename. Do not use it
+/// as an identity for audio writes (multiple apps can have the same name).
+fn find_process(mut accept: impl FnMut(u32, &[u16]) -> bool) -> bool {
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
     unsafe {
-        let mut current = 0;
-        let myself = std::process::id();
-        if ProcessIdToSessionId(myself, &mut current) == 0 {
-            return false;
-        }
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snapshot == INVALID_HANDLE_VALUE {
             return false;
@@ -127,12 +121,7 @@ pub fn older_instance() -> bool {
         let mut ok = Process32FirstW(snapshot, &mut p);
         let mut found = false;
         while ok != 0 {
-            let mut session = 0;
-            if p.th32ProcessID != myself
-                && text(&p.szExeFile).eq_ignore_ascii_case("lumadock.exe")
-                && ProcessIdToSessionId(p.th32ProcessID, &mut session) != 0
-                && session == current
-            {
+            if accept(p.th32ProcessID, &p.szExeFile) {
                 found = true;
                 break;
             }
@@ -142,6 +131,50 @@ pub fn older_instance() -> bool {
         found
     }
 }
+
+pub(crate) fn process_label(pid: u32) -> Option<String> {
+    let mut result = None;
+    find_process(|id, exe| {
+        if id != pid {
+            return false;
+        }
+        result = Path::new(&text(exe))
+            .file_stem()
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string_lossy().into_owned());
+        true
+    });
+    result
+}
+
+/// Electron has no native.lock. Avoid running two AppBars/updaters on the
+/// same profile when a user tries a portable migration in a new directory.
+pub fn older_instance() -> bool {
+    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    unsafe {
+        let mut current = 0;
+        let myself = std::process::id();
+        if ProcessIdToSessionId(myself, &mut current) == 0 {
+            return false;
+        }
+        find_process(|id, exe| {
+            let mut session = 0;
+            id != myself
+                && text(exe).eq_ignore_ascii_case("lumadock.exe")
+                && ProcessIdToSessionId(id, &mut session) != 0
+                && session == current
+        })
+    }
+}
+
+#[test]
+fn process_label_uses_the_basename_without_opening_the_process() {
+    let exe = std::env::current_exe().unwrap();
+    let actual = process_label(std::process::id()).unwrap();
+    assert!(actual.eq_ignore_ascii_case(&exe.file_stem().unwrap().to_string_lossy()));
+    assert!(process_label(u32::MAX).is_none());
+}
+
 pub fn show_error(title: &str, message: &str) {
     unsafe {
         MessageBoxW(
@@ -251,6 +284,9 @@ impl Surface {
                 DeleteObject(h);
             }
         }
+    }
+    pub fn has_capture(&self) -> bool {
+        self.visible && unsafe { GetCapture() == self.hwnd }
     }
     pub fn active(&self) -> bool {
         self.visible && unsafe { GetActiveWindow() == self.hwnd && IsIconic(self.hwnd) == 0 }

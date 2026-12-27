@@ -137,6 +137,7 @@ pub struct Canvas {
     pub(super) g: *mut GpGraphics,
     pen: *mut GpPen,
     pub(super) night: bool,
+    pub(super) finish: super::Finish,
     scenes: [Option<Image>; 2],
     cover: Option<(String, Image)>,
     pub(super) rims: std::cell::RefCell<super::material::Rims>,
@@ -716,6 +717,9 @@ impl Canvas {
             "pearl" => 2,
             "dawn" => 3,
             "night" => 4,
+            "sea" => 5,
+            "matte" => 6,
+            "moon" => 7,
             _ => 0,
         };
         let key = (bar, side, length, thickness, opacity.to_bits(), colour);

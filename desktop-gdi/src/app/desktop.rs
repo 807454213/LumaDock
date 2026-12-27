@@ -1,4 +1,5 @@
 use super::*;
+use crate::model::visibility::{BarReveal, Foreground};
 use crate::services::icons;
 
 pub(super) struct Desktop {
@@ -12,8 +13,9 @@ pub(super) struct Desktop {
     trailing: bool,
     frame_busy: bool,
     frame_again: bool,
-    full: bool,
-    immersive: bool,
+    foreground: Foreground,
+    pub(super) foreground_hwnd: usize,
+    reveal: BarReveal,
     pub(super) tucked: bool,
     pub(super) hovered: bool,
     pub(super) last_inside: Instant,
@@ -32,8 +34,9 @@ impl Desktop {
             trailing: false,
             frame_busy: false,
             frame_again: false,
-            full: false,
-            immersive: false,
+            foreground: Foreground::default(),
+            foreground_hwnd: 0,
+            reveal: BarReveal::default(),
             tucked: false,
             hovered: false,
             last_inside: Instant::now(),
@@ -43,7 +46,14 @@ impl Desktop {
 }
 impl App {
     pub(super) fn bar(&self) -> Rect {
+        if self.desktop.reveal.overlay {
+            return self.overlay_bar();
+        }
         self.desktop.screen.bar(self.desktop.reservation.rect)
+    }
+    fn overlay_bar(&self) -> Rect {
+        let m = &self.desktop.screen;
+        Rect::new(0., 0., m.bounds.width / m.scale, 39.)
     }
     pub(super) fn pointer(&self) -> (f64, f64) {
         let (x, y) = platform::cursor();
@@ -62,8 +72,9 @@ impl App {
             || next.bounds != self.desktop.screen.bounds
             || next.scale != self.desktop.screen.scale
         {
-            self.desktop.full = false;
-            self.desktop.immersive = false;
+            self.desktop.foreground = Foreground::default();
+            self.desktop.foreground_hwnd = 0;
+            self.desktop.reveal = BarReveal::default();
         }
         self.desktop.screen = next.clone();
         self.ui.displays = screens
@@ -87,8 +98,8 @@ impl App {
             self.mark(Role::Finder);
         } else {
             self.destroy(Role::Finder);
+            self.desktop.reveal = BarReveal::default();
             self.desktop.tucked = false;
-            self.desktop.immersive = false;
         }
         if self
             .ui
@@ -142,7 +153,8 @@ impl App {
         if self.paths.test {
             return;
         }
-        let target = self.store.on("top").then_some(&self.desktop.screen);
+        let target =
+            (self.store.on("top") && !self.desktop.reveal.overlay).then_some(&self.desktop.screen);
         let Some((token, line)) = self.desktop.reservation.sync(target, retry) else {
             return;
         };
@@ -154,7 +166,7 @@ impl App {
         });
     }
     fn lost_bar(&mut self) {
-        if self.store.on("top") && !self.paths.test {
+        if self.store.on("top") && !self.desktop.reveal.overlay && !self.paths.test {
             self.desktop.reservation.rect = None;
             self.schedule(Timer::Reserve, 2500);
         }
@@ -326,7 +338,7 @@ impl App {
             let redo = std::mem::take(&mut app.desktop.frame_again);
             app.update_frame(&f);
             app.tick_pointer();
-            if app.desktop.full && !app.desktop.tucked && app.ui.panel.is_none() {
+            if app.desktop.foreground.fullscreen && !app.desktop.tucked && app.ui.panel.is_none() {
                 if let Some(win) = app.shell.windows.get(&Role::Finder) {
                     win.keep_above(f["hwnd"].as_u64().unwrap_or_default() as usize);
                 }
@@ -340,11 +352,12 @@ impl App {
         if f["pid"] == std::process::id() && self.ui.panel.is_some() {
             return;
         }
-        let full = f["pid"] != std::process::id()
-            && f["fullscreen"] == true
-            && self.desktop.screen.px(self.bar()).intersects(f);
-        self.desktop.full = full;
-        self.desktop.immersive = full && f["immersive"] == true;
+        self.desktop.foreground = Foreground::read(f, self.desktop.screen.bounds);
+        self.desktop.foreground_hwnd = if self.desktop.foreground.hides_bar(false) {
+            f["hwnd"].as_u64().unwrap_or_default() as usize
+        } else {
+            0
+        };
     }
     pub(super) fn unpreview(&mut self) {
         self.win_cmd("unpreview", |_, _| {});
@@ -385,14 +398,54 @@ impl App {
         self.pointer_at(x, y);
     }
     pub(super) fn sync_top_bar(&mut self) {
-        let d = &mut self.desktop;
-        let tucked = self.store.on("top")
-            && self.ui.panel.is_none()
-            && !self.actions.dragging
-            && !self.store.on("alwaysShowTopBar")
-            && d.immersive;
-        if d.tucked != tucked {
-            d.tucked = tucked;
+        let pointer = if self.paths.test {
+            (-1., -1.)
+        } else {
+            self.pointer()
+        };
+        self.sync_top_bar_at(pointer);
+    }
+    fn sync_top_bar_at(&mut self, (x, y): (f64, f64)) {
+        let overlay = self.store.on("top")
+            && self
+                .desktop
+                .foreground
+                .hides_bar(self.store.on("alwaysShowTopBar"));
+        let changed = overlay != self.desktop.reveal.overlay;
+        if !changed && !overlay && !self.desktop.tucked {
+            return;
+        }
+        let m = &self.desktop.screen;
+        let pointer = ((x * m.scale).round(), (y * m.scale).round());
+        let area = Rect::new(
+            0.,
+            0.,
+            m.bounds.width,
+            (self.overlay_bar().height * m.scale).round(),
+        );
+        let engaged = self.ui.panel.is_some()
+            || self.actions.dragging
+            || (overlay
+                && !self.desktop.tucked
+                && self
+                    .shell
+                    .windows
+                    .get(&Role::Finder)
+                    .is_some_and(|w| w.has_capture()));
+        let tucked = self
+            .desktop
+            .reveal
+            .tucked_at(overlay, area, pointer, engaged, Instant::now());
+        if changed {
+            self.reserve(false);
+            let bounds = self.desktop.screen.px(self.bar());
+            if let Some(win) = self.shell.windows.get_mut(&Role::Finder) {
+                win.position(bounds);
+            }
+            self.mark(Role::Finder);
+        }
+        if self.desktop.tucked != tucked {
+            self.desktop.tucked = tucked;
             self.sync_media();
             if !tucked {
                 self.accessory_event();
@@ -409,7 +462,7 @@ impl App {
         }
     }
     pub(super) fn pointer_at(&mut self, x: f64, y: f64) {
-        self.sync_top_bar();
+        self.sync_top_bar_at((x, y));
         let g = self.ui.dock;
         let (x, y) = (x - g.x, y - g.y);
         let near = x >= -64. && y >= -64. && x <= g.w + 64. && y <= g.h + 64.;
@@ -426,7 +479,7 @@ impl App {
         if !inside && self.desktop.hovered {
             self.hover(false);
         }
-        let hide = (self.store.on("hide") || self.desktop.full)
+        let hide = (self.store.on("hide") || self.desktop.foreground.fullscreen)
             && self.desktop.last_inside.elapsed() > Duration::from_millis(650);
         if self.ui.hidden != hide {
             self.ui.hidden = hide;
@@ -442,26 +495,32 @@ impl App {
         let fast = near
             || self.ui.hidden
             || self.desktop.hovered
-            || self.desktop.full
+            || self.desktop.foreground.fullscreen
+            || self.desktop.reveal.overlay
             || self.store.on("hide");
         self.schedule(Timer::Pointer, if fast { 50 } else { 250 });
     }
     #[cfg(feature = "verification")]
     pub(super) fn test_fullscreen(&mut self, full: bool) {
-        self.test_frame("cs2.exe", full, false);
+        self.test_frame(full, false, false);
     }
     #[cfg(feature = "verification")]
-    pub(super) fn test_frame(&mut self, exe: &str, full: bool, other_screen: bool) {
-        let bar = self.desktop.screen.px(self.bar());
+    pub(super) fn test_frame(&mut self, full: bool, maximized: bool, other_screen: bool) {
+        let screen = self.desktop.screen.bounds;
+        let left = if other_screen {
+            screen.right()
+        } else {
+            screen.x
+        };
         self.update_frame(&json!({
-            "pid":0,"left":if other_screen {bar.right()} else {bar.x},
-            "right":bar.right()+bar.width,"top":bar.y,"bottom":bar.bottom(),
-            "fullscreen":full,"immersive":crate::model::visibility::game_or_player(exe,"")
+            "pid":0,"left":left,"right":left+screen.width,"top":screen.y,"bottom":screen.bottom(),
+            "fullscreen":full,"maximized":maximized
         }));
         self.pointer_at(-800., -800.);
     }
     pub(super) fn resume(&mut self) {
         self.deadline(true);
+        self.countdown("tick");
         self.schedule(Timer::Layout, 100);
         self.schedule(Timer::Reserve, 800);
         self.refresh_windows();

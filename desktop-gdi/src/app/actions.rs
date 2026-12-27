@@ -129,52 +129,55 @@ impl App {
             .is_some_and(|next| self.store_pins(next))
     }
     pub(super) fn pin(&mut self, files: Vec<String>) {
+        self.pin_into(files, None);
+    }
+    pub(super) fn pin_into(&mut self, files: Vec<String>, join: Option<String>) {
+        if files.is_empty() {
+            return;
+        }
         self.worker(
             move || {
                 let _sta = platform::Apartment::worker().ok();
                 let mut pins = vec![];
                 for path in model::merge(&[], &files, 1024) {
                     let p = Path::new(&path);
-                    let mut pin = Pin::new(path.clone());
                     let Ok(info) = p.metadata() else { continue };
-                    if !info.is_dir() {
-                        match p
-                            .extension()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .to_ascii_lowercase()
-                            .as_str()
-                        {
-                            "lnk" => {
-                                let Some(target) = shell::target(&path) else {
-                                    continue;
-                                };
-                                pin.extra.insert("target".into(), json!(target));
-                            }
-                            "exe" => {}
-                            _ => continue,
+                    if !info.is_file() && !info.is_dir() {
+                        continue;
+                    }
+                    // The original shell item is the launch path. Links to
+                    // packaged apps need not have a filesystem target.
+                    let mut pin = Pin::new(path.clone());
+                    if info.is_file()
+                        && p.extension().is_some_and(|s| s.eq_ignore_ascii_case("lnk"))
+                    {
+                        if let Some(target) = shell::target(&path).filter(|t| !t.is_empty()) {
+                            pin.extra.insert("target".into(), json!(target));
                         }
                     }
                     pins.push(pin);
                 }
                 pins
             },
-            |app, items| {
-                let mut pins = app.store.pins.clone();
-                for item in items {
-                    if pins
-                        .iter()
-                        .any(|p| model::key(&p.path) == model::key(&item.path))
-                    {
-                        continue;
-                    }
-                    if pins.len() >= model::PIN_LIMIT {
-                        app.info("固定入口", "已达到 24 个固定入口，请先移除不常用的应用。");
-                        break;
-                    }
-                    pins.push(item);
+            move |app, items| {
+                if items.is_empty() {
+                    app.info(
+                        "固定到 Dock",
+                        "找不到可用的文件或快捷方式，请检查原始位置。",
+                    );
+                    return;
                 }
-                app.store_pins(pins);
+                let Some((next, full)) = pins::dropped(&app.store.pins, items, join.as_deref())
+                else {
+                    app.info("固定到 Dock", "目标已变更，请重新拖放。");
+                    return;
+                };
+                if next != app.store.pins {
+                    app.store_pins(next);
+                }
+                if full {
+                    app.info("固定入口", "已达到 24 个固定入口，请先移除不常用的应用。");
+                }
             },
         );
     }

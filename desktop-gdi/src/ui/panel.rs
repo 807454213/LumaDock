@@ -92,6 +92,7 @@ pub(super) fn name(k: &str) -> &'static str {
         "shelf" => "文件暂存架",
         "trash" => "回收站",
         "power" => "快捷电源",
+        "timer" => "计时器",
         "battery" => "电池与电源",
         "group" => "应用分组",
         "menu" => "电源菜单",
@@ -152,8 +153,11 @@ impl View {
         let track = R(r.0 + 5., y - 2.5, r.2 - 10., 5.);
         self.canvas
             .fill(track, 2.5, self.canvas.tone(0x51406992, 0x509bbbdc));
-        self.canvas
-            .fill(R(track.0, track.1, x - track.0, track.3), 2.5, BLUE);
+        self.canvas.fill(
+            R(track.0, track.1, x - track.0, track.3),
+            2.5,
+            self.canvas.finish.accent(),
+        );
         let approach = self.hover_amount(id, self.hot(r));
         let extra = if self.fx.enabled { approach } else { 0. };
         let knob = R(
@@ -248,15 +252,16 @@ impl View {
         let bg = R(7., 5., w - 14., self.h - 12.);
         // Very short desktops retain the scrollable calendar layout. Missing
         // observations must not masquerade as live temperatures.
-        if k == "calendar" && self.has_weather_detail() {
+        let reminding = k == "calendar" && self.extra["reminderDay"].is_string();
+        if k == "calendar" && !reminding && self.has_weather_detail() {
             self.canvas.night = false;
             self.weather_detail(d, bg);
             return;
         }
-        self.canvas.night = d["prefs"]["theme"] == "night";
+        self.canvas.use_finish(&d["prefs"]);
         self.canvas.paper(bg, false);
         let selecting = k == "bluetooth" && self.extra["btPick"].is_object();
-        let back = selecting || d["fromCenter"] == true || d["soundPage"] == "mixer";
+        let back = reminding || selecting || d["fromCenter"] == true || d["soundPage"] == "mixer";
         let ir = R(20., 12., 32., 32.);
         if back {
             self.round_icon(ir, "back", "back", 14.);
@@ -268,19 +273,49 @@ impl View {
             );
         }
         let x = if back { 60. } else { 26. };
-        self.canvas.text(
-            R(
-                x,
-                11.,
-                w - x - if k == "controls" { 155. } else { 58. },
-                36.,
-            ),
-            if selecting { "设备图标" } else { name(k) },
-            if w > 300. { 17. } else { 15. },
-            INK,
-            1,
-            0,
-        );
+        if k == "group" {
+            let title = s(&d["group"]["name"]);
+            let editing = self.edit == "name";
+            let r = R(24., 13., w - 162., 31.);
+            if editing {
+                self.entry(r, "name", "文件夹名称", title);
+            } else {
+                self.canvas.text(r, title, 17., INK, 1, 0);
+                self.hit(r, "name", "field", json!(title));
+            }
+            self.button(
+                R(w - 133., 13., 78., 31.),
+                "rename",
+                if editing { "完成" } else { "重命名" },
+                if editing { "rename" } else { "edit-group" },
+                json!(title),
+                if editing {
+                    Button::Accent
+                } else {
+                    Button::Link
+                },
+            );
+        } else {
+            self.canvas.text(
+                R(
+                    x,
+                    11.,
+                    w - x - if k == "controls" { 155. } else { 58. },
+                    36.,
+                ),
+                if reminding {
+                    "日历提醒"
+                } else if selecting {
+                    "设备图标"
+                } else {
+                    name(k)
+                },
+                if w > 300. { 17. } else { 15. },
+                INK,
+                1,
+                0,
+            );
+        }
         let close = R(w - 51., 14., 28., 28.);
         self.round_icon(close, "close", "close", 11.);
         self.hit(close, "close", "dismiss", V::Null);
@@ -331,7 +366,9 @@ impl View {
         let y = 51. - self.scroll;
         let end = match k {
             "bluetooth" if selecting => self.icon_picker(y),
+            "calendar" if reminding => self.reminder_page(d, y),
             "calendar" => self.calendar(d, y),
+            "timer" => self.timer_page(d, y),
             "controls" | "volume" | "brightness" | "battery" | "wifi" | "bluetooth" => {
                 self.devices(d, k, y)
             }
@@ -634,53 +671,81 @@ impl View {
                 y + 85.
             }
             "group" => {
-                self.entry(
-                    R(22., y, w - 129., 30.),
-                    "name",
-                    "分组名称",
-                    s(&d["group"]["name"]),
-                );
-                self.button(
-                    R(w - 100., y, 78., 30.),
-                    "rename",
-                    "重命名",
-                    "rename",
-                    V::Null,
-                    Button::Accent,
-                );
-                let mut yy = y + 36.;
-                for (i, item) in list(&d["group"]["members"]).iter().enumerate() {
-                    let area = R(21., yy, w - 42., 47.);
-                    self.canvas.inset(area, 14., self.hot(area));
+                let members = list(&d["group"]["members"]);
+                let width = (w - 36.) / 4.;
+                let size = (width - 20.).clamp(22., 46.);
+                let first = y + 3.;
+                for (i, item) in members.iter().enumerate() {
+                    let row = first + (i / 4) as f32 * 90.;
+                    let cell = R(18. + (i % 4) as f32 * width, row, width, 84.);
+                    if cell.1 + cell.3 < BODY_TOP || cell.1 > self.h {
+                        continue;
+                    }
+                    let hot = self.hot(cell);
+                    if hot {
+                        self.canvas.fill(
+                            cell.pad(1.),
+                            15.,
+                            self.canvas.tone(0x19176dee, 0x285a9aff),
+                        );
+                    }
+                    let icon = R(cell.cx() - size / 2., row + 8., size, size);
                     self.tile(
-                        R(28., yy + 6., 35., 35.),
+                        icon,
                         item,
                         icons,
                         s(&d["prefs"]["dockPack"]),
-                        0.,
+                        if hot { 1. } else { 0. },
                     );
-                    self.canvas
-                        .text(R(69., yy, w - 165., 46.), s(&item["name"]), 13., INK, 1, 0);
-                    self.hit(area, &format!("member:{i}"), "open", item["path"].clone());
-                    self.button(
-                        R(w - 91., yy + 8., 61., 30.),
-                        &format!("extract:{i}"),
-                        "移出",
-                        "group",
-                        json!({"action":"extract","source":item["path"]}),
-                        Button::Neutral,
+                    self.canvas.text(
+                        R(cell.0 + 3., row + 58., width - 6., 21.),
+                        s(&item["name"]),
+                        12.,
+                        INK,
+                        0,
+                        1,
                     );
-                    yy += 51.;
+                    self.hit(cell, &format!("member:{i}"), "open", item["path"].clone());
+                    if hot {
+                        let remove = R(cell.0 + width - 24., row, 23., 23.);
+                        self.canvas.fill(
+                            remove.pad(2.),
+                            10.,
+                            self.canvas.tone(0xfff8fbff, 0xff334564),
+                        );
+                        self.canvas.edge(remove.pad(2.), 10., 0x665c79a6);
+                        self.canvas.fill(
+                            R(remove.cx() - 4.5, remove.cy() - 0.85, 9., 1.7),
+                            1.,
+                            self.canvas.tone(INK, WHITE),
+                        );
+                        self.hit(
+                            remove,
+                            &format!("extract:{i}"),
+                            "group",
+                            json!({"action":"extract","source":item["path"]}),
+                        );
+                    }
                 }
+                let bottom = first + members.len().div_ceil(4) as f32 * 90.;
+                self.canvas
+                    .fill(R(25., bottom, w - 50., 1.), 0., 0x265c79a6);
+                let hint = if !self.over.is_empty() {
+                    "松开加入文件夹".to_owned()
+                } else {
+                    format!("{} 个项目  ·  拖入添加，右键移出", members.len())
+                };
+                self.canvas
+                    .text(R(26., bottom + 2., w - 140., 30.), &hint, 11.5, MUTED, 0, 0);
                 self.button(
-                    R(21., yy, w - 42., 32.),
+                    R(w - 110., bottom + 3., 90., 28.),
                     "dissolve",
                     "解散分组",
                     "group",
                     json!({"action":"dissolve"}),
                     Button::Danger,
                 );
-                yy + 34.
+                bottom + 32.
             }
             "media" => {
                 let m = &d["media"];
@@ -804,7 +869,9 @@ impl View {
         let reveal = self.extra["weather-reveal"].take() == true;
         self.scroll = card.scroll(origin, self.h, self.scroll, reveal);
         let y = origin - self.scroll;
-        let today = Local::now().date_naive();
+        let now = Local::now();
+        self.later(60_002 - now.timestamp_millis().rem_euclid(60000) as u64);
+        let today = now.date_naive();
         let shift = self.extra["month"].as_i64().unwrap_or(0).clamp(-1200, 1200);
         let t = today.with_day(1).unwrap();
         let m = if shift >= 0 {
@@ -941,36 +1008,52 @@ impl View {
                     1,
                 );
             }
-            self.hit(r, &format!("date{i}"), "day", json!(a.to_string()));
+            let date = a.to_string();
+            if list(&d["reminders"]).iter().any(|row| row["day"] == date) {
+                let dot = if holiday.is_some() {
+                    R(r.0 + 2., r.1 + 2., 4., 4.)
+                } else {
+                    R(r.cx() - 2., r.1 + 24., 4., 4.)
+                };
+                self.canvas
+                    .fill(dot, 2., self.canvas.tone(0xffdb600b, 0xffffb574));
+            }
+            self.hit(r, &format!("date{i}"), "day", json!(date));
         }
         let weekday = ["一", "二", "三", "四", "五", "六", "日"]
             [selected_day.weekday().num_days_from_monday() as usize];
         let card_top = y + WeatherCard::TOP;
         let y = card_top - 36.;
 
-        self.canvas.text(
-            R(25., y + 1., w - 50., 34.),
-            &format!("{}日  星期{weekday}", selected_day.format("%-m月%-d")),
-            13.5,
-            INK,
-            1,
-            0,
-        );
+        let holiday = holidays::on(selected_day);
+        let crowded =
+            holiday.is_some_and(|h| h.also.is_some()) && schedule_tag(selected_day).is_some();
+        let caption = if crowded {
+            selected_day.format("%-m月%-d日").to_string()
+        } else {
+            format!("{}日  星期{weekday}", selected_day.format("%-m月%-d"))
+        };
+        self.canvas
+            .text(R(25., y + 1., w - 50., 34.), &caption, 13.5, INK, 1, 0);
         let schedule = schedule_tag(selected_day);
-        let mut x = 145.;
+        let distance = crate::model::reminders::relative(selected_day, today);
+        let distance_width = self.canvas.bar_width(&distance, false).max(30.) + 6.;
+        let distance_x = w - 58. - distance_width;
+        let mut x = if crowded { 95. } else { 137. };
         if let Some((_, caption, ink, bg)) = schedule {
             let tag = R(x, y + 7., 36., 22.);
             self.canvas.fill(tag, 11., self.canvas.tone(bg, 0xff3a3f62));
             self.canvas.text(tag, caption, 12., ink, 1, 1);
             x += 40.;
         }
-        if let Some(h) = holidays::on(selected_day) {
+        if let Some(h) = holiday {
             let (names, size) = match h.also {
                 Some(other) if schedule.is_some() => (format!("{}·{other}", h.name), 11.),
                 Some(other) => (format!("{} · {other}", h.name), 12.),
                 None => (h.name.to_owned(), 12.),
             };
-            let width = (names.chars().count() as f32 * size + 14.).min(w - 105. - x);
+            let width =
+                (names.chars().count() as f32 * size + 14.).min((distance_x - x - 3.).max(1.));
             let tag = R(x, y + 7., width, 22.);
             self.canvas
                 .fill(tag, 11., self.canvas.tone(0xffffe6eb, 0x33ff5068));
@@ -985,13 +1068,38 @@ impl View {
             self.call("weather-day", json!(day));
         }
         self.canvas.text(
-            R(w - 119., y + 1., 92., 34.),
-            &selected_day.format("%Y.%m.%d").to_string(),
-            11.5,
-            MUTED,
-            4,
+            R(distance_x, y + 1., distance_width, 34.),
+            &distance,
+            12.,
+            if selected_day < today { MUTED } else { BLUE },
+            1,
             2,
         );
+        let bell = R(w - 53., y + 2., 32., 32.);
+        let saved = list(&d["reminders"]).iter().any(|r| r["day"] == day);
+        self.canvas.fill(
+            bell.pad(3.),
+            13.,
+            if self.hot(bell) || saved {
+                BLUE
+            } else {
+                0x201877ff
+            },
+        );
+        self.icon(
+            bell,
+            "desktop",
+            16.,
+            if self.hot(bell) || saved { WHITE } else { BLUE },
+        );
+        if !saved && selected_day >= today {
+            let x = bell.cx() + 7.;
+            let cy = bell.cy() - 6.;
+            self.canvas.fill(R(x - 4., cy - 4., 8., 8.), 4., BLUE);
+            self.canvas.line((x - 2., cy), (x + 2., cy), 1.2, WHITE);
+            self.canvas.line((x, cy - 2.), (x, cy + 2.), 1.2, WHITE);
+        }
+        self.hit(bell, "reminder", "reminder-open", json!(day));
         let scene = self.extra["search"] != true
             && !city.is_empty()
             && self.extra["weather-day"]["max"].is_number()

@@ -124,6 +124,13 @@ impl App {
                 self.drag(req, strings(&arg));
                 return Ok(());
             }
+            "countdown" if r(Mode::Timer) => self.countdown(s),
+            "island-countdown"
+                if role == Finder && self.store.island() && matches!(s, "pause" | "resume") =>
+            {
+                self.countdown(s)
+            }
+            "calendar-reminder" if r(Mode::Calendar) => result = self.edit_reminder(&arg),
             "power" if r(Mode::Power) => {
                 self.power(req, &arg);
                 return Ok(());
@@ -162,7 +169,15 @@ impl App {
             }
             "unpreview" if role == Dock => self.unpreview(),
             "add" if matches!(role, Dock | Settings) => self.add_pin()?,
-            "drop" if role == Dock => self.pin(strings(&arg)),
+            "drop" if role == Dock => {
+                let join = arg["join"].as_str().map(str::to_owned);
+                self.pin_into(strings(arg.get("paths").unwrap_or(&arg)), join);
+            }
+            "drop" if r(Mode::Group) => {
+                if let Some(id) = self.ui.panel.as_ref().and_then(|p| p.group.clone()) {
+                    self.pin_into(strings(&arg), Some(id));
+                }
+            }
             "settings-link" if role == Finder => self.settings_link(s)?,
             "center-action" if r(Mode::Controls) => self.center_action(s)?,
             "system"
@@ -243,10 +258,11 @@ impl App {
                 self.review_update(self.ui.updates["available"].is_null())?
             }
             "appearance" if role == Finder => {
-                let theme = if self.store.text("theme") == "night" {
-                    "dawn"
-                } else {
-                    "night"
+                let theme = match self.store.text("theme") {
+                    "sea" => "moon",
+                    "moon" | "matte" => "sea",
+                    "night" => "dawn",
+                    _ => "night",
                 };
                 result = json!(self.change(&json!({"theme":theme}))?);
             }
