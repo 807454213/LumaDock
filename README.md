@@ -2,9 +2,9 @@
 
 Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口预览、音乐、日历、设备和临时文件放在桌面上下两端。
 
-**[下载 v0.20.0 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.20.0/LumaDock-0.20.0-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.20.0/LumaDock-0.20.0-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
+**[下载 v0.20.1 免安装版](https://github.com/807454213/LumaDock/releases/download/v0.20.1/LumaDock-0.20.1-win-x64.zip)** · [SHA-256 校验值](https://github.com/807454213/LumaDock/releases/download/v0.20.1/LumaDock-0.20.1-win-x64.zip.sha256) · [使用说明](docs/usage.md) · [历次发行](https://github.com/807454213/LumaDock/releases)
 
-## v0.20.0 分体玻璃与夜航
+## v0.20.1 分体玻璃与自动隐藏
 
 ![夜航玻璃顶部栏，左侧常用入口、中间灵动岛、右侧设备状态](docs/images/duo-moon-bar.png)
 
@@ -18,7 +18,18 @@ Windows 10 / 11 x64 的桌面 Dock 和透明顶部栏。把常用应用、窗口
 
 - **计时与提醒**　在控制中心启动倒计时，悬停灵动岛即可暂停或继续。在日历选中日期，点击铃铛添加定时提醒。
 - **Dock 文件夹**　把桌面快捷方式拖入 Dock 即可固定。拖到另一个固定应用的中心稍停，即可归到一起。
-- **顶部栏**　全屏或最大化时自动收起。指针移到屏幕顶边可临时唤醒，移开后再次收起。
+- **自动隐藏**　全屏或最大化时，顶部栏自动收起。鼠标在顶边或 Dock 所在边缘短暂停留约 0.1 秒即可唤醒。快速掠过不会触发，打开面板时对应的栏会保持显示。
+
+### 版本选择
+
+日常使用推荐 **[v0.20.1](https://github.com/807454213/LumaDock/releases/tag/v0.20.1)**。旧版供回退和对照，其他版本的源码保留在 [Tags](https://github.com/807454213/LumaDock/tags)。
+
+| 版本 | 代表性变化 |
+| --- | --- |
+| [v0.19.7](https://github.com/807454213/LumaDock/releases/tag/v0.19.7) | 晨光与夜色，保留整条顶部栏和一体式 Dock |
+| [v0.18.0](https://github.com/807454213/LumaDock/releases/tag/v0.18.0) | 首个 Rust 原生正式版，免安装包缩小至约 1.9 MiB |
+| [v0.17.5](https://github.com/807454213/LumaDock/releases/tag/v0.17.5) | 最后一个 Electron 正式版，保留经典玻璃界面 |
+| [v0.8.0](https://github.com/807454213/LumaDock/releases/tag/v0.8.0) | 最早公开版，提供应用启动、窗口预览和设备控制 |
 
 ## v0.19.7 晨光与夜色
 

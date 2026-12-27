@@ -54,6 +54,11 @@ impl App {
         if let Some(old) = self.ui.panel.take() {
             self.readers(Some(old.mode), None);
             self.destroy(Role::Quick);
+            // A temporary focus gap while the panel owned focus was ignored.
+            // Recheck once after closing, even if the shell sends no new hook.
+            if self.desktop.foreground_hwnd != 0 && !self.closing {
+                self.schedule(Timer::Frame, 0);
+            }
             self.mark(Role::Finder);
         }
     }

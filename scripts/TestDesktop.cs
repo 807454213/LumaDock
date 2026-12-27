@@ -24,13 +24,13 @@ public static class LumaTestDesktop {
   [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr handle,out int code);
   class Metrics {
     internal int parent;
-    internal long pws, bytes;
+    internal long pws, bytes, cpu;
     internal string image;
   }
   // SYSTEM_PROCESS_INFORMATION, x64. Compare the counters against the process
   // performance provider on first use. Reading one snapshot also catches helpers
   // which exit while the parent tree is being resolved.
-  static void Sample(int root, string phase, int index, System.IO.StreamWriter output) {
+  static void Sample(int root, string phase, int index, System.IO.StreamWriter output, bool measureCpu) {
     if(IntPtr.Size!=8)throw new PlatformNotSupportedException("Use an x64 PowerShell process.");
     var procs=new System.Collections.Generic.Dictionary<int,Metrics>();
     int length=0, size=2<<20;
@@ -47,7 +47,9 @@ public static class LumaTestDesktop {
           procs[pid]=new Metrics{
             parent=Marshal.ReadInt32(row,88),
             image=Marshal.ReadIntPtr(row,64)==IntPtr.Zero?"":Marshal.PtrToStringUni(Marshal.ReadIntPtr(row,64),Marshal.ReadInt16(row,56)/2),
-            pws=Marshal.ReadInt64(row,8),bytes=Marshal.ReadInt64(row,200)
+            pws=Marshal.ReadInt64(row,8),bytes=Marshal.ReadInt64(row,200),
+            // x64 SYSTEM_PROCESS_INFORMATION UserTime + KernelTime in 100 ns units.
+            cpu=measureCpu ? Marshal.ReadInt64(row,40)+Marshal.ReadInt64(row,48) : 0
           };
           step=Marshal.ReadInt32(row);
           if(step<208)break;
@@ -60,7 +62,9 @@ public static class LumaTestDesktop {
       for(int n=0;n<32&&id>0&&procs.ContainsKey(id);n++){
         if(id==root){
           var q=pair.Value;
-          output.WriteLine("{0},{1},{2},{3},{4},{5},{6}",index,phase,pair.Key,q.parent,q.image,q.pws,q.bytes);
+          output.Write("{0},{1},{2},{3},{4},{5},{6}",index,phase,pair.Key,q.parent,q.image,q.pws,q.bytes);
+          if(measureCpu)output.Write(",{0},{1}",q.cpu,DateTime.UtcNow.Ticks);
+          output.WriteLine();
           break;
         }
         id=procs[id].parent;
@@ -84,7 +88,8 @@ public static class LumaTestDesktop {
         Console.WriteLine("Test desktop process: "+child.pid);
         using(var writer=new System.IO.StreamWriter(System.IO.Path.Combine(report, "samples.csv"))){
           int n=0;
-          writer.WriteLine("sample,phase,id,parent,name,pws,bytes");
+          bool measureCpu=args.Contains("--edge-check");
+          writer.WriteLine("sample,phase,id,parent,name,pws,bytes"+(measureCpu?",cpu,ts":""));
           var timer=System.Diagnostics.Stopwatch.StartNew();
           while(WaitForSingleObject(child.process,500)==258){
             if(timer.Elapsed.TotalSeconds>timeout) throw new TimeoutException("Test did not exit");
@@ -97,7 +102,7 @@ public static class LumaTestDesktop {
               using (var reader = new StreamReader(marker)) phase=reader.ReadToEnd().Trim();
               if (phase.Length==0) continue;
             } catch(IOException) {}
-            Sample(child.pid,phase,n++,writer);
+            Sample(child.pid,phase,n++,writer,measureCpu);
           }
           int code;
           if(GetExitCodeProcess(child.process,out code)&&code!=0)throw new InvalidOperationException("Test exit code "+code);

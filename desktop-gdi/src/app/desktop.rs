@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::visibility::{BarReveal, Foreground};
+use crate::model::visibility::{BarReveal, EdgeDwell, Foreground};
 use crate::services::icons;
 
 pub(super) struct Desktop {
@@ -14,12 +14,16 @@ pub(super) struct Desktop {
     frame_busy: bool,
     frame_again: bool,
     foreground: Foreground,
+    pending_frame: Option<(Foreground, usize)>,
+    dock_edge: EdgeDwell,
     pub(super) foreground_hwnd: usize,
     reveal: BarReveal,
     pub(super) tucked: bool,
     pub(super) hovered: bool,
     pub(super) last_inside: Instant,
     sliding: bool,
+    #[cfg(feature = "verification")]
+    test_pointer: Option<(f64, f64)>,
 }
 impl Desktop {
     pub fn new(screen: Monitor) -> Self {
@@ -35,12 +39,17 @@ impl Desktop {
             frame_busy: false,
             frame_again: false,
             foreground: Foreground::default(),
+            pending_frame: None,
+            dock_edge: EdgeDwell::default(),
             foreground_hwnd: 0,
             reveal: BarReveal::default(),
             tucked: false,
             hovered: false,
             last_inside: Instant::now(),
             sliding: false,
+            #[cfg(feature = "verification")]
+            test_pointer: (crate::switch("--edge-check") || crate::switch("--dock-hide-check"))
+                .then_some((-800., -800.)),
         }
     }
 }
@@ -72,9 +81,18 @@ impl App {
             || next.bounds != self.desktop.screen.bounds
             || next.scale != self.desktop.screen.scale
         {
-            self.desktop.foreground = Foreground::default();
-            self.desktop.foreground_hwnd = 0;
-            self.desktop.reveal = BarReveal::default();
+            self.desktop.dock_edge = EdgeDwell::default();
+            // A DPI refresh or fallback display ID can retain the same physical
+            // bounds. Preserve overlay mode through layout() and reserve().
+            if next.bounds != self.desktop.screen.bounds {
+                self.cancel(Timer::SettleFrame);
+                self.desktop.pending_frame = None;
+                self.desktop.foreground = Foreground::default();
+                self.desktop.foreground_hwnd = 0;
+                self.desktop.reveal = BarReveal::default();
+            } else {
+                self.desktop.reveal.cancel_dwell();
+            }
         }
         self.desktop.screen = next.clone();
         self.ui.displays = screens
@@ -88,7 +106,11 @@ impl App {
         self.reserve(false);
         self.unpreview();
         let m = self.desktop.screen.clone();
-        self.ui.dock = Dock::new(&self.store, m.work(), self.ui.items.len());
+        let dock = Dock::new(&self.store, m.work(), self.ui.items.len());
+        if dock != self.ui.dock {
+            self.desktop.dock_edge = EdgeDwell::default();
+        }
+        self.ui.dock = dock;
         self.ensure(Role::Dock, m.px(self.ui.dock.rect()), None)?;
         self.region();
         self.mark(Role::Dock);
@@ -333,14 +355,19 @@ impl App {
             return;
         }
         self.desktop.frame_busy = true;
-        self.win_cmd("front-frame", |app, f| {
+        let screen = self.desktop.screen.bounds;
+        self.win_cmd("front-frame", move |app, f| {
             app.desktop.frame_busy = false;
             let redo = std::mem::take(&mut app.desktop.frame_again);
+            if screen != app.desktop.screen.bounds {
+                app.request_frame();
+                return;
+            }
             app.update_frame(&f);
             app.tick_pointer();
             if app.desktop.foreground.fullscreen && !app.desktop.tucked && app.ui.panel.is_none() {
                 if let Some(win) = app.shell.windows.get(&Role::Finder) {
-                    win.keep_above(f["hwnd"].as_u64().unwrap_or_default() as usize);
+                    win.keep_above(app.desktop.foreground_hwnd);
                 }
             }
             if redo {
@@ -348,16 +375,37 @@ impl App {
             }
         });
     }
-    fn update_frame(&mut self, f: &Value) {
-        if f["pid"] == std::process::id() && self.ui.panel.is_some() {
+    pub(super) fn update_frame(&mut self, f: &Value) {
+        if self.ui.panel.is_some() && (f.is_null() || f["pid"] == std::process::id()) {
+            // A popup taking focus can produce a brief null frame first.
+            if self
+                .desktop
+                .pending_frame
+                .is_some_and(|(state, _)| state == Foreground::default())
+            {
+                self.desktop.pending_frame = None;
+                self.cancel(Timer::SettleFrame);
+            }
             return;
         }
-        self.desktop.foreground = Foreground::read(f, self.desktop.screen.bounds);
-        self.desktop.foreground_hwnd = if self.desktop.foreground.hides_bar(false) {
+        let next = Foreground::read(f, self.desktop.screen.bounds);
+        let hwnd = if next.hides_bar(false) {
             f["hwnd"].as_u64().unwrap_or_default() as usize
         } else {
             0
         };
+        // Fullscreen transitions often briefly report a windowed frame or no
+        // foreground at all. Only a stable change may resize the work area.
+        if next == self.desktop.foreground {
+            self.desktop.pending_frame = None;
+            self.cancel(Timer::SettleFrame);
+            self.desktop.foreground_hwnd = hwnd;
+            return;
+        }
+        let previous = self.desktop.pending_frame.replace((next, hwnd));
+        if previous.is_none_or(|(state, _)| state != next) {
+            self.schedule(Timer::SettleFrame, if f.is_null() { 160 } else { 65 });
+        }
     }
     pub(super) fn unpreview(&mut self) {
         self.win_cmd("unpreview", |_, _| {});
@@ -392,6 +440,10 @@ impl App {
     }
     pub(super) fn tick_pointer(&mut self) {
         if self.paths.test {
+            #[cfg(feature = "verification")]
+            if let Some((x, y)) = self.desktop.test_pointer {
+                self.pointer_at(x, y);
+            }
             return;
         }
         let (x, y) = self.pointer();
@@ -423,11 +475,10 @@ impl App {
             m.bounds.width,
             (self.overlay_bar().height * m.scale).round(),
         );
-        let engaged = self.ui.panel.is_some()
-            || self.actions.dragging
-            || (overlay
-                && !self.desktop.tucked
-                && self
+        let engaged = !self.desktop.tucked
+            && (self.ui.panel.as_ref().is_some_and(|p| !p.from_dock)
+                || self.actions.dragging
+                || self
                     .shell
                     .windows
                     .get(&Role::Finder)
@@ -462,26 +513,44 @@ impl App {
         }
     }
     pub(super) fn pointer_at(&mut self, x: f64, y: f64) {
+        #[cfg(feature = "verification")]
+        if self.desktop.test_pointer.is_some() {
+            self.desktop.test_pointer = Some((x, y));
+        }
         self.sync_top_bar_at((x, y));
         let g = self.ui.dock;
+        let m = &self.desktop.screen;
+        let left = self.store.text("position") == "left";
+        let hit = g.hit(left, self.ui.hidden, self.desktop.hovered);
+        let inside = g.pointer_hit(m, (x, y), hit, left, self.desktop.foreground.fullscreen);
         let (x, y) = (x - g.x, y - g.y);
         let near = x >= -64. && y >= -64. && x <= g.w + 64. && y <= g.h + 64.;
-        let inside = g
-            .hit(
-                self.store.text("position") == "left",
-                self.ui.hidden,
-                self.desktop.hovered,
-            )
-            .contains(x, y);
-        if inside || self.ui.panel.as_ref().is_some_and(|p| p.from_dock) {
-            self.desktop.last_inside = Instant::now();
+        let now = Instant::now();
+        let engaged = self.ui.panel.as_ref().is_some_and(|p| p.from_dock)
+            || (!self.ui.hidden
+                && self
+                    .shell
+                    .windows
+                    .get(&Role::Dock)
+                    .is_some_and(|w| w.has_capture()));
+        let wake = self.desktop.dock_edge.ready(
+            (inside && self.ui.hidden).then_some(if g.side { y } else { x }),
+            now,
+        );
+        if wake || engaged || (inside && !self.ui.hidden) {
+            self.desktop.last_inside = now;
         }
         if !inside && self.desktop.hovered {
             self.hover(false);
         }
         let hide = (self.store.on("hide") || self.desktop.foreground.fullscreen)
-            && self.desktop.last_inside.elapsed() > Duration::from_millis(650);
+            && if self.ui.hidden {
+                !wake && !engaged
+            } else {
+                now.duration_since(self.desktop.last_inside) > Duration::from_millis(650)
+            };
         if self.ui.hidden != hide {
+            self.desktop.dock_edge = EdgeDwell::default();
             self.ui.hidden = hide;
             if hide {
                 self.unpreview();
@@ -537,6 +606,18 @@ impl App {
             Timer::Pointer => self.tick_pointer(),
             Timer::Windows => self.refresh_windows(),
             Timer::Frame => self.request_frame(),
+            Timer::SettleFrame => {
+                if let Some((state, hwnd)) = self.desktop.pending_frame.take() {
+                    self.desktop.foreground = state;
+                    self.desktop.foreground_hwnd = hwnd;
+                    #[cfg(feature = "verification")]
+                    if self.paths.test && self.desktop.test_pointer.is_none() {
+                        self.pointer_at(-800., -800.);
+                        return Ok(());
+                    }
+                    self.tick_pointer();
+                }
+            }
             Timer::Layout => {
                 self.select_screen(platform::monitors());
                 self.layout()?;

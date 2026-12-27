@@ -24,6 +24,40 @@ mod appbar;
 mod catalog;
 mod thumbnail;
 
+// The isolated desktop cannot take foreground focus from the user.
+// Exercise the real Win32 monitor, style and client bounds queries there.
+#[cfg(feature = "verification")]
+pub fn fixture_frame(bounds: Rect, full: bool) -> Result<Value> {
+    unsafe {
+        let inset = if full { 0 } else { 40 };
+        let hwnd = CreateWindowExW(
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            w!("STATIC"),
+            null(),
+            WS_POPUP | WS_VISIBLE,
+            bounds.x as i32 + inset,
+            bounds.y as i32 + inset,
+            bounds.width as i32 - 2 * inset,
+            bounds.height as i32 - 2 * inset,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        );
+        if hwnd.is_null() {
+            return Err(last_error());
+        }
+        let mut value = catalog::frame_for(hwnd);
+        DestroyWindow(hwnd);
+        if value["fullscreen"] != full {
+            return Err("unexpected Win32 fullscreen classification".into());
+        }
+        // This real fixture window shares our process. Model an external owner.
+        value["pid"] = json!(0);
+        Ok(value)
+    }
+}
+
 const BAR_EVENT: u32 = WM_APP + 127;
 const DISPLAY_ON: u32 = WM_APP + 128;
 const EXPLORER: u32 = WM_APP + 129;

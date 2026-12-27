@@ -1,6 +1,6 @@
 # A separate window station desktop, a private profile and read-only devices.
 # All output is confined to a new subdirectory of checks/.
-param([ValidateSet("electron","desktop","smoke","drag","dock","stress","electron-stress")][string]$Mode="desktop", [switch]$Flat,[switch]$Dev,[string]$ExePath,[string]$ElectronRoot,[switch]$Music,[switch]$Compat,[switch]$LongIdle,[switch]$Warp)
+param([ValidateSet("electron","desktop","smoke","drag","dock","edges","stress","electron-stress")][string]$Mode="desktop", [switch]$Flat,[switch]$Dev,[string]$ExePath,[string]$ElectronRoot,[switch]$Music,[switch]$Compat,[switch]$LongIdle,[switch]$Warp)
 $ErrorActionPreference='Stop'
 $electron=$Mode -in @('electron','electron-stress')
 $stress=$Mode -in @('stress','electron-stress')
@@ -30,6 +30,7 @@ if ($electron) {
   if(-not $ExePath){$ExePath=Join-Path $root "desktop-gdi\target\$build\LumaDock.exe"}
   $exe=(Resolve-Path -LiteralPath $ExePath).Path
   $line=if($Mode -eq 'smoke') {'LumaDock.exe --smoke-test'} else {'LumaDock.exe --benchmark'}
+  if ($Mode -eq 'edges') {$line='LumaDock.exe --smoke-test --edge-check'}
   if ($Mode -eq 'drag') {$line+=' --drag-benchmark'}
   if ($Mode -eq 'dock') {$line+=' --dock-benchmark'}
   if ($Compat) {$line+=' --compat-helpers'}
@@ -90,6 +91,25 @@ if ($Mode -in @('dock','drag')) {
 $all=Import-Csv -LiteralPath (Join-Path $dir 'samples.csv')
 $phases=if ($stress) { @('idle','switch1','after12','switch2','after24') } else { @('idle','calendar','closed30') }
 if ($LongIdle) {$phases+=@('switch3','after36','switch4','after48','idle120')}
+if ($Mode -eq 'edges') {
+  $phases=@('idle')
+  $cases=Get-Content -LiteralPath (Join-Path $dir 'edges.json') -Raw -Encoding UTF8|ConvertFrom-Json
+  $cases|Group-Object case|ForEach-Object{
+    $group=$_.Group
+    [pscustomobject]@{scenario=$_.Name; total=$_.Count; passed=@($group|Where-Object ok).Count
+      barChanges=($group|ForEach-Object{$_.transitions[0]}) -join ','
+      dockChanges=($group|ForEach-Object{$_.transitions[1]}) -join ','
+      barMs=($group|ForEach-Object{$_.ms[0]}) -join ','
+      dockMs=($group|ForEach-Object{$_.ms[1]}) -join ','}
+  }|Format-Table -AutoSize
+  $idle=@($all|Where-Object phase -eq 'idle')
+  if($idle.Count -lt 2){throw 'No idle interval'}
+  $cpu=0.0
+  foreach($proc in ($idle|Group-Object id)){
+    $cpu+=[long]$proc.Group[-1].cpu-[long]$proc.Group[0].cpu
+  }
+  [pscustomobject]@{idleCpuPercentOfOneCore=[Math]::Round(100*$cpu/([long]$idle[-1].ts-[long]$idle[0].ts),3)}|Format-List
+}
 foreach ($phase in $phases){
   $sums=@($all|Where-Object phase -eq $phase|Group-Object sample|ForEach-Object{
      [pscustomobject]@{ pws=($_.Group|Measure-Object -Property pws -Sum).Sum/1MB; bytes=($_.Group|Measure-Object -Property bytes -Sum).Sum/1MB }

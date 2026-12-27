@@ -27,15 +27,39 @@ impl Foreground {
 
 use std::time::{Duration, Instant};
 
+/// A single short pass or a moving pointer along an edge is not a request.
+/// Only the hidden state uses this gate; visible controls remain immediate.
+#[derive(Default)]
+pub(crate) struct EdgeDwell(Option<(Instant, f64)>);
+impl EdgeDwell {
+    pub fn ready(&mut self, axis: Option<f64>, now: Instant) -> bool {
+        let Some(axis) = axis else {
+            self.0 = None;
+            return false;
+        };
+        let (start, origin) = *self.0.get_or_insert((now, axis));
+        if (axis - origin).abs() > 18. {
+            self.0 = Some((now, axis));
+            return false;
+        }
+        now.duration_since(start) >= Duration::from_millis(95)
+    }
+}
+
 /// Overlay mode releases the Windows work area just once. Peeking only
 /// changes visibility, so the maximized window behind the bar never resizes.
 #[derive(Default)]
 pub(crate) struct BarReveal {
     pub overlay: bool,
     last_hold: Option<Instant>,
+    dwell: EdgeDwell,
 }
 
 impl BarReveal {
+    pub fn cancel_dwell(&mut self) {
+        self.dwell = EdgeDwell::default();
+    }
+
     pub fn tucked_at(
         &mut self,
         overlay: bool,
@@ -44,16 +68,21 @@ impl BarReveal {
         engaged: bool,
         now: Instant,
     ) -> bool {
-        self.overlay = overlay;
         if !overlay {
-            self.last_hold = None;
+            *self = Self::default();
             return false;
         }
+        self.overlay = true;
         // Physical pixels relative to the selected monitor. Only the very
         // top edge can start a peek; the whole bar can maintain it.
         let (x, y) = pointer;
         let inside = bar.contains(x, y);
-        if engaged || (inside && (y < bar.y + 2. || self.last_hold.is_some())) {
+        let wake = self.dwell.ready(
+            (inside && y < bar.y + 2. && self.last_hold.is_none()).then_some(x),
+            now,
+        );
+        if engaged || wake || (inside && self.last_hold.is_some()) {
+            self.cancel_dwell();
             self.last_hold = Some(now);
         } else if self
             .last_hold
@@ -86,14 +115,17 @@ mod tests {
         for pos in [(-1., 0.), (1920., 0.), (100., -1.), (100., 2.), (400., 30.)] {
             assert!(peek.tucked_at(true, bar, pos, false, now));
         }
-        assert!(!peek.tucked_at(true, bar, (1919., 0.), false, now));
+        assert!(peek.tucked_at(true, bar, (1919., 0.), false, now));
+        assert!(peek.tucked_at(true, bar, (1919., 0.), false, tick(80)));
+        assert!(!peek.tucked_at(true, bar, (1919., 0.), false, tick(100)));
         assert!(!peek.tucked_at(true, bar, (600., 58.), false, tick(500)));
         assert!(!peek.tucked_at(true, bar, (600., 60.), false, tick(600)));
         assert!(!peek.tucked_at(true, bar, (600., 15.), false, tick(650)));
         assert!(peek.tucked_at(true, bar, (600., 90.), false, tick(850)));
         assert!(peek.overlay);
         assert!(peek.tucked_at(true, bar, (600., 15.), false, tick(900)));
-        assert!(!peek.tucked_at(true, bar, (600., 1.), false, tick(950)));
+        assert!(peek.tucked_at(true, bar, (600., 1.), false, tick(950)));
+        assert!(!peek.tucked_at(true, bar, (600., 1.), false, tick(1050)));
     }
 
     #[test]
@@ -102,7 +134,14 @@ mod tests {
         let bar = Rect::new(0., 0., 1920., 39.);
         let now = Instant::now();
         let outside = (100., 400.);
-        assert!(!peek.tucked_at(true, bar, (100., 0.), false, now));
+        assert!(peek.tucked_at(true, bar, (100., 0.), false, now));
+        assert!(!peek.tucked_at(
+            true,
+            bar,
+            (100., 0.),
+            false,
+            now + Duration::from_millis(105)
+        ));
         let later = now + Duration::from_secs(10);
         assert!(!peek.tucked_at(true, bar, outside, true, later));
         assert!(peek.overlay);
@@ -113,6 +152,13 @@ mod tests {
             false,
             later + Duration::from_millis(250)
         ));
+        assert!(peek.tucked_at(
+            true,
+            bar,
+            (100., 0.),
+            false,
+            later + Duration::from_millis(900)
+        ));
         assert!(!peek.tucked_at(true, bar, (100., 0.), false, later + Duration::from_secs(1)));
         assert!(!peek.tucked_at(false, bar, outside, false, later + Duration::from_secs(1)));
         assert!(!peek.overlay);
@@ -122,6 +168,45 @@ mod tests {
             (100., 20.),
             false,
             later + Duration::from_secs(1)
+        ));
+    }
+
+    #[test]
+    fn crossing_an_edge_or_changing_monitor_cannot_accumulate_a_hold() {
+        let mut d = EdgeDwell::default();
+        let start = Instant::now();
+        for (axis, ms) in [
+            (Some(3.), 0),
+            (Some(28.), 65),
+            (Some(58.), 120),
+            (None, 180),
+            (Some(58.), 200),
+            (Some(59.), 285),
+        ] {
+            assert!(!d.ready(axis, start + Duration::from_millis(ms)));
+        }
+        assert!(d.ready(Some(59.), start + Duration::from_millis(300)));
+    }
+
+    #[test]
+    fn dpi_refresh_keeps_overlay_and_discards_unfinished_edge_intent() {
+        let mut bar = BarReveal::default();
+        let area = Rect::new(0., 0., 1920., 39.);
+        let start = Instant::now();
+        let edge = (800., 0.);
+        assert!(bar.tucked_at(true, area, edge, false, start));
+        bar.cancel_dwell();
+        assert!(bar.overlay);
+        assert!(bar.tucked_at(true, area, edge, false, start + Duration::from_millis(100)));
+        assert!(!bar.tucked_at(true, area, edge, false, start + Duration::from_millis(200)));
+        bar.cancel_dwell();
+        assert!(bar.overlay);
+        assert!(!bar.tucked_at(
+            true,
+            area,
+            (800., 20.),
+            false,
+            start + Duration::from_millis(220)
         ));
     }
 

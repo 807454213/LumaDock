@@ -175,7 +175,10 @@ pub(super) fn equal(a: RECT, b: RECT) -> bool {
     (a.top, a.bottom, a.left, a.right) == (b.top, b.bottom, b.left, b.right)
 }
 pub(super) unsafe fn frame() -> Value {
-    let w = GetForegroundWindow();
+    frame_for(GetForegroundWindow())
+}
+
+pub(super) unsafe fn frame_for(w: HWND) -> Value {
     let mut pid = 0;
     if w.is_null()
         || IsIconic(w) != 0

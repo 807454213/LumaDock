@@ -26,6 +26,15 @@ impl App {
                 w.ui.trace_frame();
             }
         }
+        if let Some(e) = &mut c.edge {
+            e.observe([
+                self.shell.windows.get(&Finder).is_some_and(|w| w.visible),
+                self.shell
+                    .windows
+                    .get(&DockRole)
+                    .is_some_and(|w| w.visible && !w.ui.hits.is_empty()),
+            ]);
+        }
         if Instant::now() < c.next {
             return Ok(());
         }
@@ -220,6 +229,50 @@ impl App {
                 if effect.0 == 0 || effect.0 & 2 != 0 || !path.exists() {
                     return Err("invalid Dock drop effect".into());
                 }
+            }
+            Step::Edge(name, expected) => c.edge.as_mut().unwrap().begin(name, expected),
+            Step::TopEdge => self.pointer_at(300., 0.),
+            Step::MonitorRefresh => {
+                let current = self.desktop.screen.clone();
+                let mut fallback = current.clone();
+                fallback.id.push_str("-fallback");
+                self.select_screen(vec![fallback]);
+                self.tick_pointer();
+                self.select_screen(vec![current]);
+                self.tick_pointer();
+            }
+            Step::DockRim => {
+                let g = self.ui.dock;
+                let m = &self.desktop.screen;
+                let left = self.store.text("position") == "left";
+                let (x, y) = g.slot(0, left);
+                if g.side {
+                    self.pointer_at(
+                        if left {
+                            0.
+                        } else {
+                            (m.bounds.width - 1.) / m.scale
+                        },
+                        g.y + y,
+                    );
+                } else {
+                    self.pointer_at(g.x + x, (m.bounds.height - 1.) / m.scale);
+                }
+            }
+            Step::DockCalendar => {
+                self.open_panel(Mode::Calendar, 400., panel::Origin::Dock(None))?
+            }
+            Step::NoAutoHide => {
+                self.change(&json!({"hide":false}))?;
+            }
+            Step::FrameWindow(full) => {
+                let v = platform::observer::fixture_frame(self.desktop.screen.bounds, full)?;
+                self.update_frame(&v);
+                self.tick_pointer();
+            }
+            Step::MissingFrame => {
+                self.update_frame(&Value::Null);
+                self.tick_pointer();
             }
             Step::DockPointer("enable") => {
                 self.change(&json!({"hide":true}))?;
@@ -688,6 +741,16 @@ impl App {
                 }
             }
             Step::End => {
+                if let Some(e) = &mut c.edge {
+                    e.begin("end", [true, true]);
+                    fs::write(
+                        c.dir.join("edges.json"),
+                        serde_json::to_vec_pretty(&e.records)?,
+                    )?;
+                    if e.failed {
+                        return Err("edge regression: inspect edges.json".into());
+                    }
+                }
                 let result = json!({"passed":c.results.len(),"totalMs":c.started.elapsed().as_millis(),"observed":{"dragTrace":{"frames":c.frames,"paintMs":c.paint,"targets":c.changed},"maxDragOverMs":c.max_ole},"timings":c.times,"events":self.actions.events});
                 fs::write(c.dir.join("steps.json"), serde_json::to_vec(&c.results)?)?;
                 fs::write(

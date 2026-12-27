@@ -86,6 +86,7 @@ fn strings(v: &Value) -> Vec<String> {
 enum Timer {
     Pointer,
     Frame,
+    SettleFrame,
     Windows,
     Displays,
     Reserve,
@@ -320,6 +321,7 @@ impl App {
             Timer::Pointer
             | Timer::Region
             | Timer::Frame
+            | Timer::SettleFrame
             | Timer::Windows
             | Timer::Displays
             | Timer::Reserve
@@ -434,13 +436,15 @@ impl App {
                     if let (Role::Dock, crate::ui::Input::Move(x, y)) = (r, &i) {
                         // SetWindowRgn can generate a move at a stationary cursor when
                         // the slide animation exposes the transparent preview area.
-                        // Remember quick edge visits between polls, not the whole HWND.
+                        // Only a sustained physical edge hit can wake the hidden Dock.
+                        if self.ui.hidden {
+                            return Ok(());
+                        }
                         let scale = self.desktop.screen.scale;
-                        let active = self.ui.dock.hit(
-                            self.store.text("position") == "left",
-                            self.ui.hidden,
-                            false,
-                        );
+                        let active =
+                            self.ui
+                                .dock
+                                .hit(self.store.text("position") == "left", false, false);
                         if active.contains(*x as f64 / scale, *y as f64 / scale) {
                             self.desktop.last_inside = Instant::now();
                         }

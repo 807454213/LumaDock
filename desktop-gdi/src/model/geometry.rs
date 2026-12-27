@@ -164,6 +164,42 @@ impl Dock {
             (p.x + offset, p.y + p.height / 2.)
         }
     }
+    /// The work area may stop short of the physical edge (e.g. taskbar).
+    /// Project only the outer strip onto the Dock, never a neighbouring screen.
+    pub fn pointer_hit(
+        self,
+        m: &Monitor,
+        point: (f64, f64),
+        hit: Rect,
+        left: bool,
+        full: bool,
+    ) -> bool {
+        let (x, y) = point;
+        let px = (x * m.scale).round();
+        let py = (y * m.scale).round();
+        if !m.bounds.contains(m.bounds.x + px, m.bounds.y + py) {
+            return false;
+        }
+        let local = (x - self.x, y - self.y);
+        if hit.contains(local.0, local.1) {
+            return true;
+        }
+        if !full {
+            return false;
+        }
+        let rim = 3. * m.scale;
+        if self.side {
+            let at_edge = if left {
+                px < rim
+            } else {
+                px >= m.bounds.width - rim
+            };
+            at_edge && hit.contains(if left { 0. } else { self.w - 1. }, local.1)
+        } else {
+            py >= m.bounds.height - rim && hit.contains(local.0, self.h - 1.)
+        }
+    }
+
     pub fn hit(self, left: bool, hidden: bool, hover: bool) -> Rect {
         let depth = if hover {
             self.depth
@@ -475,6 +511,39 @@ mod tests {
         assert!(!bar
             .intersects(&serde_json::json!({"left":-1920,"right":-1800,"top":-181,"bottom":10})));
     }
+    #[test]
+    fn fullscreen_work_area_gap_and_dpi_seams_are_half_open() {
+        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+            let m = Monitor {
+                id: "test".into(),
+                name: String::new(),
+                primary: false,
+                scale,
+                bounds: Rect::new(-1920., -240., 1920., 1080.),
+                available: Rect::new(-1890., -201., 1847., 998.),
+            };
+            let mut c = Config::default();
+            for pos in ["left", "right", "bottom"] {
+                c.prefs["position"] = Value::from(pos);
+                let g = Dock::new(&c, m.work(), 6);
+                let left = pos == "left";
+                let (x, y) = g.slot(1, left);
+                let edge = |offset: f64| match pos {
+                    "left" => (offset / scale, g.y + y),
+                    "right" => ((1919. - offset) / scale, g.y + y),
+                    _ => (g.x + x, (1079. - offset) / scale),
+                };
+                for hidden in [true, false] {
+                    let hit = g.hit(left, hidden, false);
+                    assert!(!g.pointer_hit(&m, edge(-1.), hit, left, true));
+                    assert!(g.pointer_hit(&m, edge(0.), hit, left, true));
+                    assert!(!g.pointer_hit(&m, edge(0.), hit, left, false));
+                    assert!(!g.pointer_hit(&m, edge(10.), hit, left, true));
+                }
+            }
+        }
+    }
+
     #[test]
     fn popup_follows_rows_and_leaves_room_for_footer_buttons() {
         let mut c = Config::default();

@@ -1,4 +1,5 @@
 //! Native regression and pacing driver. Never part of a distribution build.
+pub mod edges;
 use crate::{model::views::Role, Paths};
 use serde_json::Value;
 use std::{collections::VecDeque, path::PathBuf, time::Instant};
@@ -19,6 +20,14 @@ pub enum Step {
     Leave(bool),
     Move(usize),
     DockPointer(&'static str),
+    Edge(&'static str, [bool; 2]),
+    FrameWindow(bool),
+    MissingFrame,
+    NoAutoHide,
+    TopEdge,
+    DockRim,
+    MonitorRefresh,
+    DockCalendar,
     DockDrag(&'static str, &'static str),
     DockRelease(&'static str),
     DockOffer(Role, &'static str, &'static str),
@@ -41,6 +50,7 @@ pub enum Step {
     End,
 }
 pub struct Check {
+    pub edge: Option<edges::Trace>,
     pub dir: PathBuf,
     pub started: Instant,
     pub next: Instant,
@@ -65,7 +75,10 @@ impl Check {
         let drag = crate::switch("--drag-benchmark");
         let stress = crate::switch("--stress-panels");
         let dock = crate::switch("--dock-benchmark");
-        if crate::switch("--dock-folders-check") {
+        let edge = crate::switch("--edge-check");
+        if edge {
+            edges::queue(&mut q);
+        } else if crate::switch("--dock-folders-check") {
             q.extend([
                 Wait(1300),
                 Check("boot"),
@@ -547,8 +560,16 @@ impl Check {
                     Shot(Dock, blank),
                 ]);
             }
-            // A real visit to the thin edge between pointer polls must still wake it.
-            q.extend([DockPointer("quick-edge"), Wait(320), Check("dock-shown")]);
+            // A one-event edge crossing used to wake the Dock even if the cursor
+            // was already elsewhere on the next poll. A genuine hold must still work.
+            q.extend([
+                DockPointer("quick-edge"),
+                Wait(320),
+                Check("dock-settled"),
+                DockPointer("edge"),
+                Wait(350),
+                Check("dock-shown"),
+            ]);
         } else if crate::switch("--fixes-check") {
             q.extend([
                 Wait(1500),
@@ -1312,6 +1333,7 @@ impl Check {
         }
         q.push_back(End);
         Self {
+            edge: edge.then(edges::Trace::default),
             dir: paths.profile.clone(),
             started: Instant::now(),
             next: Instant::now(),
