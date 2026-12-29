@@ -14,6 +14,8 @@ pub(super) struct Actions {
     pub events: Vec<String>,
 }
 enum Action {
+    Tools,
+    Scenes,
     Preferences,
     Latest,
     Check,
@@ -197,7 +199,18 @@ impl App {
         }
         Ok(())
     }
+    fn action_screen(&self) -> &Monitor {
+        self.screens
+            .others
+            .iter()
+            .find(|m| self.screens.origin == Some(m.window.source))
+            .map_or(&self.desktop.screen, |m| &m.monitor)
+    }
     fn dock_x(&self) -> f64 {
+        if self.screens.origin.is_some() {
+            let m = self.action_screen();
+            return (platform::cursor().0 - m.bounds.x) / m.scale;
+        }
         if self.paths.test {
             self.bar().width / 2.
         } else {
@@ -220,7 +233,11 @@ impl App {
                 panel::Origin::Dock(Some(path.into())),
             );
         }
-        let wins = item["wins"].as_array().cloned().unwrap_or_default();
+        let mut wins = item["wins"].as_array().cloned().unwrap_or_default();
+        if self.store.on("screenFilter") {
+            let m = self.action_screen();
+            wins.retain(|w| screens::local(w, m));
+        }
         if group {
             if self.intercept("group:open") {
                 return Ok(());
@@ -238,17 +255,30 @@ impl App {
             self.toggle(&win["hwnd"]);
             return Ok(());
         }
-        let i = self
-            .ui
-            .items
+        let mut filtered;
+        let items = if self.store.on("screenFilter") {
+            filtered = json!({"items":self.ui.items});
+            screens::filter(&mut filtered, self.action_screen());
+            filtered["items"].as_array().unwrap()
+        } else {
+            &self.ui.items
+        };
+        let i = items
             .iter()
             .position(|it| {
                 pins::leaves(std::slice::from_ref(it)).any(|entry| entry["path"] == path)
             })
             .unwrap_or_default();
-        let (x, y) = self.ui.dock.slot(i, self.store.text("position") == "left");
-        let scale = self.desktop.screen.scale;
-        let owner = self.shell.hwnd(Role::Dock) as usize;
+        let scale = self.action_screen().scale;
+        let (geo, owner) = self
+            .screens
+            .others
+            .iter()
+            .find(|m| self.screens.origin == Some(m.window.source))
+            .map_or((self.ui.dock, self.shell.hwnd(Role::Dock) as usize), |m| {
+                (m.geo, m.window.hwnd as usize)
+            });
+        let (x, y) = geo.slot(i, self.store.text("position") == "left");
         let id = string(&win["hwnd"]);
         if !self.intercept("animate") {
             self.win_cmd(
@@ -279,20 +309,29 @@ impl App {
             self.reply(reply, false);
             return;
         }
-        let handle = self.shell.hwnd(Role::Dock) as usize;
+        let (handle, scale) = self
+            .screens
+            .others
+            .iter()
+            .find(|m| m.window.source == reply.source)
+            .map(|m| (m.window.hwnd as usize, m.monitor.scale))
+            .unwrap_or((
+                self.shell.hwnd(Role::Dock) as usize,
+                self.desktop.screen.scale,
+            ));
         let coords = v["rect"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|n| {
-                (n.as_f64().unwrap() * self.desktop.screen.scale)
-                    .round()
-                    .to_string()
-            })
+            .map(|n| (n.as_f64().unwrap() * scale).round().to_string())
             .collect::<Vec<_>>()
             .join(" ");
         self.win_cmd(
-            format!("preview {} {handle} {coords}", string(id)),
+            format!(
+                "preview {} {handle} {coords}{}",
+                string(id),
+                if v["more"] == true { " more" } else { "" }
+            ),
             move |app, res| {
                 #[cfg(feature = "verification")]
                 if app.paths.test {
@@ -302,7 +341,7 @@ impl App {
             },
         );
     }
-    fn launch_item(&mut self, path: &str) {
+    pub(super) fn launch_item(&mut self, path: &str) {
         let Some(item) = self.ui.item(path).filter(|v| !v["members"].is_array()) else {
             return;
         };
@@ -427,7 +466,9 @@ impl App {
                 rows.push(Row::item(add(OpenGroup), "打开分组"));
                 rows.push(Row::item(add(Dissolve), "解散分组并保留应用"));
             } else {
-                for w in it["wins"].as_array().into_iter().flatten() {
+                for w in it["wins"].as_array().into_iter().flatten().filter(|w| {
+                    !self.store.on("screenFilter") || screens::local(w, self.action_screen())
+                }) {
                     rows.push(Row::item(
                         add(Toggle(w["hwnd"].clone())),
                         string(&w["title"]).chars().take(65).collect::<String>(),
@@ -473,6 +514,8 @@ impl App {
             }
         } else {
             rows.push(Row::item(add(Preferences), "Luma Dock 设置…"));
+            rows.push(Row::item(add(Tools), "效率工具与搜索…"));
+            rows.push(Row::item(add(Scenes), "切换工作场景…"));
             if let Some(v) = self.ui.updates["available"]["version"].as_str() {
                 rows.push(Row::item(add(Latest), format!("更新至 v{v}…")));
             }
@@ -525,6 +568,8 @@ impl App {
         }
         match commands.swap_remove(idx - 1) {
             Preferences => self.preferences(None)?,
+            Tools => self.preferences(Some("plus"))?,
+            Scenes => self.scenes()?,
             Latest => self.review_update(false)?,
             Check => self.review_update(true)?,
             Add => self.add_pin()?,

@@ -117,6 +117,9 @@ fn valid_pref(key: &str, v: &Value) -> bool {
     let s = v.as_str().unwrap_or_default();
     let range = |min: u64, max: u64| v.as_u64().is_some_and(|x| (min..=max).contains(&x));
     match key {
+        "downloadLink" | "hoverDetails" | "dragWake" | "islandFloat" | "quietAlerts"
+        | "autoAudio" | "rememberLevel" | "lowBattery" | "screenFilter" | "followDock"
+        | "multiDock" | "micKey" | "queryKey" | "quietHours" | "showStats" => v.is_boolean(),
         "barLayout" => valid_layout(v),
         "display" => !s.is_empty() && s.len() <= 512 && !s.contains('\0'),
         "folderShortcut" => s == "off" || SHORTCUTS.iter().any(|k| k == s),
@@ -187,7 +190,7 @@ pub struct Config {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub calendar_reminders: Vec<reminders::Reminder>,
     #[serde(flatten)]
-    extra: BTreeMap<String, Value>,
+    pub(crate) extra: BTreeMap<String, Value>,
 }
 impl Default for Config {
     fn default() -> Self {

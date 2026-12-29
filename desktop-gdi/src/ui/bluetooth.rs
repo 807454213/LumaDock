@@ -203,7 +203,20 @@ impl View {
                 0,
                 0,
             );
-            if let Some(level) = percent(t) {
+            if connected && t["levels"].is_object() {
+                let summary = [("left", "左"), ("right", "右"), ("case", "盒")]
+                    .iter()
+                    .filter_map(|(k, label)| {
+                        t["levels"][k]
+                            .as_u64()
+                            .filter(|v| *v <= 100)
+                            .map(|v| format!("{label}{v}%"))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("  ");
+                self.canvas
+                    .text(R(119., y + 26., w - 213., 21.), &summary, 10.5, MUTED, 0, 0);
+            } else if let Some(level) = percent(t) {
                 self.battery_level(121., y + 36.5, level);
             } else if rows
                 .iter()

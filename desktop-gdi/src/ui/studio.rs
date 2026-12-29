@@ -882,8 +882,9 @@ fn carve(pixels: &mut [u8], side: usize) {
 }
 
 // Only the empty panel glass is reusable. Bounds and DPI are part of the
-// key. No controls, filenames, network names or thumbnail pixels enter it.
-type PaperKey = (i32, i32, u32, bool, bool);
+// key along with the finish: resizing a popup replaces its canvas, but
+// must not invalidate the shared cache. Never cache controls or filenames.
+type PaperKey = (i32, i32, u32, bool, bool, super::Finish);
 #[derive(Default)]
 pub(super) struct PaperCache {
     items: VecDeque<(PaperKey, Vec<u8>)>,
@@ -920,6 +921,7 @@ impl PaperCache {
 mod tests {
     use super::*;
     use crate::platform::Apartment;
+    use crate::ui::Finish;
     use crate::ui::Runtime;
 
     #[test]
@@ -971,7 +973,9 @@ mod tests {
                     .chunks_exact(4)
                     .all(|p| p[..3].iter().all(|c| *c <= p[3])));
             }
-            engine.paper.remember((2, 2, 1, false, false), &[22; 16]);
+            engine
+                .paper
+                .remember((2, 2, 1, false, false, Finish::Classic), &[22; 16]);
             assert!(engine.scratch.is_some());
             engine.release_panel_buffers();
             assert!(engine.scratch.is_none() && engine.paper.items.is_empty());
@@ -1003,16 +1007,17 @@ mod tests {
     #[test]
     fn dpi_and_layout_invalidate_the_blank_plate() {
         let mut p = PaperCache::default();
-        let a = (4, 4, 1f32.to_bits(), false, false);
+        let a = (4, 4, 1f32.to_bits(), false, false, Finish::Sea);
         let mut out = [0u8; 64];
         p.remember(a, &[42; 64]);
-        assert!(!p.restore((4, 4, 1.5f32.to_bits(), false, false), &mut out));
-        assert!(!p.restore((4, 4, a.2, true, false), &mut out));
-        assert!(!p.restore((4, 4, a.2, false, true), &mut out));
+        assert!(!p.restore((4, 4, 1.5f32.to_bits(), false, false, a.5), &mut out));
+        assert!(!p.restore((4, 4, a.2, true, false, a.5), &mut out));
+        assert!(!p.restore((4, 4, a.2, false, true, a.5), &mut out));
+        assert!(!p.restore((4, 4, a.2, false, false, Finish::Classic), &mut out));
         assert!(p.restore(a, &mut out));
         assert_eq!(out, [42; 64]);
         for i in 0..6 {
-            p.remember((i, 10, a.2, false, false), &vec![0; 800000]);
+            p.remember((i, 10, a.2, false, false, a.5), &vec![0; 800000]);
         }
         assert_eq!(p.items.len(), 2);
     }

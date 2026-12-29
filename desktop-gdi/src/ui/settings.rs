@@ -8,6 +8,165 @@ impl View {
         });
         self.canvas.image(r, "luma-brand", &LOGO);
     }
+    fn tools_home(&mut self, p: &V, d: &V, mut y: f32) -> f32 {
+        let width = self.w - 204.;
+        let stride = (width + 10.) * 0.5;
+        for (i, (key, icon, title, subtitle)) in [
+            ("scene", "computer", "工作场景", "保存与切换工作区"),
+            ("export", "backup", "备份布局", "含图标与常用目录"),
+            ("theme", "share", "分享主题", "仅导出外观"),
+            ("import", "folders", "导入预览", "先检查，再应用"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let r = R(
+                181. + (i % 2) as f32 * stride,
+                y + (i / 2) as f32 * 76.,
+                stride - 10.,
+                66.,
+            );
+            let hot = self.hot(r);
+            self.canvas.inset(r, 15., hot);
+            let badge = R(r.0 + 12., r.cy() - 17., 34., 34.);
+            let accent = if i == 0 || hot {
+                BLUE
+            } else {
+                self.canvas.tone(0xff365780, 0xffcbdbf5)
+            };
+            self.canvas.fill(
+                badge,
+                11.,
+                self.canvas.tone(
+                    if i == 0 || hot {
+                        0x202772ff
+                    } else {
+                        0x10396999
+                    },
+                    0x1cffffff,
+                ),
+            );
+            self.icon(badge, icon, 18., accent);
+            self.canvas.text(
+                R(r.0 + 56., r.1 + 9., r.2 - 62., 25.),
+                title,
+                14.,
+                INK,
+                1,
+                0,
+            );
+            self.canvas.text(
+                R(r.0 + 56., r.1 + 33., r.2 - 60., 22.),
+                subtitle,
+                12.,
+                MUTED,
+                0,
+                0,
+            );
+            if width > 406. {
+                self.icon(
+                    R(r.0 + r.2 - 26., r.1, 16., r.3),
+                    "right",
+                    13.,
+                    if hot { BLUE } else { MUTED },
+                );
+            }
+            self.hit(r, key, "plus", json!(key));
+        }
+        y += 166.;
+        let active = self.extra["toolSection"].as_u64().unwrap_or(0).min(3) as usize;
+        let tabs = R(181., y, width, 37.);
+        self.canvas
+            .fill(tabs, 13., self.canvas.tone(0x1534568b, 0x40040710));
+        let cell = (width - 6.) * 0.25;
+        for (i, title) in ["窗口与文件", "消息通知", "耳机与声音", "多屏显示"]
+            .iter()
+            .enumerate()
+        {
+            let r = R(184. + i as f32 * cell, y + 3., cell, 31.);
+            let selected = active == i;
+            if selected {
+                self.canvas
+                    .fill(r, 11., self.canvas.tone(0xf7ffffff, 0x32ffffff));
+            } else if self.hot(r) {
+                self.canvas.fill(r, 11., 0x1fffffff);
+            }
+            self.canvas.text(
+                r,
+                title,
+                13.,
+                if selected { BLUE } else { MUTED },
+                u8::from(selected),
+                1,
+            );
+            self.hit(r, &format!("tool-{i}"), "tool-section", json!(i));
+        }
+        y += 52.;
+        type ToolPage<'a> = (&'a [(&'a str, &'a str)], &'a [(&'a str, &'a str, &'a str)]);
+        let (options, actions): ToolPage<'_> = match active {
+            1 => (
+                &[
+                    ("islandFloat", "窗口最大化时浮出消息，全屏时隐藏"),
+                    ("hoverDetails", "悬停才显示已授权的消息摘要"),
+                    ("quietAlerts", "暂停消息提醒"),
+                    ("quietHours", "夜间免打扰     22:00 – 08:00"),
+                ],
+                &[
+                    ("alerts", "controls", "通知来源"),
+                    ("test", "timer", "测试提醒"),
+                ],
+            ),
+            2 => (
+                &[
+                    ("autoAudio", "蓝牙耳机连接时切换输出，断开后恢复"),
+                    ("rememberLevel", "记住每台设备的输出音量"),
+                    ("lowBattery", "蓝牙低电量提醒     20%"),
+                    ("micKey", "麦克风静音     Ctrl + Alt + M"),
+                ],
+                &[("mic", "input", "切换麦克风静音")],
+            ),
+            3 => (
+                &[
+                    ("multiDock", "每块屏幕都显示 Dock"),
+                    ("screenFilter", "只显示本屏运行的窗口"),
+                    ("followDock", "单个 Dock 跟随鼠标切换屏幕"),
+                ],
+                &[("screens", "screen", "单独设置各屏幕的图标大小与悬停放大")],
+            ),
+            _ => (
+                &[
+                    ("dragWake", "拖动文件时，悬停在应用图标上切换窗口"),
+                    ("downloadLink", "下载完成后在灵动岛显示暂存入口"),
+                    ("queryKey", "快速搜索     Ctrl + Alt + K"),
+                    ("showStats", "在此页显示网速、CPU 和内存"),
+                ],
+                &[("downloads", "download", "最近下载")],
+            ),
+        };
+        self.toggle_group(p, options, &mut y);
+        let step = (width + 10.) / actions.len() as f32;
+        for (i, (key, icon, label)) in actions.iter().enumerate() {
+            let r = R(181. + i as f32 * step, y + 2., step - 10., 44.);
+            self.canvas.inset(r, 14., self.hot(r));
+            self.icon(R(r.0 + 12., r.1, 22., 44.), icon, 17., BLUE);
+            self.canvas
+                .text(R(r.0 + 43., r.1, r.2 - 72., 44.), label, 13.5, INK, 1, 0);
+            self.icon(R(r.0 + r.2 - 28., r.1, 16., 44.), "right", 14., MUTED);
+            self.hit(r, key, "plus", json!(key));
+        }
+        y += 56.;
+        for (visible, text) in [
+            (active == 1 && p["islandAlerts"] == true, s(&d["listener"])),
+            (p["showStats"] == true, s(&d["stats"])),
+        ] {
+            if visible && !text.is_empty() {
+                self.canvas
+                    .text(R(185., y, width - 8., 30.), text, 12., MUTED, 1, 0);
+                y += 31.;
+            }
+        }
+        y
+    }
     fn toggle_group(&mut self, p: &V, items: &[(&str, &str)], y: &mut f32) {
         let area = R(181., *y, self.w - 204., items.len() as f32 * 44.);
         self.canvas.inset(area, 16., false);
@@ -316,6 +475,7 @@ impl View {
             ("island", "灵动岛", "timer"),
             ("icons", "图标与排列", "pin"),
             ("update", "更新", "update"),
+            ("plus", "效率工具", "tools"),
         ]
         .iter()
         .enumerate()
@@ -373,6 +533,64 @@ impl View {
         let mut y = 74. - self.scroll;
         self.canvas.clip(R(168., 69., w - 176., h - 85.));
         match self.tab.as_str() {
+            "plus" => {
+                let width = w - 204.;
+                let boxr = R(181., y, width, 44.);
+                self.canvas.inset(boxr, 14., self.hot(boxr));
+                self.icon(R(192., y, 23., 44.), "find", 16., MUTED);
+                let query = if self.edit == "quickFind" {
+                    self.field()
+                } else {
+                    String::new()
+                };
+                let text = if query.is_empty() {
+                    "搜索应用、窗口、常用目录或操作".to_string()
+                } else {
+                    format!("{query}  |")
+                };
+                self.canvas.text(
+                    R(224., y, width - 54., 44.),
+                    &text,
+                    14.,
+                    if query.is_empty() { MUTED } else { INK },
+                    1,
+                    0,
+                );
+                self.hit(boxr, "quickFind", "field", json!(query));
+                y += 58.;
+                if !query.trim().is_empty() {
+                    let q = query.trim().to_lowercase();
+                    let mut count = 0;
+                    for item in list(&d["commands"])
+                        .iter()
+                        .filter(|item| s(&item[0]).to_lowercase().contains(&q))
+                        .take(24)
+                    {
+                        let r = R(181., y, width, 38.);
+                        if count == 0 || self.hot(r) {
+                            self.canvas.fill(r, 11., 0x242780ff);
+                        }
+                        self.canvas
+                            .text(R(194., y, width - 28., 38.), s(&item[0]), 13., INK, 1, 0);
+                        self.hit(r, &format!("result-{count}"), "run-result", item[1].clone());
+                        count += 1;
+                        y += 41.;
+                    }
+                    if count == 0 {
+                        self.canvas.text(
+                            R(194., y, width - 28., 38.),
+                            "没有匹配结果",
+                            13.,
+                            MUTED,
+                            0,
+                            0,
+                        );
+                        y += 46.;
+                    }
+                } else {
+                    y = self.tools_home(p, d, y);
+                }
+            }
             "dock" => {
                 // A drag renders a draft. Only button-up sends the actual
                 // preference patch and writes the user's configuration.

@@ -8,6 +8,7 @@ pub(super) struct Links {
     active: bool,
     generation: u64,
     watcher: Option<transfers::Watch>,
+    pub(super) completed: Option<std::path::PathBuf>,
     retry_ms: u64,
     reading: bool,
     pub(super) last_read: Option<Instant>,
@@ -20,6 +21,7 @@ struct Connections {
     connected: Vec<String>,
     selected: String,
     serial: u64,
+    low: Option<(String, u64)>,
 }
 impl Connections {
     // The cheap background snapshot only covers Classic devices. Never
@@ -62,7 +64,14 @@ impl Connections {
             let icon = store
                 .bluetooth_icon(id)
                 .unwrap_or_else(|| model::bluetooth::detect(row));
-            let priority = if fresh {
+            let warning = self
+                .low
+                .as_ref()
+                .filter(|(key, _)| key == id)
+                .map(|(_, p)| *p);
+            let priority = if warning.is_some() {
+                16
+            } else if fresh {
                 8
             } else if self.selected == id {
                 4
@@ -81,7 +90,12 @@ impl Connections {
             let percent = row["battery"].as_u64().filter(|n| *n <= 100);
             let name = string(&row["name"]).chars().take(60).collect::<String>();
             result = json!({"name":name,"icon":icon,"battery":percent});
+            if let Some(p) = warning {
+                result["low"] = json!(true);
+                result["battery"] = json!(p);
+            }
         }
+        self.low = None;
         self.connected = ids;
         self.classic = true;
         self.le |= full;
@@ -108,11 +122,13 @@ impl App {
             ..Default::default()
         };
         self.ui.download = None;
+        self.ui.just_downloaded = false;
         self.ui.accessory = Value::Null;
         self.cancel(Timer::Accessory);
         self.cancel(Timer::RetryDownloads);
         self.mark(Role::Finder);
         if !enabled {
+            self.accessory_event();
             return;
         }
         self.schedule(Timer::Accessory, 950);
@@ -156,12 +172,16 @@ impl App {
         self.island.watcher = watch;
     }
     pub(super) fn accessory_event(&mut self) {
-        if self.island.active {
+        if self.island.active || self.store.on("autoAudio") || self.store.on("lowBattery") {
             self.schedule(Timer::Accessory, 650);
         }
     }
     pub(super) fn read_accessories(&mut self) {
-        if !self.island.active || self.island.reading || self.desktop.tucked {
+        if self.island.reading
+            || ((!self.island.active || self.desktop.tucked)
+                && !self.store.on("autoAudio")
+                && !self.store.on("lowBattery"))
+        {
             return;
         }
         self.island.reading = true;
@@ -182,10 +202,11 @@ impl App {
         });
     }
     pub(super) fn observe_accessories(&mut self, rows: &[Value], full: bool) {
+        self.island.last_read = Some(Instant::now());
+        self.island.devices.low = self.bt_audio(rows, full);
         if !self.island.active {
             return;
         }
-        self.island.last_read = Some(Instant::now());
         let next = self
             .island
             .devices
@@ -200,12 +221,23 @@ impl App {
             return;
         }
         let generation = self.island.generation;
-        let w = self.island.watcher.take().unwrap();
+        let mut w = self.island.watcher.take().unwrap();
+        w.link = self.store.on("downloadLink");
         self.worker(
             move || w.read(),
-            move |app, (watcher, summary)| {
+            move |app, (mut watcher, summary)| {
                 if app.island.generation != generation {
                     return;
+                }
+                if let Some(p) = watcher
+                    .as_mut()
+                    .and_then(|w| w.done.take())
+                    .filter(|_| app.store.on("downloadLink") && !app.desktop.tucked)
+                {
+                    app.island.completed = Some(p);
+                    app.ui.just_downloaded = true;
+                    app.mark(Role::Finder);
+                    app.schedule(Timer::RecentDownload, 6500);
                 }
                 app.accept_watch(watcher);
                 if app.ui.download != summary {

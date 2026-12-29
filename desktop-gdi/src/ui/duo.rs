@@ -48,14 +48,8 @@ impl Finish {
 }
 impl Canvas {
     pub(super) fn use_finish(&mut self, p: &V) {
-        let finish = Finish::get(p);
-        if self.finish != finish {
-            self.finish = finish;
-            if let Some(studio) = self.studio.borrow_mut().as_mut() {
-                studio.paper = Default::default();
-            }
-        }
-        self.night = finish.lime() || p["theme"] == "night";
+        self.finish = Finish::get(p);
+        self.night = self.finish.lime() || p["theme"] == "night";
     }
     pub(super) fn split_surface(&self, r: R, rad: f32, style: Finish, opacity: f32, bar: bool) {
         if r.2 <= 1. || r.3 <= 1. || opacity <= 0. {

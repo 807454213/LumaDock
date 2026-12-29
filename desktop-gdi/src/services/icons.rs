@@ -68,8 +68,14 @@ fn custom(base: &Path, name: &str) -> Option<String> {
     };
     Some(format!("data:image/{fmt};base64,{}", BASE64.encode(bytes)))
 }
+pub fn preview(path: &str) -> Option<String> {
+    let _apt = Apartment::worker().ok()?;
+    image_for(path, 256)
+}
 fn icon(path: &str) -> Option<String> {
-    let size = 128;
+    image_for(path, 128)
+}
+fn image_for(path: &str, size: u32) -> Option<String> {
     let name = Path::new(path).file_name()?.to_str()?.to_ascii_lowercase();
     let package = match name.as_str() {
         // Calculator's Windows 10 AppsFolder tile is often a small glyph on
@@ -122,7 +128,11 @@ unsafe fn shell_icon(path: &str, size: u32) -> Option<Vec<u8>> {
     let bitmap = item
         .GetImage(
             ShellSize { cx: edge, cy: edge },
-            SIIGBF(SIIGBF_ICONONLY.0 | SIIGBF_BIGGERSIZEOK.0),
+            if size == 256 {
+                SIIGBF(0)
+            } else {
+                SIIGBF(SIIGBF_ICONONLY.0 | SIIGBF_BIGGERSIZEOK.0)
+            },
         )
         .ok()?;
     let copy = factory.CreateBitmapFromHBITMAP(

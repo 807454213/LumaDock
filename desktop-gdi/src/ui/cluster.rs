@@ -57,8 +57,11 @@ impl View {
             return;
         }
         let app = s(&alert["app"]);
-        let title = s(&alert["title"]);
-        let body = s(&alert["body"]);
+        let show = alert["hoverOnly"] != true || self.hot(r);
+        let title = if show { s(&alert["title"]) } else { "" };
+        let body = if show { s(&alert["body"]) } else { "" };
+        let count = alert["count"].as_u64().unwrap_or(1);
+        let label = format!("{count} 条消息");
         let mail = !matches!(app, "微信" | "QQ");
         let green = app == "微信";
         let color = if green { 0xff22c66b } else { 0xff3389fb };
@@ -91,7 +94,9 @@ impl View {
                 .text(R(area.0, area.1, w, area.3), app, 13., fg, 1, 0);
             self.canvas.text(
                 R(area.0 + w, area.1, area.2 - w, area.3),
-                if alert["flash"] == true {
+                if count > 1 {
+                    &label
+                } else if alert["flash"] == true {
                     "有新提醒"
                 } else {
                     "有新消息"

@@ -220,6 +220,23 @@ fn empty_trash_race_is_benign() {
     assert!(clear_bin(Some(1), || 0x8000ffffu32 as i32));
     assert!(!clear_bin(None, || 0x80070005u32 as i32));
 }
+pub fn copy_here(paths: &[String], target: &str) -> Result<()> {
+    let _sta = Apartment::worker()?;
+    unsafe {
+        let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
+        op.SetOperationFlags(FOFX_ADDUNDORECORD | FOF_ALLOWUNDO | FOF_RENAMEONCOLLISION)?;
+        let dst: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide(target).as_ptr()), None)?;
+        for path in paths {
+            let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide(path).as_ptr()), None)?;
+            op.CopyItem(&item, &dst, PCWSTR::null(), None)?;
+        }
+        op.PerformOperations()?;
+        if op.GetAnyOperationsAborted()?.as_bool() {
+            return Err("复制已取消或未全部完成".into());
+        }
+    }
+    Ok(())
+}
 pub fn recycle(files: &[String]) -> Result<()> {
     let _sta = Apartment::worker()?;
     unsafe {

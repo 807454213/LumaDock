@@ -409,7 +409,19 @@ impl View {
         } else {
             0.
         };
-        let badge = face.extra.filter(|_| second == 0. && mode != "message");
+        // Keep one real media target during brief interruptions. A compact
+        // badge must dispatch exactly like the title, including long press.
+        let badge = if music
+            && mode != "media"
+            && second == 0.
+            && self.over.is_empty()
+            && (mode == "message" || !self.toast.is_empty())
+            && d["reminderAlert"].is_null()
+        {
+            Some("media")
+        } else {
+            face.extra.filter(|_| second == 0. && mode != "message")
+        };
         let weather_width = sky.as_ref().map_or(0., |(t, _, _)| estimate(t, 13.) + 27.);
         let weather_width = if !matches!(mode, "calendar" | "media" | "timer" | "power")
             || !self.over.is_empty()
@@ -1184,6 +1196,7 @@ impl View {
                 match extra {
                     "update" => self.hit(r, "island-extra", "open-update", V::Null),
                     "download" => self.hit(r, "island-extra", "downloads", V::Null),
+                    "media" => self.quick_hit(r, "island-song", "media"),
                     _ => self.quick_hit(r, "island-extra", extra),
                 }
             } else {

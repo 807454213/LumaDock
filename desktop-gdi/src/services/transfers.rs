@@ -27,6 +27,9 @@ fn wide(p: &OsStr) -> Vec<u16> {
     p.encode_wide().chain([0]).collect()
 }
 fn partials(dir: &Path) -> HashMap<u64, u64> {
+    scan(dir, None)
+}
+fn scan(dir: &Path, mut names: Option<&mut HashMap<u64, PathBuf>>) -> HashMap<u64, u64> {
     let mut files = HashMap::new();
     for mask in ["*.crdownload", "*.part"] {
         let mut row = WIN32_FIND_DATAW::default();
@@ -46,6 +49,11 @@ fn partials(dir: &Path) -> HashMap<u64, u64> {
                         .position(|&c| c == 0)
                         .unwrap_or(row.cFileName.len());
                     row.cFileName[..end].hash(&mut key);
+                    if let Some(paths) = names.as_deref_mut() {
+                        use std::os::windows::ffi::OsStringExt;
+                        let name = std::ffi::OsString::from_wide(&row.cFileName[..end]);
+                        paths.insert(key.finish(), dir.join(name).with_extension(""));
+                    }
                     files.insert(
                         key.finish(),
                         (u64::from(row.nFileSizeHigh) << 32) | u64::from(row.nFileSizeLow),
@@ -93,6 +101,9 @@ pub(crate) struct Watch {
     handle: isize,
     folder: PathBuf,
     progress: Progress,
+    unfinished: HashMap<u64, PathBuf>,
+    pub(crate) done: Option<PathBuf>,
+    pub(crate) link: bool,
     next: Instant,
 }
 impl Drop for Watch {
@@ -118,6 +129,9 @@ impl Watch {
             handle: handle as _,
             folder,
             progress: Progress::default(),
+            unfinished: Default::default(),
+            done: None,
+            link: false,
             next: Instant::now(),
         };
         watch
@@ -150,9 +164,30 @@ impl Watch {
         {
             return (None, None);
         }
-        let result = self
-            .progress
-            .sample(partials(&self.folder), Instant::now(), false);
+        let mut names = HashMap::new();
+        let files = scan(&self.folder, self.link.then_some(&mut names));
+        if self.link {
+            for (id, path) in self.unfinished.drain() {
+                if !files.contains_key(&id)
+                    && self.progress.0.get(&id).is_some_and(|(last, seen)| {
+                        seen.is_some()
+                            && path.symlink_metadata().is_ok_and(|m| {
+                                m.is_file()
+                                    && m.len() >= *last
+                                    && m.modified()
+                                        .ok()
+                                        .and_then(|t| t.elapsed().ok())
+                                        .is_some_and(|age| age.as_secs() < 15)
+                            })
+                    })
+                {
+                    self.done = Some(path);
+                    break;
+                }
+            }
+        }
+        self.unfinished = names;
+        let result = self.progress.sample(files, Instant::now(), false);
         (Some(self), result)
     }
 }

@@ -249,6 +249,98 @@ impl View {
         self.canvas.rim(tile, radius, 0.35);
         self.canvas.edge(tile, radius, 0x82ffffff)
     }
+    fn preview_strip(&mut self, i: usize, wins: &[V], axis: f32, side: bool, left: bool, pad: f32) {
+        let space = if side { self.h } else { self.w };
+        let count = wins.len().min(4).min(
+            ((space - 6.) / if side { 92. } else { 135. })
+                .floor()
+                .max(1.) as usize,
+        );
+        let stride = ((space - 6.) / count as f32).min(if side { 134. } else { 194. });
+        let start = (axis - stride * count as f32 / 2.)
+            .clamp(2., (space - stride * count as f32 - 2.).max(2.));
+        let first = (self.preview_page % wins.len() / count) * count;
+        let mut cards = Vec::with_capacity(count);
+        let (w, h) = if side {
+            (184., stride - 5.)
+        } else {
+            (stride - 5., 127.)
+        };
+        let region = if side {
+            R(
+                if left { pad - 48. } else { self.w - pad - w },
+                start,
+                w + 48.,
+                stride * count as f32,
+            )
+        } else {
+            R(start, self.h - pad - h, stride * count as f32, h + 52.)
+        };
+        self.canvas.fill(region, 0., 0x01000000);
+        self.hit(region, &format!("tip:{i}:bridge"), "noop", V::Null);
+        for (j, win) in wins.iter().enumerate().skip(first).take(count) {
+            let off = start + (j - first) as f32 * stride;
+            let r = if side {
+                R(if left { pad } else { self.w - pad - w }, off, w, h)
+            } else {
+                R(off, self.h - pad - h, w, h)
+            };
+            self.canvas.shadow(r, 13.);
+            self.canvas.gradient(r, 13., 0xf1263b55, 0xf010192c);
+            self.canvas.outline(
+                r,
+                13.,
+                1.,
+                if self.hot(r) || self.preview_page == j {
+                    0xcf90cbff
+                } else {
+                    0x46ffffff
+                },
+            );
+            let title = s(&win["title"]);
+            let cap = format!("{}/{}  {}", j + 1, wins.len(), title);
+            self.canvas
+                .text(R(r.0 + 8., r.1 + 1., w - 35., 26.), &cap, 11., WHITE, 1, 0);
+            self.hit(r, &format!("tip:{i}:{j}"), "toggle", win["hwnd"].clone());
+            self.canvas.text(
+                R(r.0 + 8., r.1 + 33., r.2 - 16., r.3 - 42.),
+                &format!("窗口 {}", j + 1),
+                12.,
+                0x99ffffff,
+                0,
+                1,
+            );
+            if self.drag_wake.is_none() {
+                let close = R(r.0 + w - 25., r.1 + 2., 23., 23.);
+                if self.hot(close) {
+                    self.canvas.fill(close, 11., 0xeecc4747);
+                }
+                self.icon(close, "close", 10., WHITE);
+                self.hit(
+                    close,
+                    &format!("tip:{i}:{j}:close"),
+                    "close-window",
+                    win["hwnd"].clone(),
+                );
+            }
+            cards.push((
+                s(&win["hwnd"]).to_owned(),
+                [
+                    (r.0 + 5.).round() as i32,
+                    (r.1 + 28.).round() as i32,
+                    (w - 10.) as i32,
+                    (h - 34.) as i32,
+                ],
+            ));
+        }
+        if self.previews != cards || self.tip != Some(i) {
+            for (idx, (hwnd, rect)) in cards.iter().enumerate() {
+                self.call("preview", json!({"hwnd":hwnd,"rect":rect,"more":idx>0}));
+            }
+            self.previews = cards;
+        }
+        self.tip = Some(i);
+    }
     pub(super) fn dock(&mut self, d: &V, icons: &HashMap<String, String>, dt: f32) {
         let p = &d["prefs"];
         self.canvas.use_finish(p);
@@ -264,6 +356,13 @@ impl View {
         let axis = if side { self.point.1 } else { self.point.0 };
         let move_on = p["motion"] == true;
         let target = if d["hidden"] == true { 1. } else { 0. };
+        if target > 0.
+            || self
+                .tip
+                .is_some_and(|i| i >= a.len() || list(&a[i]["wins"]).is_empty())
+        {
+            self.forget_tip();
+        }
         let zoom = if !self.hover.is_empty() && target == 0. {
             1.
         } else {
@@ -461,6 +560,32 @@ impl View {
                         .outline(tile.pad(-3.), z * 0.27, 1.6, 0xaaffffff);
                 }
             }
+            if !builtin
+                && self.drag_wake.as_ref().is_some_and(|(k, _, _)| {
+                    a[i]["path"] == *k || list(&a[i]["wins"]).iter().any(|win| win["hwnd"] == *k)
+                })
+            {
+                let (key, due, fired) = self.drag_wake.clone().unwrap();
+                let wins = list(&a[i]["wins"]);
+                self.canvas
+                    .outline(tile.pad(-3.), z * 0.27, 1.8, 0xcaffffff);
+                if !fired && due <= Instant::now() {
+                    if wins.len() > 1 && a[i]["path"] == key {
+                        self.tip = Some(i);
+                        self.call("hover", json!(true));
+                    } else if let Some(win) = wins
+                        .iter()
+                        .find(|win| win["hwnd"] == key || wins.len() == 1)
+                    {
+                        self.call("raise", win["hwnd"].clone());
+                    }
+                    if let Some(t) = &mut self.drag_wake {
+                        t.2 = true;
+                    }
+                } else if !fired {
+                    self.wake(due);
+                }
+            }
             if self.hover == id || self.tip == Some(i) {
                 let name = if builtin {
                     keys[i - a.len()].1.to_owned()
@@ -490,7 +615,26 @@ impl View {
                 self.builtin(tile, &id, pack);
                 self.hit(hit, &id, "system", json!(id));
             } else {
-                if !list(&a[i]["wins"]).is_empty() {
+                let count = list(&a[i]["wins"]).len();
+                if count > 1 {
+                    let dots = count.min(3);
+                    for j in 0..dots {
+                        self.canvas.fill(
+                            xy(
+                                x + (j as f32 - (dots - 1) as f32 * 0.5) * 6. - 1.8,
+                                edge + thick / 2. + dir * (thick / 2. - 6.) - 1.8,
+                                3.6,
+                                3.6,
+                            ),
+                            1.8,
+                            if finish.lime() {
+                                finish.accent()
+                            } else {
+                                0xf2ffffff
+                            },
+                        );
+                    }
+                } else if count == 1 {
                     self.canvas.fill(
                         xy(
                             x - if finish.split() { 6. } else { 2.25 },
@@ -528,8 +672,14 @@ impl View {
         }
         if let Some((i, x, label, z)) = hint {
             info = Some((i, x, label.into(), z, z));
-        } else if !self.over.is_empty() {
-            let label = if self.over == "trash" {
+        } else if !self.over.is_empty() && self.tip.is_none() {
+            let label = if let Some((_, _, done)) = &self.drag_wake {
+                if *done {
+                    "继续拖入目标窗口"
+                } else {
+                    "停留切换窗口"
+                }
+            } else if self.over == "trash" {
                 "移到回收站"
             } else {
                 "松开固定到 Dock"
@@ -541,11 +691,18 @@ impl View {
                 return;
             }
             let window = a.get(i).and_then(|item| list(&item["wins"]).first());
-            let show = !joining && self.over.is_empty() && window.is_some() && p["preview"] == true;
+            let show = !joining
+                && window.is_some()
+                && ((self.over.is_empty() && p["preview"] == true)
+                    || self.drag_wake.is_some() && self.tip == Some(i));
             let waited = self.hover_time.elapsed().as_millis() as u64;
             let preview = show && (self.tip == Some(i) || waited >= 300);
             if show && !preview {
                 self.later(301 - waited);
+            }
+            if preview && list(&a[i]["wins"]).len() > 1 {
+                self.preview_strip(i, list(&a[i]["wins"]), x, side, left, thick + inset + 12.);
+                return;
             }
             let (w, h) = if preview {
                 (190., 134.)
@@ -598,7 +755,8 @@ impl View {
                 .text(R(r.0 + 6., r.1, w - 12., 29.), &name, 12., WHITE, 1, 1);
             if let Some(win) = window.filter(|_| preview) {
                 self.hit(r, &format!("tip:{i}"), "toggle", win["hwnd"].clone());
-                if self.tip != Some(i) {
+                if self.tip != Some(i) || !self.previews.is_empty() {
+                    self.previews.clear();
                     self.tip = Some(i);
                     self.call(
                         "preview",

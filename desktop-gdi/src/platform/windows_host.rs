@@ -76,7 +76,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, m: u32, w: WPARAM, l: LPARAM) 
                 send(Event::Quit);
                 return 0;
             }
-            WM_HOTKEY => send(Event::Hotkey),
+            WM_HOTKEY => send(Event::Hotkey(w)),
             WM_DISPLAYCHANGE => send(Event::Display(true)),
             WM_SETTINGCHANGE if w == SPI_SETWORKAREA as usize => send(Event::Display(false)),
             WM_TIMECHANGE => send(Event::ClockChanged),
@@ -466,6 +466,24 @@ impl Windows {
         }
         Ok(self.windows.get_mut(&role).unwrap())
     }
+    pub fn satellite(&mut self, bounds: Rect) -> Result<Surface> {
+        self.next_id += 1;
+        let source = Source {
+            role: Role::Dock,
+            generation: self.next_id,
+        };
+        let hwnd = unsafe { window(Some(Role::Dock), self.icon, bounds)? };
+        let surface = Surface {
+            source,
+            hwnd,
+            bounds,
+            ui: crate::ui::View::new(source, None),
+            visible: false,
+            clip: None,
+        };
+        input::register(hwnd, Role::Dock)?;
+        Ok(surface)
+    }
     pub fn current(&self, s: Source) -> bool {
         self.windows.get(&s.role).is_some_and(|w| w.source == s)
     }
@@ -509,6 +527,17 @@ impl Windows {
             }
             self.tray_added = Shell_NotifyIconW(NIM_ADD, &data) != 0;
             self.tray_added
+        }
+    }
+    pub fn toolkey(&self, id: i32, letter: u8, on: bool) -> bool {
+        unsafe {
+            UnregisterHotKey(self.shell, id);
+            !on || RegisterHotKey(
+                self.shell,
+                id,
+                MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                letter as u32,
+            ) != 0
         }
     }
     pub fn shortcut(&mut self, name: &str) -> Option<String> {

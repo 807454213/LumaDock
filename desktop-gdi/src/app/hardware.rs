@@ -247,6 +247,12 @@ impl App {
         self.queue(m, req);
         self.reply(reply, true);
     }
+    pub(super) fn scene_brightness(&mut self, v: Value) {
+        self.queue(
+            Mode::Brightness,
+            json!({"action":"set","id":self.primary()["id"],"value":v}),
+        );
+    }
     fn queue(&mut self, m: Mode, req: Value) {
         let q = self.devices.hardware.queues.entry(helper(m)).or_default();
         if q.active && req["action"] == "list" && m != Mode::Volume {

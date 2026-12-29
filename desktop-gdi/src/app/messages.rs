@@ -27,6 +27,26 @@ pub(super) struct Stream {
     recent: Option<(&'static str, Instant, bool)>,
 }
 
+const APPS: [&str; 13] = [
+    "微信",
+    "QQ",
+    "Outlook",
+    "Foxmail",
+    "Thunderbird",
+    "邮件",
+    "网易邮箱大师",
+    "QQ邮箱",
+    "飞书",
+    "钉钉",
+    "企业微信",
+    "Teams",
+    "Telegram",
+];
+fn muted(c: &model::Config, app: &str) -> bool {
+    c.prefs["alertRules"][app]
+        .as_str()
+        .map_or_else(|| APPS[8..].contains(&app), |v| v == "off")
+}
 fn source(raw: &str) -> Option<&'static str> {
     let id = raw.trim().to_ascii_lowercase();
     let file = id.rsplit(['\\', '/']).next()?.trim_end_matches(".exe");
@@ -34,6 +54,12 @@ fn source(raw: &str) -> Option<&'static str> {
         "wechat" | "weixin" | "微信" | "tencent.wechat" | "com.tencent.wechat" => "微信",
         "qq" | "qqnt" | "腾讯qq" | "tencent.qq" => "QQ",
         "outlook" | "olk" | "microsoft outlook" | "microsoft.office.outlook" => "Outlook",
+        "feishu" | "飞书" | "lark" | "bytedance.lark" => "飞书",
+        "dingtalk" | "钉钉" => "钉钉",
+        "wxwork" | "wecom" | "企业微信" => "企业微信",
+        "teams" | "ms-teams" | "microsoft teams" => "Teams",
+        "telegram" | "telegram desktop" => "Telegram",
+        _ if id.starts_with("msteams_") => "Teams",
         "foxmail" => "Foxmail",
         "thunderbird" | "mozilla thunderbird" => "Thunderbird",
         "mail" | "邮件" | "hxoutlook" | "windows 邮件" => "邮件",
@@ -94,7 +120,7 @@ fn fresh(created: u64, started: u64, now: u64) -> bool {
 fn listen(
     box_: Mailbox,
     generation: u64,
-    preview: bool,
+    rules: Vec<(&'static str, bool)>,
     visible_since: Arc<AtomicU64>,
     rx: mpsc::Receiver<()>,
 ) -> Result<()> {
@@ -146,6 +172,7 @@ fn listen(
             let batch = wait(listener.GetNotificationsAsync(NotificationKinds::Toast)?, 5)?;
             let now = epoch_ms();
             let mut newest = None;
+            let mut totals = HashMap::<&str, u32>::new();
             let high = last;
             for toast in batch {
                 let (Ok(time), Ok(id)) = (toast.CreationTime(), toast.Id()) else {
@@ -167,20 +194,26 @@ fn listen(
                             .ok()
                             .and_then(|s| source(&s.to_string()))
                     });
-                if let Some(app) = app {
+                if let Some(app) = app.filter(|app| rules.iter().any(|(key, _)| key == app)) {
+                    *totals.entry(app).or_default() += 1;
                     if newest.as_ref().is_none_or(|(at, _, _)| ms >= *at) {
                         newest = Some((ms, app, toast));
                     }
                 }
             }
             if let Some((ms, app, toast)) = newest {
-                let text = if preview { lines(&toast) } else { None };
+                let text = if rules.contains(&(app, true)) {
+                    lines(&toast)
+                } else {
+                    None
+                };
+                let total = totals[app];
                 box_.post(move |a| {
                     if generation == a.messages.generation
                         && started == a.messages.visible_since.load(Ordering::Acquire)
                         && fresh(ms, started, epoch_ms())
                     {
-                        a.show_message(app, text, false);
+                        a.show_batch(app, text, false, total);
                     }
                 });
             }
@@ -201,7 +234,10 @@ impl App {
     }
     pub(super) fn message_visibility(&mut self) {
         let since = &self.messages.visible_since;
-        if self.messages.locked || self.desktop.tucked || self.desktop.foreground.fullscreen {
+        if self.messages.locked
+            || (self.desktop.tucked && !self.store.on("islandFloat"))
+            || self.desktop.foreground.fullscreen
+        {
             since.store(0, Ordering::Release);
             self.messages.recent = None;
             self.clear_message();
@@ -226,13 +262,22 @@ impl App {
         self.messages.visible_since = Arc::new(AtomicU64::new(0));
         self.message_visibility();
         let visible_since = self.messages.visible_since.clone();
-        let preview = self.store.on("islandPreview");
+        let rules = APPS
+            .into_iter()
+            .filter(|app| !muted(&self.store, app))
+            .map(|app| {
+                (
+                    app,
+                    self.store.on("islandPreview") && self.store.prefs["alertRules"][app] != "name",
+                )
+            })
+            .collect();
         let mailbox = self.mailbox.clone();
         let (tx, rx) = mpsc::sync_channel(1);
         self.messages.stop = Some(tx);
         self.worker(
             move || {
-                let _ = listen(mailbox, generation, preview, visible_since, rx);
+                let _ = listen(mailbox, generation, rules, visible_since, rx);
             },
             move |a, _| a.message_status(generation, "系统通知不可用，仅显示应用闪烁提醒"),
         );
@@ -263,10 +308,24 @@ impl App {
         text: Option<(String, String)>,
         flash: bool,
     ) {
+        self.show_batch(app, text, flash, 1);
+    }
+    fn show_batch(
+        &mut self,
+        app: &'static str,
+        text: Option<(String, String)>,
+        flash: bool,
+        total: u32,
+    ) {
+        use chrono::Timelike;
         if !self.store.island()
+            || self.plus.focus
+            || self.store.on("quietAlerts")
+            || muted(&self.store, app)
+            || (self.store.on("quietHours") && !(8..22).contains(&chrono::Local::now().hour()))
             || !self.store.on("islandAlerts")
             || self.messages.locked
-            || self.desktop.tucked
+            || (self.desktop.tucked && !self.store.on("islandFloat"))
             || self.desktop.foreground.fullscreen
             || self.closing
         {
@@ -284,18 +343,63 @@ impl App {
                 return;
             }
         }
+        let count = if self.ui.message["app"] == app && self.ui.message["flash"] != true {
+            self.ui.message["count"].as_u64().unwrap_or(1) + total as u64
+        } else {
+            total as u64
+        };
         self.messages.recent = Some((app, Instant::now(), flash));
         self.messages.serial += 1;
         let (title, body) = text
             .filter(|_| self.store.on("islandPreview"))
             .unwrap_or_default();
-        self.ui.message =
-            json!({"id":self.messages.serial,"app":app,"title":title,"body":body,"flash":flash});
+        self.ui.message = json!({"id":self.messages.serial,"app":app,"title":title,"body":body,"flash":flash,"count":count});
         self.mark(Role::Finder);
         self.schedule(Timer::ClearMessage, 5200);
     }
+    pub(super) fn alert_rules(&mut self) -> Result<()> {
+        use crate::platform::shell::Row;
+        let rows = APPS
+            .iter()
+            .enumerate()
+            .map(|(i, &app)| {
+                let rule = if muted(&self.store, app) {
+                    0
+                } else if self.store.prefs["alertRules"][app] == "name" {
+                    1
+                } else {
+                    2
+                };
+                Row::Sub(
+                    app.into(),
+                    ["关闭", "仅应用名", "跟随摘要开关"]
+                        .iter()
+                        .enumerate()
+                        .map(|(j, t)| {
+                            Row::Entry((i * 3 + j + 1) as u32, (*t).into(), j == rule, true)
+                        })
+                        .collect(),
+                )
+            })
+            .collect::<Vec<_>>();
+        if let i @ 1..=39 = self.plus_popup(&rows)? {
+            let at = (i - 1) as usize;
+            self.store.set(|c| {
+                if !c.prefs["alertRules"].is_object() {
+                    c.prefs["alertRules"] = json!({});
+                }
+                c.prefs["alertRules"][APPS[at / 3]] = json!(["off", "name", "auto"][at % 3]);
+            })?;
+            self.sync_messages();
+        }
+        Ok(())
+    }
     pub(super) fn open_message(&mut self, id: Option<u64>) -> Result<()> {
         if id.is_none() || self.ui.message["id"].as_u64() != id {
+            return Ok(());
+        }
+        if self.ui.message["demo"] == true {
+            self.clear_message();
             return Ok(());
         }
         let app = string(&self.ui.message["app"]);

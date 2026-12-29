@@ -59,6 +59,53 @@ impl View {
     fn point(&mut self, x: i32, y: i32) {
         self.point = (x as f32 / self.scale, y as f32 / self.scale);
     }
+    pub(super) fn forget_tip(&mut self) {
+        if self.tip.take().is_some() || !self.previews.is_empty() {
+            self.call("unpreview", V::Null);
+        }
+        self.previews.clear();
+        self.preview_page = 0;
+    }
+    fn drag_over_dock(&mut self) {
+        let h = self.at();
+        let item = h
+            .as_ref()
+            .filter(|h| h.cmd == "open")
+            .and_then(|h| h.id.strip_prefix("app:")?.parse::<usize>().ok())
+            .and_then(|idx| list(&self.data["items"]).get(idx));
+        let target = if self.data["prefs"]["dragWake"] == true {
+            if let Some(t) = h.as_ref().filter(|t| t.cmd == "toggle") {
+                Some((s(&t.arg).to_owned(), true))
+            } else {
+                item.filter(|v| !v["members"].is_array() && !list(&v["wins"]).is_empty())
+                    .map(|v| (s(&v["path"]).to_owned(), false))
+            }
+        } else {
+            None
+        };
+        if h.as_ref()
+            .is_some_and(|h| h.cmd == "noop" && h.id.starts_with("tip:"))
+        {
+            return;
+        }
+        if self.drag_wake.as_ref().map(|t| &t.0) != target.as_ref().map(|t| &t.0) {
+            if target.as_ref().is_none_or(|t| !t.1) {
+                self.forget_tip();
+            }
+            self.drag_wake = target.map(|(k, card)| {
+                (
+                    k,
+                    Instant::now() + Duration::from_millis(if card { 360 } else { 530 }),
+                    false,
+                )
+            });
+            self.dirty = true;
+        }
+        self.track_folder(true);
+        if self.drag_wake.is_some() {
+            self.dock_join = None;
+        }
+    }
     fn motion(&mut self) {
         // High-frequency WM_MOUSEMOVE needs only the hit id, not a clone of the
         // entire action payload (file paths, session metadata, etc.).
@@ -77,8 +124,7 @@ impl View {
                     self.call("hover", json!(!next.is_empty()));
                 }
                 if self.tip.is_some() && !next.starts_with("tip:") {
-                    self.call("unpreview", V::Null);
-                    self.tip = None;
+                    self.forget_tip();
                 }
             }
             self.fx.previous = std::mem::replace(&mut self.hover, next);
@@ -243,13 +289,27 @@ impl View {
                     .requests
                     .values()
                     .any(|(cmd, _)| cmd == "bluetooth-icon") => {}
+            "tool-section" => {
+                self.extra["toolSection"] = a;
+                self.scroll = 0.;
+            }
             "tab" => {
                 if self.tab != s(&a) {
                     self.fx.page = Some(Instant::now());
                 }
                 self.tab = s(&a).into();
+                if self.tab == "plus" {
+                    self.call("plus", json!("refresh"));
+                    self.edit = "quickFind".into();
+                    self.buffer.clear();
+                } else if self.edit == "quickFind" {
+                    self.edit.clear();
+                    self.buffer.clear();
+                }
                 self.scroll = 0.;
-                self.edit.clear();
+                if self.tab != "plus" {
+                    self.edit.clear();
+                }
                 self.extra = json!({});
             }
             "field" => {
@@ -340,6 +400,12 @@ impl View {
                 self.edit.clear();
                 self.call("connections", req);
             }
+            "run-result" => self.call("plus", a),
+            "peek-dismiss" => {
+                self.extra["peek"] = V::Null;
+                self.canvas.release_artwork();
+            }
+            "shelf-tools" => self.call("shelf-tools", json!({"selected":self.selection})),
             "multi" => {
                 let path = s(&a).to_string();
                 if self.selection.contains(&path) {
@@ -372,7 +438,9 @@ impl View {
                 };
                 self.call("file-hover", t);
             }
-            Role::Quick if self.data["folderPreview"] == true => {
+            Role::Quick
+                if self.data["folderPreview"] == true || self.data["shelfPreview"] == true =>
+            {
                 self.call("file-hover", json!(!next.is_empty()))
             }
             _ => (),
@@ -485,11 +553,22 @@ impl View {
                         && matches!(self.source.role, Role::Dock | Role::Finder)
                     {
                         self.reorder(&h, &self.at().unwrap_or_else(|| h.clone()));
-                    } else if self.at().is_some_and(|t| t.id == h.id) {
+                    } else if self.at().is_some_and(|t| t.id == h.id)
+                        || (h.id == "island-song"
+                            && self.hits.iter().any(|t| t.id == h.id)
+                            && (self.point.0 - u).hypot(self.point.1 - v) <= 7.)
+                    {
+                        // A transient can move the song to its badge mid-click.
                         self.dispatch(h);
                     }
                 }
                 self.dock_join = None;
+            }
+            Input::Middle(x, y) if self.source.role == Role::Dock => {
+                self.point(x, y);
+                if let Some(h) = self.at().filter(|h| h.cmd == "open") {
+                    self.call("new-window", h.arg);
+                }
             }
             Input::Right(x, y) => {
                 self.island.hold = None;
@@ -498,6 +577,10 @@ impl View {
                 match self.source.role {
                     Role::Finder => {
                         if let Some(h) = ht {
+                            if h.cmd == "downloads" {
+                                self.call("recent", V::Null);
+                                return;
+                            }
                             self.call(
                                 "settings-link",
                                 json!(if h.id.starts_with("island") {
@@ -524,6 +607,27 @@ impl View {
                 }
             }
             Input::Wheel(x, y, delta) => {
+                if self.source.role == Role::Dock && delta != 0 {
+                    self.point(x, y);
+                    let idx = self
+                        .at()
+                        .and_then(|h| h.id.strip_prefix("app:")?.parse::<usize>().ok())
+                        .or(self.tip);
+                    if let Some(i) = idx {
+                        let wins = list(&self.data["items"][i]["wins"]);
+                        if wins.len() > 1 {
+                            self.preview_page = if delta < 0 {
+                                (self.preview_page + 1) % wins.len()
+                            } else {
+                                (self.preview_page + wins.len() - 1) % wins.len()
+                            };
+                            let id = wins[self.preview_page]["hwnd"].clone();
+                            self.call("raise", id);
+                            self.dirty = true;
+                            return;
+                        }
+                    }
+                }
                 if self.shift_hours(delta) {
                     return;
                 }
@@ -549,6 +653,20 @@ impl View {
                     self.request_pointer_frame();
                 }
             }
+            Input::Char(32) if self.data["quickMode"] == "shelf" => {
+                if self.extra["peek"].is_object() {
+                    self.extra["peek"] = V::Null;
+                    self.canvas.release_artwork();
+                    self.dirty = true;
+                } else if let Some(path) = self
+                    .at()
+                    .filter(|h| h.id.starts_with("file:"))
+                    .map(|h| s(&h.arg["path"]).to_owned())
+                    .or_else(|| self.selection.first().cloned())
+                {
+                    self.call("shelf-tools", json!({"peek":path}));
+                }
+            }
             Input::Char(c) if !self.edit.is_empty() => {
                 if c == 8 {
                     if self
@@ -569,6 +687,7 @@ impl View {
                     self.buffer = s(&self.extra[&self.edit]).encode_utf16().collect();
                 } else if c == 13 {
                     let id = match self.edit.as_str() {
+                        "quickFind" => "run-result",
                         "password" => "join",
                         "query" => "search",
                         "draftTitle" | "draftTime" => "reminder-save",
@@ -581,6 +700,9 @@ impl View {
                 } else if c >= 32 && self.buffer.len() < 128 {
                     self.buffer.push(c);
                 }
+                if self.edit == "quickFind" {
+                    self.scroll = 0.;
+                }
                 self.dirty = true;
             }
             Input::Over(x, y) => {
@@ -588,7 +710,7 @@ impl View {
                 self.point(x, y);
                 let id = self.at().map_or(String::new(), |h| h.id);
                 if self.source.role == Role::Dock {
-                    self.track_folder(true);
+                    self.drag_over_dock();
                 }
                 let key = match id.as_str() {
                     "folders" | "shelf" | "trash" => id.as_str(),
@@ -600,6 +722,23 @@ impl View {
             Input::Files(x, y, paths) => {
                 self.point(x, y);
                 let id = self.at().map_or_else(String::new, |h| h.id);
+                if self.data["quickMode"] == "folders" {
+                    if let Some(h) = self.at().filter(|h| h.id.starts_with("folder:")) {
+                        self.call("copy-here", json!({"folder":h.arg["path"],"paths":paths}));
+                        self.offer("");
+                        return;
+                    }
+                }
+                if self.source.role == Role::Dock
+                    && (self.drag_wake.take().is_some_and(|v| v.2)
+                        || self.tip.is_some() && id.starts_with("tip:"))
+                {
+                    self.forget_tip();
+                    self.offer("");
+                    self.dock_join = None;
+                    self.call("hover", json!(false));
+                    return;
+                }
                 let cmd = match self.source.role {
                     Role::Dock if id == "trash" => "recycle",
                     Role::Dock => "drop",
@@ -631,6 +770,10 @@ impl View {
                 self.offer("");
             }
             Input::Out => {
+                if self.drag_wake.take().is_some() {
+                    self.forget_tip();
+                    self.call("hover", json!(false));
+                }
                 self.dock_join = None;
                 self.offer("");
             }

@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-fn accessible(paths: Vec<String>, folders: bool, limit: Duration) -> Vec<String> {
+pub(super) fn accessible(paths: Vec<String>, folders: bool, limit: Duration) -> Vec<String> {
     let deadline = Instant::now() + limit;
     let mut checked = vec![None; paths.len()];
     let workers = paths.len().min(8);
@@ -136,14 +136,45 @@ impl App {
         self.reply(req, result);
         Ok(())
     }
-    fn save_shelf(&mut self, next: Vec<String>) -> Value {
+    pub(super) fn save_shelf(&mut self, next: Vec<String>) -> Value {
         if next == self.store.shelf_paths {
             return Value::Null;
         }
-        match self.store.set(|c| c.shelf_paths = next) {
+        let now = epoch_ms();
+        let mut times = self
+            .store
+            .extra
+            .get("shelfTimes")
+            .cloned()
+            .unwrap_or_default();
+        if !times.is_object() {
+            times = json!({});
+        }
+        times
+            .as_object_mut()
+            .unwrap()
+            .retain(|p, _| next.contains(p));
+        if self.store.num("shelfTTL") > 0. {
+            for p in &next {
+                if !times[p].is_number() {
+                    times[p] = json!(now);
+                }
+            }
+        }
+        match self.store.set(|c| {
+            c.shelf_paths = next;
+            if !times.as_object().unwrap().is_empty() {
+                c.extra.insert("shelfTimes".to_string(), times);
+            } else {
+                c.extra.remove("shelfTimes");
+            }
+        }) {
             Ok(_) => {
                 self.mark(Role::Quick);
                 self.mark(Role::Finder);
+                if self.store.num("shelfTTL") > 1. {
+                    self.schedule(Timer::ExpireShelf, 1000);
+                }
                 Value::Null
             }
             Err(e) => {
@@ -168,7 +199,16 @@ impl App {
         let path = string(&v["value"]);
         let action = string(&v["action"]);
         let result = match action {
-            "clear" => self.save_shelf(vec![]),
+            "clear" => {
+                let before = self.store.shelf_paths.clone();
+                let result = self.save_shelf(vec![]);
+                if result.is_null() && !before.is_empty() {
+                    self.shelf.undo = before;
+                    json!("已清空，可在「整理」中撤销")
+                } else {
+                    result
+                }
+            }
             "remove" => self.save_shelf(
                 self.store
                     .shelf_paths
@@ -223,6 +263,7 @@ impl App {
             .filter(|p| selection.contains(*p))
             .cloned()
             .collect();
+        let expected = selection.len();
         self.actions.dragging = true;
         self.worker(
             move || accessible(todo, false, Duration::from_millis(400)),
@@ -235,6 +276,17 @@ impl App {
                 if valid.is_empty() {
                     app.actions.dragging = false;
                     app.reply(req, "暂时无法访问，请重试或移除失效项目。");
+                    return;
+                }
+                if valid.len() != expected {
+                    app.actions.dragging = false;
+                    app.reply(
+                        req,
+                        format!(
+                            "已选 {expected} 项，{} 项暂不可用，未拖出。请检查后重试。",
+                            expected - valid.len()
+                        ),
+                    );
                     return;
                 }
                 let test = app.intercept(format!("shelf:drag:{}", valid.len()));

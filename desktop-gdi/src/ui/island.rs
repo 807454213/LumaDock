@@ -197,7 +197,11 @@ impl View {
         } else if self.island.event == "bluetooth" && accessory.is_null() {
             self.toast.clear();
         }
-        if d["download"].is_object() && !self.data["download"].is_object() {
+        if d["download"]["complete"] == true && self.data["download"]["complete"] != true {
+            self.notify("下载完成");
+            self.island.event = "download";
+            self.until = Instant::now() + Duration::from_millis(6500);
+        } else if d["download"].is_object() && !self.data["download"].is_object() {
             self.notify("下载中");
             self.island.event = "download";
         } else if self.island.event == "download" && d["download"].is_null() {
@@ -274,6 +278,9 @@ impl View {
         } else if d["message"].is_object() && d["prefs"]["islandAlerts"] == true {
             mode = "message";
             label = s(&d["message"]["app"]).into();
+        } else if d["download"]["complete"] == true {
+            // Keep the action under the pointer when an audio endpoint reports a change.
+            mode = "download";
         } else if !self.toast.is_empty() {
             mode = match self.island.event {
                 "" if self.toast.contains("收藏") => "folders",
@@ -302,6 +309,9 @@ impl View {
             "bluetooth" => {
                 let device = &d["accessory"];
                 label = s(&device["name"]).to_string();
+                if device["low"] == true {
+                    label = "蓝牙设备电量低".into();
+                }
                 if label.is_empty() {
                     label = "蓝牙已连接".into();
                 }
@@ -351,6 +361,11 @@ impl View {
                 } else {
                     "battery"
                 }
+            }
+            "download" if d["download"]["complete"] == true => {
+                label = "下载完成".into();
+                detail = "点击暂存".into();
+                "download"
             }
             "download" => {
                 let count = d["download"]["count"].as_u64().unwrap_or(1);

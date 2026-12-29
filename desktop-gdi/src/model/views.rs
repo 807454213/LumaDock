@@ -24,6 +24,7 @@ pub struct Ui {
     pub message: Value,
     pub listener: &'static str,
     pub download: Option<(usize, u64)>,
+    pub just_downloaded: bool,
     pub updates: Value,
     pub displays: Vec<Value>,
     pub shortcut: Option<String>,
@@ -51,6 +52,7 @@ impl Ui {
             message: Value::Null,
             listener: "",
             download: None,
+            just_downloaded: false,
             updates: json!({"checking":false,"current":env!("CARGO_PKG_VERSION"),"runtime":"Rust","available":null,"progress":null}),
             displays: Vec::new(),
             shortcut: None,
@@ -124,7 +126,12 @@ impl Ui {
                     }
                 }
             }
-            Shelf => v["shelfPaths"] = json!(c.shelf_paths),
+            Shelf => {
+                v["shelfPaths"] = json!(c.shelf_paths);
+                if panel.preview {
+                    v["shelfPreview"] = Value::Bool(true);
+                }
+            }
             Calendar => {
                 v["reminders"] = Value::Array(
                     c.calendar_reminders
@@ -158,6 +165,9 @@ impl Ui {
                 if c.island() {
                     if c.on("islandAlerts") && self.message.is_object() {
                         data["message"] = self.message.clone();
+                        if c.on("hoverDetails") {
+                            data["message"]["hoverOnly"] = json!(true);
+                        }
                     }
                     if let Some(alert) = self.reminder_alert.first() {
                         data["reminderAlert"] = json!({"title":alert["title"],"time":alert["time"],"count":self.reminder_alert.len()});
@@ -165,7 +175,9 @@ impl Ui {
                     if !self.accessory.is_null() {
                         data["accessory"] = self.accessory.clone();
                     }
-                    if let Some((count, bytes)) = self.download {
+                    if self.just_downloaded && c.on("downloadLink") {
+                        data["download"] = json!({"complete":true});
+                    } else if let Some((count, bytes)) = self.download {
                         data["download"] = json!({"count":count,"bytes":bytes});
                     }
                 }

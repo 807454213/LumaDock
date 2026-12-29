@@ -10,6 +10,9 @@ impl App {
         if !changed && action != "tick" {
             return;
         }
+        if action == "reset" || self.ui.timer.phase == Phase::Finished {
+            self.plus.focus = false;
+        }
         self.cancel(Timer::Countdown);
         if let Phase::Running(end) = self.ui.timer.phase {
             self.schedule(Timer::Countdown, end.saturating_sub(now));

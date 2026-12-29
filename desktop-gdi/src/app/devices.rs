@@ -205,6 +205,16 @@ impl App {
             self.reply(req, false);
         }
     }
+    pub(super) fn scene_levels(&mut self, volume: &Value, brightness: &Value) {
+        if let Some(w) = valid_write("volume", volume) {
+            self.lane(0, Some(w));
+        }
+        if brightness.as_u64().is_some_and(|v| (1..=100).contains(&v))
+            && self.primary()["id"].is_string()
+        {
+            self.scene_brightness(brightness.clone());
+        }
+    }
     fn lane(&mut self, lane: usize, write: Option<Write>) {
         let q = &mut self.devices.lanes[lane];
         if q.active {
@@ -280,6 +290,9 @@ impl App {
             }
         }
         if changed || write.is_some() {
+            if lane == 0 && self.store.on("rememberLevel") {
+                self.route_event();
+            }
             self.devices_changed();
         }
         let q = &mut self.devices.lanes[lane];

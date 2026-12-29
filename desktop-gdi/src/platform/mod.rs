@@ -42,7 +42,7 @@ pub enum Event {
     Preferences,
     Update,
     Menu,
-    Hotkey,
+    Hotkey(usize),
     Display(bool),
     SessionLocked(bool),
     Resume,

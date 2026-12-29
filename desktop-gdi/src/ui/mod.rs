@@ -61,6 +61,10 @@ fn label(v: &V, default: &str) -> String {
 }
 fn glyph(id: &str) -> &'static str {
     match id {
+        "find" => "\u{E721}",
+        "tools" => "\u{ECAA}",
+        "backup" => "\u{E74E}",
+        "share" => "\u{E72D}",
         "menu" => "\u{E7E8}",
         "active" => "\u{E8B7}",
         "desktop" => "\u{E7E7}",
@@ -111,6 +115,7 @@ pub enum Input {
     Up(i32, i32),
     CancelPress,
     Right(i32, i32),
+    Middle(i32, i32),
     Wheel(i32, i32, i32),
     Leave,
     Over(i32, i32),
@@ -174,6 +179,9 @@ pub struct View {
     slide: f32,
     zoom: f32,
     tip: Option<usize>,
+    preview_page: usize,
+    previews: Vec<(String, [i32; 4])>,
+    drag_wake: Option<(String, Instant, bool)>,
     media_key: String,
     selection: Vec<String>,
 }
@@ -234,15 +242,25 @@ impl View {
             slide: 0.,
             zoom: 0.,
             tip: None,
+            preview_page: 0,
+            previews: Vec::new(),
+            drag_wake: None,
             media_key: String::new(),
             selection: vec![],
         }
+    }
+    pub fn tools_open(&self) -> bool {
+        self.tab == "plus"
     }
     pub fn reveal(&mut self, section: Option<&str>, focus: bool) {
         self.focus = focus;
         self.dirty = true;
         if let Some(t) = section {
             self.tab = t.into();
+            if t == "plus" {
+                self.edit = "quickFind".into();
+                self.buffer.clear();
+            }
             self.scroll = 0.;
         }
     }
@@ -255,6 +273,14 @@ impl View {
         std::mem::take(&mut self.focus)
     }
     pub fn update(&mut self, d: V) {
+        if self.source.role == Role::Quick
+            && d["quickMode"] == "shelf"
+            && self.data["shelfPaths"] != d["shelfPaths"]
+        {
+            self.selection
+                .retain(|v| list(&d["shelfPaths"]).iter().any(|p| p == v.as_str()));
+            self.extra["missing"] = V::Null;
+        }
         let f = d["quickFrame"].as_u64().unwrap_or_default();
         self.fx.enabled = d["prefs"]["motion"] == true;
         self.fx.clicks = self.fx.enabled && d["prefs"]["clickMotion"] == true;
@@ -262,7 +288,7 @@ impl View {
         if self.fx.enabled
             && (new_panel || (self.source.role == Role::Settings && self.frames == 0))
             && d["folderPreview"] != true
-            && self.focus
+            && (self.focus || d["shelfPreview"] == true)
         {
             self.fx.reveal = Some(Instant::now());
         } else if !self.fx.enabled || new_panel {
@@ -377,7 +403,18 @@ impl View {
         if self.source.role == Role::Finder && self.data == d && self.frames > 0 {
             return;
         }
-        if self.source.role == Role::Dock && self.data["items"] != d["items"] {
+        if self.source.role == Role::Dock
+            && (self.data["items"] != d["items"]
+                || self.data["geo"] != d["geo"]
+                || self.data["prefs"]["preview"] != d["prefs"]["preview"])
+        {
+            if self.tip.is_some_and(|i| {
+                self.data["items"][i]["wins"] != d["items"][i]["wins"]
+                    || self.data["geo"] != d["geo"]
+                    || d["prefs"]["preview"] != true
+            }) {
+                self.forget_tip();
+            }
             self.dock_brands.clear();
         }
         self.data = d;
@@ -418,6 +455,22 @@ impl View {
                 return;
             }
             let a = &v["data"];
+            if cmd == "shelf-tools" {
+                if a["selected"].is_array() {
+                    self.selection = a["selected"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect();
+                }
+                for key in ["missing", "peek"] {
+                    if !a[key].is_null() {
+                        self.extra[key] = a[key].clone();
+                    }
+                }
+                self.dirty = true;
+            }
             match cmd.as_str() {
                 "weather-now" => {
                     self.extra["sky"] = a.clone();
@@ -465,8 +518,9 @@ impl View {
                     self.buffer.clear();
                     self.dirty = true;
                 }
-                "folders-drop" | "folder-shortcut" | "shelf-drop" | "shelf" | "trash" | "power"
-                | "group" | "pref" | "hardware" | "device" | "media" | "hotspot" => {
+                "folders-drop" | "folder-shortcut" | "shelf-drop" | "shelf" | "shelf-drag"
+                | "shelf-tools" | "copy-here" | "trash" | "power" | "group" | "pref"
+                | "hardware" | "device" | "media" | "hotspot" => {
                     if let Some(msg) = a["message"]
                         .as_str()
                         .or_else(|| a["error"].as_str())
@@ -599,6 +653,14 @@ impl View {
         let d = std::mem::take(&mut self.data);
         self.balance_icons = d["prefs"]["balanceIcons"] == true;
         match self.source.role {
+            Role::Finder if d["floating"] == true => {
+                self.canvas.clear_for_notification();
+                let width = 332f32.min(self.w - 12.);
+                let r = R((self.w - width) / 2., 3., width, 32.);
+                self.canvas.fill(r, 16., 0xf411141c);
+                self.canvas.rim(r, 16., 0.42);
+                self.message_cell(r, &d["message"], WHITE);
+            }
             Role::Finder => self.finder(&d, dt),
             Role::Dock => self.dock(&d, icons, dt),
             Role::Quick => {
@@ -695,6 +757,12 @@ impl View {
     pub fn weather_ready(&self) -> bool {
         self.extra["weather-day"]["max"].is_number()
     }
+    pub fn song_target(&self) -> bool {
+        self.hits
+            .iter()
+            .any(|h| h.id == "island-song" && h.arg["mode"] == "media")
+    }
+    #[cfg(feature = "verification")]
     pub fn island_target(&self, key: &str) -> bool {
         self.hits.iter().any(|h| {
             h.id == "island-activity"

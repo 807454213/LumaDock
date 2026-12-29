@@ -15,6 +15,16 @@ impl App {
                 req.source.role,
                 &json!({"type":"reply","seq":req.seq,"data":data.into()}),
             );
+        } else if self
+            .screens
+            .others
+            .iter()
+            .any(|m| m.window.source == req.source)
+        {
+            platform::send(Event::Notice(
+                req.source,
+                json!({"type":"reply","seq":req.seq,"data":data.into()}),
+            ));
         }
     }
     pub(super) fn live(&self, req: Reply) -> bool {
@@ -56,9 +66,25 @@ impl App {
         }
         let mut result = Value::Bool(true);
         match cmd {
+            "plus" if role == Settings => {
+                self.tools(s)?;
+            }
+            "recent" if role == Finder => self.recent_downloads(),
             "escape" if role == Quick => self.escape()?,
             "dismiss" if matches!(role, Quick | Finder) => self.close_panel(),
             "open-message" if role == Finder => self.open_message(arg.as_u64())?,
+            "downloads"
+                if role == Finder && self.ui.just_downloaded && self.store.on("downloadLink") =>
+            {
+                if let Some(path) = self.island.completed.take() {
+                    self.ui.just_downloaded = false;
+                    result = self.shelf_add(vec![path.to_string_lossy().into_owned()]);
+                    self.mark(Finder);
+                    if let Some(err) = result.as_str() {
+                        self.info("暂存架", err);
+                    }
+                }
+            }
             "downloads"
                 if role == Finder
                     && self.store.island()
@@ -108,7 +134,9 @@ impl App {
                 "output" => self.sound_page(Sound::Output),
                 _ => result = json!(false),
             },
-            "file-hover" if role == Finder || r(Mode::Folders) => self.file_hover(role, &arg),
+            "file-hover" if role == Finder || r(Mode::Folders) || r(Mode::Shelf) => {
+                self.file_hover(role, &arg)
+            }
             "folders-drop" if role == Finder || r(Mode::Folders) => {
                 self.drop_folders(req, strings(&arg));
                 return Ok(());
@@ -118,6 +146,7 @@ impl App {
                 return Ok(());
             }
             "shelf-drop" if role == Finder || r(Mode::Shelf) => {
+                self.accept_shelf_preview();
                 result = self.shelf_add(strings(&arg));
                 if role == Finder && result.is_string() {
                     self.info("文件暂存架", string(&result));
@@ -125,6 +154,14 @@ impl App {
             }
             "shelf" if r(Mode::Shelf) => {
                 self.shelf(req, &arg)?;
+                return Ok(());
+            }
+            "copy-here" if r(Mode::Folders) => {
+                self.copy_here(req, string(&arg["folder"]), strings(&arg["paths"]));
+                return Ok(());
+            }
+            "shelf-tools" if r(Mode::Shelf) => {
+                self.shelf_tools(req, &arg)?;
                 return Ok(());
             }
             "shelf-drag" if r(Mode::Shelf) => {
@@ -170,6 +207,37 @@ impl App {
             "menu" if role == Dock || r(Mode::Group) => self.menu(arg.as_str())?,
             "open" if role == Dock || r(Mode::Group) => self.activate(s, r(Mode::Group))?,
             "toggle" if role == Dock => self.toggle(&arg),
+            "new-window" if role == Dock => self.launch_item(s),
+            "raise" | "close-window" if role == Dock => {
+                if let Some(win) = self
+                    .desktop
+                    .windows
+                    .iter()
+                    .find(|win| win["hwnd"] == arg && win["pid"].as_u64().is_some())
+                    .cloned()
+                {
+                    if !self.intercept(format!("{cmd}:{s}")) {
+                        let hwnd = s.parse::<usize>()? as windows_sys::Win32::Foundation::HWND;
+                        let mut pid = 0;
+                        unsafe {
+                            use windows_sys::Win32::UI::WindowsAndMessaging::*;
+                            if GetWindowThreadProcessId(hwnd, &mut pid) != 0
+                                && win["pid"] == pid
+                                && pid != std::process::id()
+                            {
+                                if cmd == "close-window" {
+                                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                                } else if GetForegroundWindow() != hwnd {
+                                    if IsIconic(hwnd) != 0 {
+                                        ShowWindowAsync(hwnd, SW_RESTORE);
+                                    }
+                                    SetForegroundWindow(hwnd);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             "preview" if role == Dock => {
                 self.preview(req, &arg);
                 return Ok(());
@@ -303,6 +371,12 @@ impl App {
         if !next.apply(v) {
             return Ok(false);
         }
+        if v["multiDock"] == true {
+            next.prefs["followDock"] = json!(false);
+        }
+        if v["followDock"] == true {
+            next.prefs["multiDock"] = json!(false);
+        }
         // A valid preference already in effect is a successful no-op. Keep
         // Store::set's "changed" contract for callers that need to redraw.
         if next.prefs == self.store.prefs {
@@ -315,6 +389,19 @@ impl App {
         if !changed {
             self.mark(Role::Settings);
             return Ok(false);
+        }
+        if v.get("queryKey").is_some() || v.get("micKey").is_some() {
+            self.plus_keys();
+        }
+        if v.get("showStats").is_some() {
+            self.stats_tick();
+        }
+        if v.get("lowBattery").is_some() || v.get("autoAudio").is_some() {
+            self.reset_connections();
+            self.accessory_event();
+        }
+        if v.get("autoAudio").is_some() || v.get("rememberLevel").is_some() {
+            self.schedule(Timer::AudioRoute, 200);
         }
         if v.get("alwaysShowTopBar").is_some() {
             self.sync_top_bar();
@@ -332,6 +419,9 @@ impl App {
         }
         if warm != self.store.island()
             || v.get("islandAlerts").is_some()
+            || v.get("islandFloat").is_some()
+            || v.get("quietAlerts").is_some()
+            || v.get("quietHours").is_some()
             || v.get("islandPreview").is_some()
             || v.get("top").is_some()
         {
@@ -343,11 +433,18 @@ impl App {
         if v.get("autoUpdates").is_some() {
             self.start_updates();
         }
-        if v.get("showRunning").is_some() {
+        if v.get("showRunning").is_some()
+            || v.get("screenFilter").is_some()
+            || v.get("multiDock").is_some()
+            || v.get("followDock").is_some()
+        {
             self.rebuild();
         }
         if [
             "display",
+            "screenFilter",
+            "multiDock",
+            "followDock",
             "size",
             "gap",
             "zoom",

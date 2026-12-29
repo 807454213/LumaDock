@@ -130,6 +130,21 @@ impl Audio {
             self.watch(None);
             return json!({"error":"无法读取声音设备"});
         };
+        if req["action"] == "quick-mic" {
+            let result = (|| -> Result<bool> {
+                let mic = unsafe { dev.GetDefaultAudioEndpoint(eCapture, eMultimedia)? };
+                let endpoint: IAudioEndpointVolume = unsafe { mic.Activate(CLSCTX_ALL, None)? };
+                unsafe {
+                    let next = !endpoint.GetMute()?.as_bool();
+                    endpoint.SetMute(next, null())?;
+                    Ok(endpoint.GetMute()?.as_bool())
+                }
+            })();
+            return json!({"mic":result.ok()});
+        }
+        if req["action"] == "routes" || req["action"] == "route-set" {
+            return routes(&dev, req).unwrap_or(Value::Null);
+        }
         if req["page"] == "mixer" {
             self.watch(None);
             return mixer(&dev, req);
@@ -171,6 +186,41 @@ impl Audio {
     }
 }
 
+fn routes(dev: &IMMDeviceEnumerator, req: &Value) -> Result<Value> {
+    let current = unsafe { dev.GetDefaultAudioEndpoint(eRender, eMultimedia)? };
+    let from = id(&current)?;
+    let mut rows = Vec::new();
+    for d in endpoints(dev, eRender)? {
+        if let Ok(key) = id(&d) {
+            rows.push(json!({"id":key,"name":label(&d,eRender)}));
+        }
+    }
+    if req["action"] == "route-set" {
+        if req["from"] != from {
+            return Ok(Value::Null);
+        }
+        if let Some(to) = req["to"]
+            .as_str()
+            .filter(|t| *t != from && rows.iter().any(|r| r["id"] == *t))
+        {
+            if select(dev, eRender, to)?.is_some() {
+                return Ok(Value::Null);
+            }
+        }
+    }
+    let output = unsafe { dev.GetDefaultAudioEndpoint(eRender, eMultimedia)? };
+    let selected = id(&output)?;
+    let level: IAudioEndpointVolume = unsafe { output.Activate(CLSCTX_ALL, None)? };
+    if req["action"] == "route-set" && req["to"] == selected {
+        if let Some(percent) = req["level"].as_u64().filter(|n| *n <= 100) {
+            unsafe {
+                level.SetMasterVolumeLevelScalar(percent as f32 / 100., null())?;
+            }
+        }
+    }
+    let pct = unsafe { level.GetMasterVolumeLevelScalar()? };
+    Ok(json!({"id":selected,"level":(pct*100.).round()as u32,"rows":rows}))
+}
 // Same Windows policy interface and ABI as native/Audio.cs, used only for a
 // validated active endpoint. Do not change a separate communications route.
 #[repr(C)]

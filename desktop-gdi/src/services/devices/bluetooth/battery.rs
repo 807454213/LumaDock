@@ -35,9 +35,53 @@ fn address(id: &str) -> Option<u64> {
     (parts.next().is_none() && addr != 0).then_some(addr)
 }
 
+fn component(label: &str) -> Option<&'static str> {
+    let name = label.to_ascii_lowercase();
+    let labels = [
+        ("left", ["left earbud", "left bud", "左耳"]),
+        ("right", ["right earbud", "right bud", "右耳"]),
+        ("case", ["charging case", "充电盒", "充电仓"]),
+    ];
+    let mut found = labels
+        .iter()
+        .filter(|(_, names)| names.iter().any(|s| name.contains(s)));
+    let key = found.next()?.0;
+    found.next().is_none().then_some(key)
+}
+fn battery_component(node: u32) -> Option<&'static str> {
+    use windows_sys::Win32::Devices::Properties::{
+        DEVPKEY_Device_BusReportedDeviceDesc, DEVPKEY_Device_FriendlyName, DEVPROP_TYPE_STRING,
+    };
+    for key in [
+        DEVPKEY_Device_FriendlyName,
+        DEVPKEY_Device_BusReportedDeviceDesc,
+    ] {
+        let (mut kind, mut size, mut text) = (0, 512, [0u16; 256]);
+        let status = unsafe {
+            CM_Get_DevNode_PropertyW(
+                node,
+                &key,
+                &mut kind,
+                text.as_mut_ptr().cast(),
+                &mut size,
+                0,
+            )
+        };
+        if status == CR_SUCCESS && kind == DEVPROP_TYPE_STRING {
+            if let Some(key) = component(&crate::platform::text(&text)) {
+                return Some(key);
+            }
+        }
+    }
+    None
+}
 pub(super) fn attach(devices: &mut [Device]) {
     let wanted = |d: &Device| {
-        d.row["connected"] == true && d.address.is_some() && d.row["battery"].is_null()
+        d.row["connected"] == true
+            && d.address.is_some()
+            && (d.row["battery"].is_null()
+                || crate::model::bluetooth::detect(&d.row) == "headphones"
+                || d.row["kind"] == "audio")
     };
     let flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
     for enumerator in ["BTHENUM", "BTHLE", "BTHLEDEVICE", "BTHHFENUM"] {
@@ -75,7 +119,11 @@ pub(super) fn attach(devices: &mut [Device]) {
                 == CR_SUCCESS
             {
                 if let Some(percent) = level(node) {
-                    device.row["battery"] = json!(percent);
+                    if let Some(key) = battery_component(node) {
+                        device.row["levels"][key] = json!(percent);
+                    } else if device.row["battery"].is_null() {
+                        device.row["battery"] = json!(percent);
+                    }
                 }
             }
         }
@@ -85,6 +133,13 @@ pub(super) fn attach(devices: &mut [Device]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn require_explicit_component_label() {
+        assert_eq!(component("Left Earbud"), Some("left"));
+        assert_eq!(component("耳机 充电仓"), Some("case"));
+        assert_eq!(component("left earbud / right earbud"), None);
+        assert_eq!(component("Headphones"), None);
+    }
     #[test]
     fn matches_only_device_address_not_uuid_or_similar_name() {
         assert_eq!(

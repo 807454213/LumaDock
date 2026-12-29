@@ -70,6 +70,7 @@ pub unsafe fn route(h: HWND, r: Role, m: u32, p: usize, l: isize) -> Option<isiz
             return Some(0);
         }
         WM_RBUTTONUP => Input::Right(x, y),
+        WM_MBUTTONUP => Input::Middle(x, y),
         WM_MOUSEWHEEL => Input::Wheel(x, y, (p >> 16) as i16 as i32),
         WM_KEYDOWN if p == 27 && matches!(r, Role::Quick | Role::Settings) => {
             send(Event::Close(r));

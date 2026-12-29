@@ -34,13 +34,24 @@ impl App {
         self.mark(Role::Quick);
     }
     fn popup_bounds(&self, p: &Panel) -> Rect {
-        let m = &self.desktop.screen;
+        let origin = self
+            .screens
+            .others
+            .iter()
+            .find(|m| p.from_dock && self.screens.origin == Some(m.window.source));
+        let m = origin.map_or(&self.desktop.screen, |s| &s.monitor);
         let data = if p.mode == Mode::Calendar {
             Value::Null
         } else {
             self.ui.quick(&self.store)
         };
-        m.px(p.anchor(m.work(), self.bar(), self.ui.dock, &self.store, &data))
+        m.px(p.anchor(
+            m.work(),
+            self.bar(),
+            origin.map_or(self.ui.dock, |s| s.geo),
+            &self.store,
+            &data,
+        ))
     }
     pub(super) fn position_panel(&mut self) {
         if let Some(p) = &self.ui.panel {
@@ -76,7 +87,7 @@ impl App {
             } else {
                 p.mode
             };
-            active == mode && p.from_dock == dock && !p.preview
+            active == mode && p.from_dock == dock && (!p.preview || mode == Mode::Shelf)
         }) {
             let same_group = match &origin {
                 Origin::Dock(g) => g == &old.group,
@@ -99,8 +110,11 @@ impl App {
         p.island = matches!(origin, Origin::Island | Origin::Forecast | Origin::Expanded);
         p.forecast = origin == Origin::Forecast;
         p.from_dock = dock;
-        if p.preview {
-            p.shelf_x = current.filter(|p| p.mode == Mode::Shelf).map(|p| p.x);
+        if p.preview && mode == Mode::Folders {
+            // Only a shelf the user opened should survive a cancelled drag.
+            p.shelf_x = current
+                .filter(|p| p.mode == Mode::Shelf && !p.preview)
+                .map(|p| p.x);
         }
         let focus = !p.preview && origin != Origin::Passive && !self.actions.dragging;
         if let Origin::Dock(g) = origin {
@@ -191,6 +205,24 @@ impl App {
         }
         Ok(())
     }
+    // A hover is not a click. Activating Quick during an external OLE drag
+    // synchronously transfers foreground focus away from the drag source.
+    pub(super) fn accept_shelf_preview(&mut self) {
+        if let Some(p) = self
+            .ui
+            .panel
+            .as_mut()
+            .filter(|p| p.mode == Mode::Shelf && p.preview)
+        {
+            p.preview = false;
+            self.cancel(Timer::Hover);
+            self.panel.target = None;
+            self.mark(Role::Quick);
+            if let Some(w) = self.shell.windows.get_mut(&Role::Quick) {
+                w.ui.reveal(None, true);
+            }
+        }
+    }
     pub(super) fn begin_folder_drop(&mut self) -> bool {
         if self.ui.panel.as_ref().is_some_and(|p| p.preview) {
             if self.panel.checking {
@@ -206,10 +238,20 @@ impl App {
     pub(super) fn end_folder_drop(&mut self, frame: u64) {
         if self.ui.panel.as_ref().is_some_and(|p| p.frame == frame) {
             self.panel.checking = false;
+            // DragLeave may have arrived while the worker owned this preview.
+            if !self.panel.inside
+                && !self.panel.icon
+                && self.ui.panel.as_ref().is_some_and(|p| p.preview)
+            {
+                self.schedule(Timer::Hover, 300);
+            }
         }
     }
     pub(super) fn file_hover(&mut self, r: Role, t: &Value) {
         if self.panel.checking {
+            if r == Role::Quick && t.is_boolean() {
+                self.panel.inside = t == true;
+            }
             return;
         }
         let preview = self.ui.panel.as_ref().is_some_and(|p| p.preview);
@@ -226,7 +268,7 @@ impl App {
                     target = Some((m, x));
                 }
                 if preview {
-                    self.panel.icon = target.is_some_and(|(m, _)| m == Mode::Folders);
+                    self.panel.icon = target.is_some_and(|(m, _)| self.ui.is(m));
                 }
             }
             _ => return,
@@ -250,15 +292,14 @@ impl App {
         if key == Timer::Hover {
             if let Some((mode, x)) = self.panel.target.take() {
                 if self.store.on("top") {
-                    self.open_panel(
-                        mode,
-                        x,
-                        if mode == Mode::Folders {
-                            Origin::Preview
-                        } else {
-                            Origin::Bar
-                        },
-                    )?;
+                    let restore = mode == Mode::Shelf
+                        && self.ui.panel.as_ref().is_some_and(|p| p.shelf_x.is_some());
+                    let origin = if restore {
+                        Origin::Passive
+                    } else {
+                        Origin::Preview
+                    };
+                    self.open_panel(mode, x, origin)?;
                 }
             } else if let Some(p) = self.ui.panel.as_ref().filter(|p| p.preview) {
                 if let Some(x) = p.shelf_x {

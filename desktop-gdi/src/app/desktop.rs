@@ -116,7 +116,8 @@ impl App {
         self.reserve(false);
         self.unpreview();
         let m = self.desktop.screen.clone();
-        let dock = Dock::new(&self.store, m.work(), self.ui.items.len());
+        self.configure_monitors()?;
+        let dock = self.dock_geometry(&m);
         if dock != self.ui.dock {
             self.desktop.dock_edge = EdgeDwell::default();
         }
@@ -164,6 +165,9 @@ impl App {
             .ui
             .reveal(section, true);
         self.mark(Role::Settings);
+        if section == Some("plus") {
+            self.stats_tick();
+        }
         Ok(())
     }
     pub(super) fn destroy(&mut self, r: Role) {
@@ -339,7 +343,7 @@ impl App {
         }
         self.mark(Role::Dock);
         if self.shell.windows.contains_key(&Role::Dock) {
-            let next = Dock::new(&self.store, self.desktop.screen.work(), self.ui.items.len());
+            let next = self.dock_geometry(&self.desktop.screen);
             if self.ui.dock != next {
                 self.schedule(Timer::Layout, 0);
             }
@@ -390,6 +394,7 @@ impl App {
             }
             return;
         }
+        self.screen_frame(f);
         let next = Foreground::read(f, self.desktop.screen.bounds);
         let hwnd = if next.hides_bar(false) {
             f["hwnd"].as_u64().unwrap_or_default() as usize
@@ -448,6 +453,9 @@ impl App {
             }
             return;
         }
+        if !self.screens.others.is_empty() {
+            self.screens_pointer();
+        }
         let (x, y) = self.pointer();
         self.pointer_at(x, y);
     }
@@ -503,6 +511,9 @@ impl App {
             self.sync_media();
             if !tucked {
                 self.accessory_event();
+            } else if self.ui.message.is_object() && self.store.on("islandFloat") {
+                // Repaint only the alert when a peek ends with a message visible.
+                self.mark(Role::Finder);
             }
 
             if let Some(win) = self.shell.windows.get_mut(&Role::Finder) {
@@ -567,7 +578,8 @@ impl App {
 
             self.mark(Role::Dock);
         }
-        let fast = near
+        let fast = self.screens.fast
+            || near
             || self.ui.hidden
             || self.desktop.hovered
             || self.desktop.foreground.fullscreen

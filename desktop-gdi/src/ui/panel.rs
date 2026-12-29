@@ -554,8 +554,14 @@ impl View {
                     + rows.len().div_ceil(cols) as f32 * row
                     + if preview || rows.is_empty() { 0. } else { 7. };
                 if preview {
-                    self.canvas
-                        .text(R(17., y, w - 34., 28.), "松手收藏文件夹", 12., BLUE, 1, 1);
+                    self.canvas.text(
+                        R(17., y, w - 34., 28.),
+                        "拖到目录复制 · 拖到空白处收藏文件夹",
+                        12.,
+                        BLUE,
+                        1,
+                        1,
+                    );
                 } else {
                     self.button(
                         R(18., y, 92., 25.),
@@ -580,16 +586,21 @@ impl View {
                 for (i, (title, action)) in [
                     ("＋ 文件", "add"),
                     ("＋ 文件夹", "folder"),
+                    ("整理", "shelf-tools"),
                     ("清空", "clear"),
                 ]
                 .iter()
                 .enumerate()
                 {
                     self.button(
-                        R(20. + i as f32 * (w - 36.) / 3., y, (w - 49.) / 3., 31.),
+                        R(20. + i as f32 * (w - 36.) / 4., y, (w - 55.) / 4., 31.),
                         action,
                         title,
-                        "shelf",
+                        if *action == "shelf-tools" {
+                            "shelf-tools"
+                        } else {
+                            "shelf"
+                        },
                         json!({"action":action}),
                         if *action == "clear" {
                             Button::Danger
@@ -632,7 +643,13 @@ impl View {
                         self.canvas.outline(r, 14., 1.5, BLUE);
                     }
                     let a = R(21., r.1, 33., 49.);
-                    self.icon(a, if marked { "connect" } else { "file" }, 16., BLUE);
+                    let invalid = list(&self.extra["missing"]).contains(path);
+                    self.icon(
+                        a,
+                        if marked { "connect" } else { "file" },
+                        16.,
+                        if invalid { 0xffe45745 } else { BLUE },
+                    );
                     self.canvas.text(
                         R(55., r.1 + 3., w - 108., 23.),
                         filename(s(path)),
@@ -641,8 +658,18 @@ impl View {
                         1,
                         0,
                     );
-                    self.canvas
-                        .text(R(55., r.1 + 24., w - 108., 21.), s(path), 11., MUTED, 0, 0);
+                    self.canvas.text(
+                        R(55., r.1 + 24., w - 108., 21.),
+                        if invalid {
+                            "暂时无法访问 · 请检查路径"
+                        } else {
+                            s(path)
+                        },
+                        11.,
+                        if invalid { 0xffe45745 } else { MUTED },
+                        0,
+                        0,
+                    );
                     self.hit(
                         r,
                         &format!("file:{i}"),
@@ -666,7 +693,7 @@ impl View {
                         w - 40.,
                         26.,
                     ),
-                    "点图标多选 · 拖出文件 · 移除不删除原件",
+                    "点图标多选 · 空格预览 · 移除不删除原件",
                     11.,
                     MUTED,
                     0,
@@ -971,6 +998,35 @@ impl View {
             true
         });
         self.scroll_end(end, BODY_TOP);
+        if k == "shelf" && self.extra["peek"].is_object() {
+            let peek = &self.extra["peek"];
+            let boxr = R(16., 48., w - 32., self.h - 65.);
+            self.canvas.fill(boxr, 16., 0xff152337);
+            let dim = (boxr.3 - 66.).min(boxr.2 - 36.).max(36.);
+            self.canvas.artwork(
+                R(boxr.cx() - dim / 2., boxr.1 + 7., dim, dim),
+                s(&peek["path"]),
+                s(&peek["image"]),
+                false,
+            );
+            self.canvas.text(
+                R(31., self.h - 72., w - 62., 22.),
+                filename(s(&peek["path"])),
+                13.,
+                WHITE,
+                1,
+                1,
+            );
+            self.canvas.text(
+                R(31., self.h - 49., w - 62., 22.),
+                s(&peek["info"]),
+                11.,
+                0xffb0c8e0,
+                0,
+                1,
+            );
+            self.hit(boxr, "peek-dismiss", "peek-dismiss", V::Null);
+        }
         if !self.over.is_empty() {
             self.canvas.edge(bg.pad(2.), 20., BLUE);
         }

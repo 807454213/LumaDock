@@ -281,6 +281,13 @@ impl Canvas {
         }
         Ok(())
     }
+    // Layered windows pass through only fully transparent pixels. The
+    // normal bar's alpha-one input floor must not cover maximized windows.
+    pub(super) fn clear_for_notification(&self) {
+        unsafe {
+            GdipGraphicsClear(self.g, 0);
+        }
+    }
     // Two halves meet at the Finder/Quick boundary. The top bar keeps its
     // original reserved height and transparent regions are never new windows.
     pub(super) fn bridge(&self, r: R, color: u32) {
@@ -735,6 +742,11 @@ impl Canvas {
         }
     }
     #[cfg(feature = "verification")]
+    pub fn sample_alpha(&self, x: i32, y: i32) -> u8 {
+        assert!((0..self.size.0).contains(&x) && (0..self.size.1).contains(&y));
+        unsafe { *self.ptr.add(((y * self.size.0 + x) * 4 + 3) as usize) }
+    }
+    #[cfg(feature = "verification")]
     pub fn capture(&self, path: &std::path::Path) -> Result<()> {
         let (w, h) = self.size;
         let mut pixels =
@@ -995,7 +1007,14 @@ impl Canvas {
     pub(super) fn paper(&mut self, r: R, settings: bool) {
         let (w, h) = self.size;
         let len = (w * h * 4) as usize;
-        let key = (w, h, self.scale.to_bits(), settings, self.night);
+        let key = (
+            w,
+            h,
+            self.scale.to_bits(),
+            settings,
+            self.night,
+            self.finish,
+        );
         if len > 2 * 1024 * 1024 || self.ptr.is_null() || self.studio.borrow().is_none() {
             return self.frosted(r, 26.);
         }

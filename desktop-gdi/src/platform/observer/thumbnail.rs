@@ -82,6 +82,7 @@ impl Motion {
 pub(super) struct Preview {
     hwnd: HWND,
     thumb: Option<Thumbnail>,
+    others: Vec<Thumbnail>,
     motion: Option<Motion>,
 }
 impl Preview {
@@ -89,6 +90,7 @@ impl Preview {
         Self {
             hwnd,
             thumb: None,
+            others: Vec::new(),
             motion: None,
         }
     }
@@ -96,6 +98,7 @@ impl Preview {
         KillTimer(self.hwnd, ANIMATE);
         self.motion = None;
         self.thumb = None;
+        self.others.clear();
     }
     pub unsafe fn present(
         &mut self,
@@ -105,7 +108,6 @@ impl Preview {
         w: i32,
         h: i32,
     ) -> bool {
-        self.clear();
         if !(1..=16384).contains(&w)
             || !(1..=16384).contains(&h)
             || catalog::title(source).is_none()
@@ -131,7 +133,9 @@ impl Preview {
         ) {
             return false;
         }
-        self.thumb = Some(thumb);
+        if let Some(prev) = self.thumb.replace(thumb) {
+            self.others.push(prev);
+        }
         true
     }
     pub unsafe fn animate(&mut self, source: HWND, point: POINT) -> bool {
@@ -209,7 +213,15 @@ impl Preview {
         if animate {
             return self.animate(source, point);
         }
-        let [width, height] = rest else { return false };
+        let [width, height, extra @ ..] = rest else {
+            return false;
+        };
+        if extra.first() != Some(&"more") {
+            self.clear()
+        }
+        if self.others.len() >= 3 || self.motion.is_some() {
+            return false;
+        }
         let (Ok(w), Ok(h)) = (width.parse(), height.parse()) else {
             return false;
         };

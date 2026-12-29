@@ -2,6 +2,10 @@
 //! completions back to this STA. No drawing or COM object crosses a thread.
 mod actions;
 mod files;
+mod packs;
+mod plus;
+mod screens;
+mod shelf;
 mod utilities;
 mod weather;
 use ipc::Reply;
@@ -96,6 +100,10 @@ enum Timer {
     Countdown,
     Reminders,
     ClearAlert,
+    ExpireShelf,
+    RecentDownload,
+    Stats,
+    AudioRoute,
     ClearMessage,
     Control,
     Radio,
@@ -129,6 +137,9 @@ pub struct App {
     weather: weather::Weather,
     updates: updates::Updates,
     actions: actions::Actions,
+    shelf: shelf::Session,
+    plus: plus::Extras,
+    screens: screens::Group,
 
     pipes: Hub<Handler>,
     mailbox: Mailbox,
@@ -174,6 +185,9 @@ impl App {
             weather: Default::default(),
             updates: Default::default(),
             actions: Default::default(),
+            shelf: Default::default(),
+            plus: Default::default(),
+            screens: Default::default(),
 
             pipes: Hub::new(paths.native(), shell.shell),
             timers: HashMap::new(),
@@ -196,6 +210,7 @@ impl App {
         app.rebuild();
         app.layout()?;
         app.register_shortcut();
+        app.plus_keys();
         if !app.paths.test {
             app.tray();
             if app.store.recovered {
@@ -217,9 +232,14 @@ impl App {
             }
         }
         app.schedule(Timer::Reminders, 1200);
+        app.expire_shelf();
         app.start_devices();
         app.sync_media();
         app.sync_island();
+        if app.store.on("autoAudio") || app.store.on("lowBattery") {
+            app.accessory_event();
+        }
+        app.route_event();
         app.sync_messages();
         app.refresh_windows();
         app.tick_pointer();
@@ -303,6 +323,13 @@ impl App {
                             && !(w.source.role == Role::Finder && self.desktop.tucked))
                 })
                 .filter_map(|w| w.ui.wait())
+                .chain(
+                    self.screens
+                        .others
+                        .iter()
+                        .filter(|m| m.window.visible)
+                        .filter_map(|m| m.window.ui.wait()),
+                )
                 .fold(timeout, Duration::min);
             self.shell
                 .pump(timeout.min(Duration::from_millis(if self.paths.test { 8 } else { 250 })));
@@ -322,7 +349,10 @@ impl App {
             Helper::Windows => self.window_event(v),
             Helper::Media => self.media_event(string(&v["event"])),
             Helper::Controls if v["event"] == "audio" => self.schedule(Timer::Control, 65),
-            Helper::Controls if v["event"] == "routes" => self.accessory_event(),
+            Helper::Controls if v["event"] == "routes" => {
+                self.accessory_event();
+                self.route_event();
+            }
             Helper::Controls if v["event"] == "radios" => {
                 self.schedule(Timer::Radio, 150);
                 self.accessory_event();
@@ -340,6 +370,14 @@ impl App {
     }
     fn tick(&mut self, t: Timer) -> Result<()> {
         match t {
+            Timer::Stats => self.stats_tick(),
+            Timer::AudioRoute => self.audio_route(),
+            Timer::RecentDownload => {
+                self.ui.just_downloaded = false;
+                self.island.completed = None;
+                self.mark(Role::Finder);
+            }
+            Timer::ExpireShelf => self.expire_shelf(),
             Timer::Checkpoint => self.checkpoint(),
             Timer::RestoreTray => self.tray(),
             Timer::Pointer
@@ -390,8 +428,15 @@ impl App {
             Event::Close(Role::Quick) => self.escape()?,
             Event::Close(_) => self.closing = true,
             Event::Preferences => self.preferences(None)?,
-            Event::FocusSettings => self.check_startup(),
-            Event::Hotkey => self.open_panel(
+            Event::FocusSettings => {
+                self.check_startup();
+                if self.store.on("showStats") {
+                    self.stats_tick();
+                }
+            }
+            Event::Hotkey(2) => self.toggle_mic(),
+            Event::Hotkey(3) => self.preferences(Some("plus"))?,
+            Event::Hotkey(_) => self.open_panel(
                 Mode::Folders,
                 self.bar().width / 2.,
                 panel::Origin::Shortcut,
@@ -432,6 +477,7 @@ impl App {
             }
             Event::SessionLocked(locked) => self.session_locked(locked),
             Event::Resume => {
+                self.expire_on_resume();
                 self.tray_attempts = 0;
                 self.tray();
                 self.resume();
@@ -453,9 +499,29 @@ impl App {
                         .unwrap()
                         .ui
                         .notice(val);
+                } else if let Some(dock) = self
+                    .screens
+                    .others
+                    .iter_mut()
+                    .find(|s| s.window.source == src)
+                {
+                    dock.window.ui.notice(val);
                 }
             }
             Event::Input(r, h, i) => {
+                if r == Role::Dock && self.shell.hwnd(r) != h {
+                    if let Some(m) = self
+                        .screens
+                        .others
+                        .iter_mut()
+                        .find(|m| m.window.hwnd == h && m.window.visible)
+                    {
+                        if !m.hidden || !matches!(i, crate::ui::Input::Move(..)) {
+                            m.window.ui.input(i, h);
+                        }
+                    }
+                    return Ok(());
+                }
                 if let Some(w) = self
                     .shell
                     .windows
@@ -478,11 +544,20 @@ impl App {
                             self.desktop.last_inside = Instant::now();
                         }
                     }
+                    let shelf_click = r == Role::Quick && matches!(i, crate::ui::Input::Down(..));
                     w.ui.input(i, h);
+                    if shelf_click {
+                        self.accept_shelf_preview();
+                    }
                 }
             }
             Event::Message(source, request) => {
-                if self.shell.current(source) {
+                if source.role == Role::Dock && !self.shell.current(source) {
+                    self.secondary_message(source, request)?;
+                } else if self.shell.current(source) {
+                    if source.role == Role::Dock && screens::chooses_origin(&request) {
+                        self.screens.origin = None;
+                    }
                     self.message(source, request)?;
                 }
             }
@@ -526,19 +601,56 @@ impl App {
         self.dirty.extend(self.shell.windows.keys().copied());
     }
     fn flush(&mut self) -> Result<()> {
+        let update_docks = self.dirty.contains(&Role::Dock);
+        if !self.screens.others.is_empty() {
+            self.paint_extra(update_docks)?;
+        }
         let mut started = false;
         let mut report = None;
+        let floating = self.desktop.tucked
+            && self.store.on("islandFloat")
+            && self.ui.message.is_object()
+            && !self.desktop.foreground.fullscreen;
         for (&role, w) in &mut self.shell.windows {
             let update = self.dirty.remove(&role);
-            if update {
-                w.ui.update(self.ui.snapshot(role, &self.store));
+            if role == Role::Dock && self.screens.away {
+                w.hide();
+                continue;
             }
-            if role == Role::Finder && self.desktop.tucked {
+            if update {
+                let mut data = self.ui.snapshot(role, &self.store);
+                if role == Role::Dock {
+                    screens::appearance(&mut data["prefs"], &self.store, &self.desktop.screen);
+                }
+                if role == Role::Dock && self.store.on("screenFilter") {
+                    screens::filter(&mut data, &self.desktop.screen);
+                }
+                if role == Role::Settings && w.ui.tools_open() {
+                    data["stats"] = json!(self.plus.stats);
+                    data["commands"] = plus::commands(&self.ui.items, &self.store.folder_paths);
+                }
+                if role == Role::Finder && floating {
+                    data["floating"] = json!(true);
+                }
+                w.ui.update(data);
+            }
+            if role == Role::Finder && self.desktop.tucked && !floating {
+                if w.visible {
+                    w.hide();
+                }
                 continue;
             }
             if (!w.visible && !w.ui.retrying()) || w.ui.due() {
                 let scale = if role == Role::Settings {
                     w.settings_metrics()
+                } else if role == Role::Quick && self.ui.panel.as_ref().is_some_and(|p| p.from_dock)
+                {
+                    self.screens
+                        .others
+                        .iter()
+                        .find(|m| Some(m.window.source) == self.screens.origin)
+                        .map_or(self.desktop.screen.scale, |m| m.monitor.scale)
+                        as f32
                 } else {
                     self.desktop.screen.scale as f32
                 };
