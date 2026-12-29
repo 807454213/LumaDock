@@ -80,7 +80,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, m: u32, w: WPARAM, l: LPARAM) 
             WM_DISPLAYCHANGE => send(Event::Display(true)),
             WM_SETTINGCHANGE if w == SPI_SETWORKAREA as usize => send(Event::Display(false)),
             WM_TIMECHANGE => send(Event::ClockChanged),
-            WM_WTSSESSION_CHANGE if w == 8 => send(Event::Resume),
+            WM_WTSSESSION_CHANGE if w == 7 => send(Event::SessionLocked(true)),
+            WM_WTSSESSION_CHANGE if w == 8 => {
+                send(Event::SessionLocked(false));
+                send(Event::Resume);
+            }
             WM_POWERBROADCAST if w == PBT_APMPOWERSTATUSCHANGE as usize => {
                 send(Event::PowerChanged)
             }

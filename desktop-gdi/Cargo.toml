@@ -1,6 +1,6 @@
 [package]
 name = "luma-desktop"
-version = "0.21.0"
+version = "0.22.0"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT"
@@ -31,6 +31,7 @@ windows = { version = "0.62", features = [
     "Win32_Media_Audio_Endpoints", "Win32_Media_KernelStreaming",
     "Networking_Connectivity", "Networking_NetworkOperators", "Devices_Enumeration","Devices_Bluetooth", "Devices_Bluetooth_GenericAttributeProfile",
     "Win32_System_Wmi","Win32_UI_Accessibility",
+    "UI_Notifications_Management", "ApplicationModel",
     "Devices_Radios", "Media_Control", "Foundation_Collections", "Graphics_Imaging", "Storage_Streams",
     "Win32_Graphics_Gdi", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common",
     "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi_Common",

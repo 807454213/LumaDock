@@ -7,12 +7,15 @@ mod buttons;
 mod canvas;
 mod devices;
 mod dock;
+mod dock_settings;
 mod duo;
 use duo::Finish;
+mod cluster;
 mod interaction;
 mod island;
 mod material;
 mod motion;
+mod optics;
 mod panel;
 mod reminders;
 mod scenic;
@@ -20,6 +23,7 @@ mod settings;
 mod studio;
 mod symbols;
 mod timer;
+mod wave;
 mod weather;
 use crate::{
     model::{geometry::Rect, views::Role},
@@ -138,7 +142,8 @@ pub struct View {
     last: Option<Instant>,
     period: Duration,
     next_frame: Option<Instant>,
-    dock_weights: Vec<(f32, f32, f32)>,
+    dock_weights: Vec<wave::Slot>,
+    balance_icons: bool,
     dock_brands: HashMap<String, Option<(usize, &'static str)>>,
     epoch: Instant,
     pub frames: u64,
@@ -198,6 +203,7 @@ impl View {
             period: refresh(),
             next_frame: None,
             dock_weights: vec![],
+            balance_icons: false,
             dock_brands: HashMap::new(),
             epoch: now,
             frames: 0,
@@ -263,6 +269,16 @@ impl View {
             self.fx.reveal = None;
             self.fx.present_at = None;
         }
+        if new_panel || !self.fx.enabled {
+            self.fx.unfold = if d["island"] == true {
+                self.fx.reveal.take()
+            } else {
+                None
+            };
+            if self.fx.unfold.is_some() {
+                self.fx.present_at = None;
+            }
+        }
         if self.source.role == Role::Quick {
             let page = s(&d["soundPage"]);
             if !new_panel
@@ -295,6 +311,12 @@ impl View {
             self.canvas.release_artwork();
             self.toast.clear();
             self.over.clear();
+            if d["forecast"] == true
+                && d["quickMode"] == "calendar"
+                && !d["alerts"][0]["day"].is_string()
+            {
+                self.call("weather-week", V::Null);
+            }
             if d["quickMode"] == "calendar" && d["alerts"][0]["day"].is_string() {
                 self.open_reminders(&chrono::Local::now().date_naive().to_string(), &d["alerts"]);
             }
@@ -343,6 +365,13 @@ impl View {
             }
         }
         if self.source.role == Role::Finder {
+            if self.data["prefs"]["weatherCity"] != d["prefs"]["weatherCity"]
+                || d["prefs"]["islandWeather"] != true
+            {
+                self.extra["sky"] = V::Null;
+                self.island.forecast_due = None;
+                self.requests.retain(|_, (k, _)| k != "weather-now");
+            }
             self.island_events(&d);
         }
         if self.source.role == Role::Finder && self.data == d && self.frames > 0 {
@@ -362,7 +391,10 @@ impl View {
         }
         // Different dates can use different endpoints (archive vs forecast)
         // within the same panel frame. Only accept the latest of each kind.
-        if matches!(cmd, "weather-day" | "weather-week" | "weather-search") {
+        if matches!(
+            cmd,
+            "weather-now" | "weather-day" | "weather-week" | "weather-search"
+        ) {
             self.requests.retain(|_, (previous, _)| previous != cmd);
         }
         self.requests.insert(self.seq, (cmd.into(), self.frame));
@@ -387,6 +419,10 @@ impl View {
             }
             let a = &v["data"];
             match cmd.as_str() {
+                "weather-now" => {
+                    self.extra["sky"] = a.clone();
+                    self.dirty = true;
+                }
                 "media-cover" | "island-cover" => {
                     if a.is_string() && self.extra["cover-req"] == v["seq"] {
                         self.extra["cover"] = a.clone();
@@ -525,6 +561,7 @@ impl View {
         b: Rect,
         scale: f32,
         icons: &HashMap<String, String>,
+        items: &[V],
     ) -> Result<()> {
         let tick = Instant::now();
         let compositing = self.fx.present_at.is_some();
@@ -560,6 +597,7 @@ impl View {
             self.wake(self.until);
         }
         let d = std::mem::take(&mut self.data);
+        self.balance_icons = d["prefs"]["balanceIcons"] == true;
         match self.source.role {
             Role::Finder => self.finder(&d, dt),
             Role::Dock => self.dock(&d, icons, dt),
@@ -573,12 +611,29 @@ impl View {
                 }
                 self.quick(&d, icons);
             }
-            Role::Settings => self.settings(&d),
+            Role::Settings => self.settings(&d, icons, items, dt),
         }
         if !self.toast.is_empty() && matches!(self.source.role, Role::Quick | Role::Settings) {
             let r = R(20., self.h - 50., self.w - 40., 31.);
             self.canvas.fill(r, 14., 0xf01d334d);
             self.canvas.text(r, &self.toast, 12., WHITE, 0, 1);
+        }
+        if let Some(start) = self.fx.unfold {
+            let f = (tick.saturating_duration_since(start).as_secs_f32() / 0.235).min(1.);
+            if f < 1. {
+                if f < 0.54 && matches!(s(&d["quickMode"]), "timer" | "media") {
+                    let alpha = (255. * (1. - motion::ease((f - 0.16) / 0.38))) as u32;
+                    self.canvas.fill(
+                        R(7., 5., self.w - 14., self.h - 12.),
+                        22.,
+                        (alpha << 24) | 0x050607,
+                    );
+                }
+                self.canvas.aperture(self.w, self.h, f);
+                self.animate();
+            } else {
+                self.fx.unfold = None;
+            }
         }
         self.data = d;
         self.canvas.present(h, b.x as i32, b.y as i32, alpha)?;

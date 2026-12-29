@@ -53,6 +53,7 @@ pub(super) struct Effects {
     pub meter: Option<(&'static str, f32)>,
     pub page: Option<Instant>,
     pub sound_tab: Option<String>,
+    pub unfold: Option<Instant>,
     pub reveal: Option<Instant>,
     pub present_at: Option<Instant>,
 }

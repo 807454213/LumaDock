@@ -59,7 +59,7 @@ fn showery(sky: Sky) -> bool {
             | Sky::Storm
     )
 }
-fn icon(c: &Canvas, x: f32, y: f32, sky: Sky, day: bool) {
+pub(super) fn icon(c: &Canvas, x: f32, y: f32, sky: Sky, day: bool) {
     use Sky::*;
     if sky == Unknown {
         c.line((x - 3., y), (x + 3., y), 1., SOFT);

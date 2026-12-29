@@ -40,7 +40,7 @@ impl Finish {
     }
     pub(super) fn capsule(self) -> (u32, u32, u32) {
         match self {
-            Self::Sea => (0xf2193e5b, 0xf4081a33, WHITE),
+            Self::Sea => (0xff09151d, 0xff03080d, WHITE),
             Self::Moon => (0xf3293355, 0xeb111931, WHITE),
             _ => (0xff181b25, 0xff0e111b, WHITE),
         }

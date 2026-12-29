@@ -44,6 +44,7 @@ pub enum Event {
     Menu,
     Hotkey,
     Display(bool),
+    SessionLocked(bool),
     Resume,
     ClockChanged,
     PowerChanged,

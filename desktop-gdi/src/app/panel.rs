@@ -5,6 +5,8 @@ use super::*;
 #[derive(Debug, PartialEq)]
 pub(super) enum Origin {
     Bar,
+    Island,
+    Forecast,
     Expanded,
     Dock(Option<String>),
     Center,
@@ -69,7 +71,7 @@ impl App {
         let dock = matches!(origin, Origin::Dock(_));
         let current = self.ui.panel.as_ref();
         if let Some(old) = current.filter(|p| {
-            let active = if origin == Origin::Bar {
+            let active = if matches!(origin, Origin::Bar | Origin::Island | Origin::Forecast) {
                 p.bar_mode()
             } else {
                 p.mode
@@ -80,7 +82,9 @@ impl App {
                 Origin::Dock(g) => g == &old.group,
                 _ => true,
             };
-            if same_group && (origin != Origin::Expanded || old.expanded) {
+            let same_view = !matches!(origin, Origin::Forecast | Origin::Island)
+                || old.forecast == (origin == Origin::Forecast);
+            if same_group && same_view && (origin != Origin::Expanded || old.expanded) {
                 if !matches!(origin, Origin::Preview | Origin::Passive) {
                     self.close_panel();
                 }
@@ -92,6 +96,8 @@ impl App {
         p.preview = origin == Origin::Preview;
         p.from_center = origin == Origin::Center && mode != Mode::Controls;
         p.expanded = origin == Origin::Expanded;
+        p.island = matches!(origin, Origin::Island | Origin::Forecast | Origin::Expanded);
+        p.forecast = origin == Origin::Forecast;
         p.from_dock = dock;
         if p.preview {
             p.shelf_x = current.filter(|p| p.mode == Mode::Shelf).map(|p| p.x);

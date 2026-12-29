@@ -83,7 +83,11 @@ impl View {
             }
             self.fx.previous = std::mem::replace(&mut self.hover, next);
         }
-        if change || self.pressed.is_some() || self.source.role == Role::Dock {
+        if change
+            || self.pressed.is_some()
+            || self.source.role == Role::Dock
+            || self.hover == "dock-preview"
+        {
             self.request_pointer_frame()
         }
     }
@@ -95,25 +99,35 @@ impl View {
             self.dirty = true
         }
     }
-    fn slide_action(&mut self, hit: &Hit) {
-        let mut a = hit.arg.clone();
+    fn slider_number(&self, hit: &Hit) -> f32 {
+        let a = &hit.arg;
         let f = if let Some(vertical) = a["vertical"].as_bool() {
             duo::level_at(hit.r, self.point, vertical)
         } else {
             hit.r.slider_fraction(self.point.0)
         };
-        let key = s(&a["field"]).to_owned();
         let step = n(&a["step"]).max(0.01);
-        let v = ((n(&a["lo"]) + f * (n(&a["hi"]) - n(&a["lo"]))) / step).round() * step;
-        let mut value = if step >= 1. {
+        ((n(&a["lo"]) + f * (n(&a["hi"]) - n(&a["lo"]))) / step).round() * step
+    }
+    pub(super) fn slider_value(&self, hit: &Hit) -> V {
+        let v = self.slider_number(hit);
+        if n(&hit.arg["step"]) >= 1. {
             json!(v as i64)
         } else {
             json!((v * 100.).round() as f64 / 100.)
-        };
-        let cmd = s(&a["cmd"]).to_owned();
-        if cmd == "media" {
-            value = json!(v.clamp(n(&a["param"]["seekMin"]), n(&a["param"]["seekMax"])))
         }
+    }
+    fn slide_action(&mut self, hit: &Hit) {
+        let mut a = hit.arg.clone();
+        let key = s(&a["field"]).to_owned();
+        let cmd = s(&a["cmd"]).to_owned();
+        let mut value = if cmd == "media" {
+            json!(self
+                .slider_number(hit)
+                .clamp(n(&a["param"]["seekMin"]), n(&a["param"]["seekMax"])))
+        } else {
+            self.slider_value(hit)
+        };
         if a["param"]["action"] == "threshold" {
             value = json!(value.to_string());
         }
@@ -138,13 +152,9 @@ impl View {
                 // Use the original paths, even if the list changed mid-drag.
                 self.call(cmd, json!([from.arg, to.arg]));
             }
-            Role::Finder => {
+            Role::Finder if !from.id.starts_with("island-") => {
                 let mut a = self.data["prefs"]["barLayout"].clone();
-                let key = if from.id.starts_with("island") {
-                    "calendar"
-                } else {
-                    &from.id
-                };
+                let key = from.id.as_str();
                 let target = if to.id.starts_with("island") {
                     "calendar"
                 } else {
@@ -179,7 +189,7 @@ impl View {
                 }
                 if self.data["prefs"]["barDragSnap"] == false {
                     a["positions"][key] = json!((self.point.0 / self.w).clamp(0., 1.))
-                } else if let Some(m) = a["positions"].as_object_mut() {
+                } else if let Some(m) = a.get_mut("positions").and_then(V::as_object_mut) {
                     m.remove(key);
                 }
                 let mut value = json!({"barLayout":a});
@@ -374,8 +384,15 @@ impl View {
                 self.point(x, y);
                 self.motion();
                 if let Some((h, x0, y0)) = self.pressed.clone() {
-                    if (self.point.0 - x0).hypot(self.point.1 - y0) > 6. {
+                    let distance = (self.point.0 - x0).hypot(self.point.1 - y0);
+                    if distance > 6. {
                         self.island.hold = None;
+                    }
+                    if distance > 7.
+                        && self.source.role == Role::Finder
+                        && h.id.starts_with("island-")
+                    {
+                        self.island.drag_from.get_or_insert(self.island.anchor);
                     }
                     if self.source.role == Role::Dock && h.cmd == "open" {
                         self.track_folder(false);
@@ -405,6 +422,7 @@ impl View {
                 }
             }
             Input::CancelPress => {
+                self.island.drag_from = None;
                 if self.pressed.take().is_some() {
                     self.dock_join = None;
                     self.island.hold = None;
@@ -418,6 +436,7 @@ impl View {
                 self.motion();
             }
             Input::Down(x, y) => {
+                self.island.drag_from = None;
                 self.dock_join = None;
                 self.point(x, y);
                 self.motion();
@@ -447,12 +466,21 @@ impl View {
                 }
             }
             Input::Up(x, y) => {
+                let drag_from = self.island.drag_from.take();
                 self.island.hold = None;
                 self.point(x, y);
                 self.dirty = true;
                 if let Some((h, u, v)) = self.pressed.take() {
                     if h.cmd == "slider" {
                         self.slide_action(&h);
+                    } else if self.source.role == Role::Finder
+                        && h.id.starts_with("island-")
+                        && (drag_from.is_some() || (self.point.0 - u).hypot(self.point.1 - v) > 7.)
+                    {
+                        self.finish_island_drag(
+                            drag_from.unwrap_or(self.island.anchor),
+                            self.point.0 - u,
+                        );
                     } else if (self.point.0 - u).hypot(self.point.1 - v) > 7.
                         && matches!(self.source.role, Role::Dock | Role::Finder)
                     {

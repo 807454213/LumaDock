@@ -13,6 +13,7 @@ mod hardware;
 mod ipc;
 mod island;
 mod media;
+mod messages;
 mod panel;
 mod radios;
 mod reminders;
@@ -95,6 +96,7 @@ enum Timer {
     Countdown,
     Reminders,
     ClearAlert,
+    ClearMessage,
     Control,
     Radio,
     RadioResult,
@@ -122,6 +124,7 @@ pub struct App {
     panel: panel::Popup,
     devices: devices::Devices,
     media: media::Player,
+    messages: messages::Stream,
     island: island::Links,
     weather: weather::Weather,
     updates: updates::Updates,
@@ -166,6 +169,7 @@ impl App {
             panel: Default::default(),
             devices: Default::default(),
             media: Default::default(),
+            messages: Default::default(),
             island: Default::default(),
             weather: Default::default(),
             updates: Default::default(),
@@ -216,6 +220,7 @@ impl App {
         app.start_devices();
         app.sync_media();
         app.sync_island();
+        app.sync_messages();
         app.refresh_windows();
         app.tick_pointer();
         Ok(app)
@@ -357,6 +362,7 @@ impl App {
             Timer::Power => self.deadline(false),
             Timer::Countdown => self.countdown("tick"),
             Timer::Reminders => self.check_reminders(epoch_ms() as i64),
+            Timer::ClearMessage => self.clear_message(),
             Timer::ClearAlert => {
                 self.ui.reminder_alert.clear();
                 self.mark(Role::Finder);
@@ -424,6 +430,7 @@ impl App {
                     self.mark(Role::Quick);
                 }
             }
+            Event::SessionLocked(locked) => self.session_locked(locked),
             Event::Resume => {
                 self.tray_attempts = 0;
                 self.tray();
@@ -535,7 +542,9 @@ impl App {
                 } else {
                     self.desktop.screen.scale as f32
                 };
-                if let Err(err) = w.ui.draw(w.hwnd, w.bounds, scale, &self.desktop.icons) {
+                if let Err(err) =
+                    w.ui.draw(w.hwnd, w.bounds, scale, &self.desktop.icons, &self.ui.items)
+                {
                     // Don't block healthy windows or spin on overdue animation frames.
                     if w.ui.defer_failed_frame() {
                         report = Some(format!("{role:?} 暂时无法绘制，将自动重试：{err}"));

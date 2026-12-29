@@ -58,6 +58,7 @@ impl App {
         match cmd {
             "escape" if role == Quick => self.escape()?,
             "dismiss" if matches!(role, Quick | Finder) => self.close_panel(),
+            "open-message" if role == Finder => self.open_message(arg.as_u64())?,
             "downloads"
                 if role == Finder
                     && self.store.island()
@@ -83,6 +84,12 @@ impl App {
                             && self.music_enabled()
                         {
                             panel::Origin::Expanded
+                        } else if arg["island"] == true && self.store.island() {
+                            if m == Mode::Calendar && arg["forecast"] == true {
+                                panel::Origin::Forecast
+                            } else {
+                                panel::Origin::Island
+                            }
                         } else {
                             panel::Origin::Bar
                         };
@@ -241,6 +248,12 @@ impl App {
                 self.control_media(req, &arg);
                 return Ok(());
             }
+            "weather-now"
+                if role == Finder && self.store.island() && self.store.on("islandWeather") =>
+            {
+                self.weather(req, cmd, &Value::Null);
+                return Ok(());
+            }
             "weather-search" | "weather-day" | "weather-week" | "weather-city"
             | "weather-source"
                 if r(Mode::Calendar) =>
@@ -317,6 +330,13 @@ impl App {
             self.sync_media();
             self.sync_island();
         }
+        if warm != self.store.island()
+            || v.get("islandAlerts").is_some()
+            || v.get("islandPreview").is_some()
+            || v.get("top").is_some()
+        {
+            self.sync_messages();
+        }
         if v.get("folderShortcut").is_some() {
             self.register_shortcut();
         }
@@ -335,6 +355,8 @@ impl App {
             "calendar",
             "top",
             "hide",
+            "hideMaximized",
+            "dockInset",
             "dockOpacity",
             "barOpacity",
             "theme",

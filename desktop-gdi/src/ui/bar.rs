@@ -92,7 +92,7 @@ pub(super) fn island_colors(theme: &str) -> (u32, u32, u32) {
         _ => (0xff101216, 0xff030407, WHITE),
     }
 }
-fn estimate(t: &str, px: f32) -> f32 {
+pub(super) fn estimate(t: &str, px: f32) -> f32 {
     t.chars()
         .map(|c| if c.is_ascii() { 0.59 } else { 1. })
         .sum::<f32>()
@@ -189,7 +189,25 @@ impl View {
             let d = d * pulse;
             let circle = R(a.cx() - d / 2., a.cy() - d / 2., d, d);
             let panel = self.source.role == Role::Quick;
-            if panel && middle && enabled {
+            let player = panel && fg == WHITE && big && size > 82.;
+            if player {
+                let bg = if middle && enabled {
+                    if glow {
+                        0xff185233
+                    } else {
+                        0xff0e3621
+                    }
+                } else if glow {
+                    0xff313236
+                } else {
+                    0xff1b1c1f
+                };
+                self.canvas.fill(
+                    R(a.0 + 3., a.1, a.2 - 6., a.3).zoom(pulse.min(1.02)),
+                    22.,
+                    bg,
+                );
+            } else if panel && middle && enabled {
                 self.canvas.fill(
                     circle,
                     d / 2.,
@@ -214,6 +232,12 @@ impl View {
             }
             let color = if !enabled {
                 self.canvas.foreground(MUTED)
+            } else if player {
+                if middle {
+                    0xff8bffb6
+                } else {
+                    WHITE
+                }
             } else if panel && middle {
                 self.canvas.finish.over_accent()
             } else {
@@ -255,7 +279,16 @@ impl View {
         }
     }
     pub(super) fn quick_hit(&mut self, r: R, key: &str, mode: &str) {
-        self.hit(r, key, "quick", json!({"x":r.cx(),"mode":mode}));
+        if key.starts_with("island-") {
+            self.hit(
+                r,
+                key,
+                "quick",
+                json!({"x":self.island.anchor,"mode":mode,"island":true,"forecast":key=="island-weather"}),
+            );
+        } else {
+            self.hit(r, key, "quick", json!({"x":r.cx(),"mode":mode}));
+        }
     }
     pub(super) fn finder(&mut self, d: &V, dt: f32) {
         let p = &d["prefs"];
@@ -318,7 +351,7 @@ impl View {
         let countdown =
             ((d["deadline"].as_i64().unwrap_or_default() - now.timestamp_millis() + 59999) / 60000)
                 .max(0);
-        let hover = self.hover.starts_with("island");
+        let hover = self.hover.starts_with("island") || self.island.drag_from.is_some();
         let supply = supply();
         #[cfg(feature = "verification")]
         let supply = self.island.test_power.or(supply);
@@ -328,6 +361,7 @@ impl View {
             self.notify("供电变化");
             self.island.event = "battery";
         }
+        let sky = self.sky_reading(d, dynamic);
         let face = if dynamic {
             self.activity(d, countdown, music, (level, ac, charging))
         } else {
@@ -346,18 +380,47 @@ impl View {
         } else {
             estimate(&face.detail, 12.) + 10.
         };
-        let tw = estimate(&time, 14.) + 19.;
-        let nw = if !note.is_empty() {
+        let tw = estimate(&time, 14.) + if dynamic { 12. } else { 19. };
+        let nw = if mode == "message" {
+            let alert = &d["message"];
+            let summary = estimate(s(&alert["body"]), 11.5)
+                .max(estimate(s(&alert["title"]), 12.) + estimate(&note, 12.) + 24.);
+            if s(&alert["body"]).is_empty() && s(&alert["title"]).is_empty() {
+                estimate(&note, 13.) + 101.
+            } else {
+                summary.clamp(114., 246.) + 44.
+            }
+        } else if !note.is_empty() {
             estimate(&note, 12.).min(150.)
                 + detail_width
                 + 40.
-                + if mode == "media" { 22. } else { 0. }
+                + if mode == "media" { 19. } else { 0. }
         } else if full.is_empty() {
             0.
         } else {
             estimate(&full, 12.) + if dynamic { 39. } else { 19. }
         };
-        let target = (tw + nw + 5.).min(self.w * 0.45);
+        let max_width = self.w * 0.45;
+        let second = if face.extra == Some("media")
+            && matches!(mode, "timer" | "power")
+            && max_width >= tw + nw + 152.
+        {
+            (estimate(s(&m["title"]), 12.).min(89.) + 59.).min(max_width - tw - nw - 5.)
+        } else {
+            0.
+        };
+        let badge = face.extra.filter(|_| second == 0. && mode != "message");
+        let weather_width = sky.as_ref().map_or(0., |(t, _, _)| estimate(t, 13.) + 27.);
+        let weather_width = if !matches!(mode, "calendar" | "media" | "timer" | "power")
+            || !self.over.is_empty()
+            || d["reminderAlert"].is_object()
+            || tw + nw + second + weather_width + if mode == "media" { 85. } else { 8. } > max_width
+        {
+            0.
+        } else {
+            weather_width
+        };
+        let target = (tw + nw + second + weather_width + 5.).min(max_width);
         let resting = if mode == "media" || !self.over.is_empty() {
             target.max((tw + 78.).min(self.w * 0.45))
         } else {
@@ -440,7 +503,7 @@ impl View {
                     })
                     * 0.5
                     - 22.
-                    - if side == "right" && face.extra.is_some() {
+                    - if side == "right" && badge.is_some() {
                         28.
                     } else {
                         0.
@@ -767,7 +830,13 @@ impl View {
             self.fx.meter = None;
         }
         if center {
-            let a = R((self.w - cw - transport) / 2., cy - 14., cw, 28.);
+            let height = if dynamic { 31. } else { 28. };
+            let anchor = if dynamic {
+                self.position_island(l, cw, transport, badge.is_some())
+            } else {
+                self.w * 0.5
+            };
+            let a = R(anchor - (cw + transport) / 2., cy - height / 2., cw, height);
             let follow = split && p["matchIsland"] != false;
             if !dynamic {
                 if split {
@@ -781,7 +850,10 @@ impl View {
                 self.quick_hit(a, "calendar", "calendar");
                 return;
             }
-            let (u, v, tc) = if follow {
+            let obsidian = follow && finish.lime() || !follow && s(&p["islandTheme"]) == "obsidian";
+            let (u, v, tc) = if obsidian {
+                (0xff07080a, 0xff020304, WHITE)
+            } else if follow {
                 finish.capsule()
             } else {
                 island_colors(s(&p["islandTheme"]))
@@ -808,7 +880,14 @@ impl View {
             // the activity, track or expanded date/transport state.
             use std::hash::{Hash, Hasher};
             let mut hasher = std::hash::DefaultHasher::new();
-            (mode, hover).hash(&mut hasher);
+            (
+                mode,
+                hover,
+                second > 0.,
+                weather_width > 0.,
+                d["message"]["id"].as_u64(),
+            )
+                .hash(&mut hasher);
             if matches!(mode, "media" | "bluetooth" | "battery") {
                 note.hash(&mut hasher);
             }
@@ -837,88 +916,99 @@ impl View {
             }
             let offset = (1. - reveal) * 2.6;
             let content = motion::tint(tc, 0.38 + 0.62 * reveal);
-            self.canvas.shadow(base, 14.);
-            self.canvas
-                .fill(base.pad(-0.4).shift(0., 1.), 14.5, 0x20101c33);
-            if follow
-                || s(&p["islandTheme"]) != "obsidian"
-                || !self.canvas.light(base, 14., Ink::Black)
-            {
-                self.canvas.gradient(base, 14., u, v);
+            self.canvas.shadow(base, 15.5);
+            if d["joined"] == true {
+                let neck = R(anchor - 44., cy + 3., 88., self.h - cy - 3.);
+                self.canvas.bridge(neck, v);
             }
-            let strength = match (follow, finish) {
-                (true, Finish::Matte) => 0.16,
-                (true, _) => 0.54,
-                _ => match s(&p["islandTheme"]) {
-                    "obsidian" => 0.18,
-                    "glass" => 0.44,
-                    "pearl" => 0.38,
-                    _ => 0.48,
-                },
-            };
-            let accent = if mode == "media" && tc != INK {
-                if follow && finish.lime() {
-                    finish.accent()
-                } else {
-                    0xff7eeacd
-                }
-            } else {
-                island::accent(mode, tc == INK)
-            };
-            if !matches!(mode, "calendar" | "media") {
-                self.canvas.fill(
-                    base.pad(0.7),
-                    13.5,
-                    motion::tint(accent, if tc == INK { 0.065 } else { 0.095 }),
-                );
+            if follow || !obsidian || !self.canvas.light(base, 15.5, Ink::Black) {
+                self.canvas.gradient(base, 15.5, u, v);
             }
-            self.canvas.rim(base, 14., strength);
-            let sweep = (1. - reveal) * 0.4;
-            self.canvas.illuminate(
-                base,
-                R(
-                    base.0 + base.2 * (0.05 + sweep),
-                    base.1 - 1.65,
-                    base.2 * 0.7,
-                    4.4,
-                ),
-                14.,
-                Ink::Edge,
-                if hover { 0.6 } else { 0.29 },
-            );
             if t < 1. {
-                let glint = (t * std::f32::consts::PI).sin();
                 self.canvas.illuminate(
                     base,
                     R(
-                        base.0 + base.2 * (reveal - 0.38),
-                        base.1 - 10.,
-                        base.2 * 0.6,
-                        33.,
+                        base.0 + base.2 * (reveal - 0.32),
+                        base.1 - 6.,
+                        base.2 * 0.46,
+                        23.,
                     ),
-                    14.,
+                    15.5,
                     Ink::Gleam,
-                    0.24 * glint,
+                    0.12 * (std::f32::consts::PI * t).sin(),
+                );
+            }
+            let strength = if obsidian { 0.1 } else { 0.42 };
+            let accent = match mode {
+                "media" if tc != INK => 0xff41db77,
+                "timer" | "power" if tc != INK => 0xffffb346,
+                _ => island::accent(mode, tc == INK),
+            };
+            if !obsidian && !follow {
+                self.canvas.rim(base, 15.5, strength);
+                self.canvas.illuminate(
+                    base,
+                    R(base.0 + base.2 * 0.11, base.1 - 1.4, base.2 * 0.7, 4.),
+                    15.5,
+                    Ink::Edge,
+                    0.38,
                 );
             }
             self.canvas
-                .edge(base, 14., if hover { 0x5fffffff } else { 0x23ffffff });
-            let tm = R(a.0 + cw - tw - 3., a.1, tw, a.3);
-            if !note.is_empty() {
-                self.canvas.fill(
-                    R(tm.0 - 1., cy - 6., 0.85, 12.),
-                    0.4,
-                    motion::tint(tc, 0.25),
-                );
+                .edge(base, 15.5, if hover { 0x36ffffff } else { 0x15ffffff });
+            let clock = R(a.0 + cw - tw - 4., a.1, tw, a.3);
+            let room = (clock.0 - a.0 - nw + 2.).max(0.);
+            let show_second = if room >= second - 1. { second } else { 0. };
+            let show_sky = if room >= weather_width + second - 1. {
+                weather_width
+            } else {
+                0.
+            };
+            if let Some((text, condition, day)) = sky.filter(|_| show_sky > 0.) {
+                let r = R(clock.0 - show_sky, a.1, show_sky, a.3);
+                scenic::icon(&self.canvas, r.0 + 12., cy, condition, day);
+                self.canvas
+                    .text(R(r.0 + 24., r.1, r.2 - 23., r.3), &text, 13., tc, 5, 0);
+                self.quick_hit(r, "island-weather", "calendar");
             }
+            if show_second > 0. {
+                let r = R(clock.0 - show_sky - show_second, a.1, show_second, a.3);
+                self.cover(m, R(r.0 + 3., cy - 10., 20., 20.), true);
+                self.canvas.text(
+                    R(r.0 + 28., r.1, r.2 - 53., r.3),
+                    s(&m["title"]),
+                    12.,
+                    tc,
+                    0,
+                    0,
+                );
+                self.wave(
+                    r.0 + r.2 - 24.,
+                    cy,
+                    m,
+                    if tc == INK { 0xff037544 } else { 0xff41db77 },
+                );
+                self.quick_hit(r, "island-song", "media");
+            }
+            let tm = clock.shift(-show_sky - show_second, 0.);
+
             let left = R(a.0, a.1, tm.0 - a.0, a.3);
             self.quick_hit(
-                if note.is_empty() { a } else { tm },
+                if note.is_empty() && show_sky == 0. {
+                    a
+                } else {
+                    clock
+                },
                 "island-time",
                 "calendar",
             );
-            if note.is_empty() {
-                if !full.is_empty() {
+            if mode == "message" {
+                self.message_cell(left, &d["message"], content);
+            } else if note.is_empty() {
+                if show_sky > 0. && left.2 > 5. {
+                    self.quick_hit(left, "island-date", "calendar");
+                }
+                if !full.is_empty() && left.2 > 24. {
                     let face = R(left.0 + 5., cy - 9., 18., 18.).zoom(0.92 + 0.08 * reveal);
                     let pale = tc == INK;
                     let dial = if pale { WHITE } else { 0xff151e31 };
@@ -959,36 +1049,18 @@ impl View {
                 // Open the transport to the left, keeping the artwork, waveform
                 // and clock together. Wait for actual space before enabling hits.
                 let icon =
-                    R(left.0 + 5. + transport, a.1 + 3., 22., 22.).zoom(0.84 + 0.16 * reveal);
-                let mut tx = R(icon.0 + 26., a.1, left.2 - 33. - transport, 28.);
+                    R(left.0 + 6. + transport, cy - 10.5, 21., 21.).zoom(0.84 + 0.16 * reveal);
+                let mut tx = R(icon.0 + 26., a.1, left.2 - 33. - transport, a.3);
                 if mode == "media" {
                     self.cover(m, icon, true);
-                    let song = R(left.0 + transport, a.1, (left.2 - transport).max(0.), 28.);
+                    let song = R(left.0 + transport, a.1, (left.2 - transport).max(0.), a.3);
                     self.quick_hit(song, "island-song", "media");
                     if hover && transport >= 74. {
-                        self.media_buttons(R(left.0 + 2., a.1, transport - 2., 28.), m, tc);
+                        self.media_buttons(R(left.0 + 2., a.1, transport - 2., a.3), m, tc);
                     }
-                    tx.2 -= 21.;
-                    {
-                        let anim = m["playing"] == true && p["motion"] == true;
-                        for i in 0..4 {
-                            let v = if anim {
-                                (self.epoch.elapsed().as_secs_f32() * 7. + i as f32 * 1.43).sin()
-                                    * 4.
-                            } else if i % 2 == 0 {
-                                -2.
-                            } else {
-                                1.
-                            };
-                            self.canvas.fill(
-                                R(tm.0 - 19. + i as f32 * 4., cy - 4. - v * 0.5, 2.4, 8. + v),
-                                2.,
-                                accent,
-                            );
-                        }
-                        if anim {
-                            self.later(48);
-                        }
+                    tx.2 -= 23.;
+                    if left.2 > transport + 55. {
+                        self.wave(tm.0 - 25., cy, m, accent);
                     }
                 } else {
                     let timer_action = if mode == "timer" && hover {
@@ -1018,8 +1090,10 @@ impl View {
                             if tc == INK { WHITE } else { 0xff18202d },
                         );
                     } else {
-                        self.canvas.fill(icon, 10., motion::tint(accent, 0.16));
-                        self.icon(icon, face.symbol, 14., accent);
+                        if !matches!(mode, "timer" | "power") {
+                            self.canvas.fill(icon, 10., motion::tint(accent, 0.16));
+                        }
+                        self.icon(icon, face.symbol, 16., accent);
                     }
                     if detail_width > 0. {
                         tx.2 -= detail_width;
@@ -1058,15 +1132,21 @@ impl View {
                         self.quick_hit(left, "island-activity", mode);
                     }
                 }
-                self.canvas
-                    .text(tx.shift(0., offset), &note, 12., content, 0, 0);
+                self.canvas.text(
+                    tx.shift(0., offset),
+                    &note,
+                    if mode == "timer" { 13. } else { 12.5 },
+                    content,
+                    if mode == "timer" { 5 } else { 0 },
+                    0,
+                );
                 if matches!(mode, "volume" | "brightness") && dev[mode].is_number() {
                     let level = self.activity_meter(mode, n(&dev[mode]), dt);
                     self.canvas
                         .fill(R(tx.0, cy + 10., tx.2.max(0.) * level, 2.), 1., accent);
                 }
             }
-            self.canvas.text(tm, &time, 14., tc, 5, 1);
+            self.canvas.text(clock, &time, 14., tc, 5, 1);
             if nw > 0. && note.is_empty() {
                 self.canvas.fill(
                     R(tm.0 - 1., cy - 1., 2.5, 2.5),
@@ -1074,7 +1154,7 @@ impl View {
                     tc & 0xffffff | 0x77000000,
                 );
             }
-            if let Some(extra) = face.extra {
+            if let Some(extra) = badge {
                 let start = *self.fx.badge.get_or_insert_with(Instant::now);
                 let t = if self.fx.enabled {
                     (start.elapsed().as_secs_f32() / 0.24).min(1.)

@@ -78,11 +78,12 @@ impl View {
             .filter(|s| !s.is_empty())
             .unwrap_or("L");
         let custom = item["customIcon"] == true;
+        let balance = matches!(self.source.role, Role::Dock | Role::Settings) && self.balance_icons;
         let url = icons.get(path).map_or("", String::as_str);
         if pack == "aurora" {
             // The original (including personal art) owns the entire tile.
             // Only synthesize a brand tile when there is no usable bitmap.
-            if self.canvas.app_image(r, path, url, Some(light)) {
+            if self.canvas.app_image(r, path, url, Some(light), balance) {
                 return;
             }
             let mark = if self.source.role != Role::Dock || path.is_empty() {
@@ -128,9 +129,13 @@ impl View {
             self.canvas.edge(r, radius, 0x99ffffff);
         }
         if (pack != "mono" || custom)
-            && self
-                .canvas
-                .image(if styled { r.pad(r.2 * 0.105) } else { r }, path, url)
+            && self.canvas.app_image(
+                if styled { r.pad(r.2 * 0.105) } else { r },
+                path,
+                url,
+                None,
+                balance,
+            )
         {
             return;
         }
@@ -276,6 +281,7 @@ impl View {
         }
         // Keep the focus where the pointer left as the last magnified
         // icons settle. No stale position on re-entry, no input filtering.
+        let previous_focus = self.fx.dock_axis;
         if zoom > 0. {
             self.fx.dock_axis = Some(axis);
         } else if self.zoom == 0. {
@@ -287,15 +293,16 @@ impl View {
             return;
         }
         let dir = if left { -1. } else { 1. };
+        let inset = n(&g["inset"]);
         let edge = if side {
             if left {
-                8.
+                inset
             } else {
-                self.w - 8. - thick
+                self.w - inset - thick
             }
         } else {
-            self.h - 8. - thick
-        } + dir * (thick + 12.) * self.slide;
+            self.h - inset - thick
+        } + dir * (thick + inset + 4.) * self.slide;
         let length = if side { self.h } else { self.w };
         let start = (length - span) * 0.5;
         let xy = |x: f32, y: f32, w: f32, h: f32| if side { R(y, x, h, w) } else { R(x, y, w, h) };
@@ -310,21 +317,30 @@ impl View {
         self.canvas.prune(icons);
         // Reuse the same geometry buffer on every magnification frame.
         let mut weights = std::mem::take(&mut self.dock_weights);
-        weights.resize(a.len() + keys.len(), (0., 0., 0.));
-        for (i, (x, grow, _)) in weights.iter_mut().enumerate() {
-            *x = start + 13. + step * (0.5 + i as f32) + if i >= a.len() { 12. } else { 0. };
-            let dist = (*x - focus) / step.max(1.);
-            *grow = (n(&p["zoom"]) - 1.) * self.zoom * (-dist * dist * 0.6).exp() * size;
+        weights.resize(a.len() + keys.len(), wave::Slot::default());
+        for (i, slot) in weights.iter_mut().enumerate() {
+            slot.base = start + 13. + step * (0.5 + i as f32) + if i >= a.len() { 12. } else { 0. };
         }
-        let sum = weights.iter().map(|(_, m, _)| m).sum::<f32>();
-        let stretch = (sum * 0.5).min((start - 5.).max(0.));
+        let sweep = wave::Sweep {
+            from: previous_focus.unwrap_or(focus),
+            to: focus,
+            pitch: step.max(1.),
+            peak: (n(&p["zoom"]) - 1.) * self.zoom * size,
+            dt,
+            animated: move_on && self.pressed.is_none(),
+        };
+        let (sum, moving) = sweep.layout(&mut weights, (start - 4.) * 2.);
+        if moving {
+            self.animate();
+        }
+        let stretch = sum * 0.5;
         let glass = if side {
             R(plate.0, plate.1 - stretch, thick, span + stretch * 2.)
         } else {
             R(plate.0 - stretch, plate.1, span + stretch * 2., thick)
         };
         let middle = start + 13. + a.len() as f32 * step + 6. - sum * 0.5
-            + weights[..a.len()].iter().map(|w| w.1).sum::<f32>();
+            + weights[..a.len()].iter().map(|w| w.grow).sum::<f32>();
         let plates = if finish.split() && !a.is_empty() {
             duo::split_plates(glass, side, middle)
         } else {
@@ -360,7 +376,7 @@ impl View {
         let mut hint = None;
         let pack = s(&p["dockPack"]);
         for (i, weight) in weights.iter_mut().enumerate() {
-            let (base, grow, _) = *weight;
+            let (base, grow) = (weight.base, weight.grow);
             let mut x = base + shift + grow / 2.;
             shift += grow;
             let builtin = i >= a.len();
@@ -457,14 +473,14 @@ impl View {
             // Continue from each icon's last frame to avoid a flash on exit.
             let aurora = pack == "aurora";
             let lit = aurora && self.hover == id && target == 0.;
-            weight.2 = if aurora && move_on {
-                aurora::fade(weight.2, lit, dt)
+            weight.glow = if aurora && move_on {
+                aurora::fade(weight.glow, lit, dt)
             } else if lit {
                 1.
             } else {
                 0.
             };
-            let t = weight.2;
+            let t = weight.glow;
             if t > 0. && t < 1. {
                 self.animate();
             }
@@ -546,7 +562,7 @@ impl View {
             } else {
                 base_size.max(extent)
             };
-            let ofs = (z + 11.).max(thick) + 18.;
+            let ofs = (z + 11.).max(thick) + inset + 10.;
             let boxr = if side {
                 R(if left { ofs } else { self.w - ofs - w }, x - h / 2., w, h)
             } else {

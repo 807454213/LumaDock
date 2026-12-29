@@ -61,6 +61,7 @@ pub fn fixture_frame(bounds: Rect, full: bool) -> Result<Value> {
 const BAR_EVENT: u32 = WM_APP + 127;
 const DISPLAY_ON: u32 = WM_APP + 128;
 const EXPLORER: u32 = WM_APP + 129;
+const FLASH: u32 = WM_APP + 131;
 const CHANGED: u32 = WM_APP + 130;
 const CHANGES: usize = 1;
 const LAYOUT: usize = 2;
@@ -70,6 +71,7 @@ const CLASS: *const u16 = w!("LumaDock.DesktopObserver");
 thread_local! {
     static OWNER:Cell<HWND>=const{Cell::new(null_mut())};
     static LISTED:RefCell<HashSet<usize>>=RefCell::new(HashSet::new());
+    static SHELL:Cell<u32>=const{Cell::new(0)};
     static TASKBAR:Cell<u32>=const{Cell::new(0)};
     static DIMMED:Cell<bool>=const{Cell::new(false)};
 }
@@ -81,6 +83,11 @@ unsafe extern "system" fn proc(hwnd: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
         return HTTRANSPARENT as isize;
     }
     if OWNER.with(Cell::get) == hwnd {
+        if m != 0 && m == SHELL.with(Cell::get) && w == 0x8006 && l != 0 {
+            // HSHELL_FLASH. A caption redraw alone is never a message.
+            PostMessageW(hwnd, FLASH, 0, l);
+            return 0;
+        }
         if m != 0 && m == TASKBAR.with(Cell::get) {
             PostMessageW(hwnd, EXPLORER, 0, 0);
             return 0;
@@ -156,6 +163,8 @@ impl Window {
         }
         OWNER.with(|v| v.set(hwnd));
         TASKBAR.with(|id| id.set(RegisterWindowMessageW(w!("TaskbarCreated"))));
+        SHELL.with(|id| id.set(RegisterWindowMessageW(w!("SHELLHOOK"))));
+        RegisterShellHookWindow(hwnd);
         let power = RegisterPowerSettingNotification(hwnd, &DISPLAY, DEVICE_NOTIFY_WINDOW_HANDLE);
         Some(Self(hwnd, power))
     }
@@ -167,6 +176,7 @@ impl Drop for Window {
             if self.1 != 0 {
                 UnregisterPowerSettingNotification(self.1);
             }
+            DeregisterShellHookWindow(self.0);
             DestroyWindow(self.0);
         }
     }
@@ -369,6 +379,7 @@ pub fn serve(commands: &mpsc::Receiver<String>, notify: Publisher, thread_id: &A
                             timer = SetTimer(hwnd, CHANGES, 75, None) != 0;
                         }
                     }
+                    FLASH => notify(json!({"event":"flash","hwnd":msg.lParam.to_string()})),
                     DISPLAY_ON => notify(json!({"event":"screen-on"})),
                     EXPLORER => {
                         bar.remove();

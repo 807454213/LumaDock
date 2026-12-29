@@ -88,6 +88,44 @@ impl Image {
         let bytes = STANDARD.decode(s.split_once(',').map_or(s, |a| a.1)).ok()?;
         Self::decode(&bytes)
     }
+    fn dock_fit(&self) -> Option<super::optics::Fit> {
+        // Only inspect our detached 32-bit PNGs. Keep the original encoded
+        // bytes and all system/custom icon files untouched.
+        if self._stream.is_some() {
+            return None;
+        }
+        let mut pixels = BitmapData::default();
+        let mut silhouette = super::optics::Silhouette::default();
+        unsafe {
+            if GdipBitmapLockBits(
+                self.raw.cast(),
+                std::ptr::null(),
+                ImageLockModeRead as u32,
+                0xe200b,
+                &mut pixels,
+            ) != 0
+            {
+                return None;
+            }
+            let (w, h) = (pixels.Width as usize, pixels.Height as usize);
+            if w <= 512
+                && h <= 512
+                && !pixels.Scan0.is_null()
+                && pixels.Stride.unsigned_abs() as usize >= w * 4
+            {
+                // A negative stride describes a bottom-up DIB. Scan0 is row zero.
+                for y in 0..h {
+                    let row = pixels
+                        .Scan0
+                        .cast::<u8>()
+                        .offset(y as isize * pixels.Stride as isize);
+                    silhouette.row(y, std::slice::from_raw_parts(row, w * 4));
+                }
+            }
+            GdipBitmapUnlockBits(self.raw.cast(), &mut pixels);
+            silhouette.fit(w, h)
+        }
+    }
     fn decode(bytes: &[u8]) -> Option<Self> {
         unsafe {
             let stream = SHCreateMemStream(Some(bytes))?;
@@ -152,7 +190,7 @@ pub struct Canvas {
     pub(super) path: *mut GpPath,
     brush: *mut GpSolidFill,
     fonts: HashMap<(u8, u16), *mut GpFont>,
-    icons: HashMap<String, CachedIcon>,
+    icons: HashMap<String, (CachedIcon, Option<super::optics::Fit>)>,
 }
 impl Drop for Canvas {
     fn drop(&mut self) {
@@ -242,6 +280,47 @@ impl Canvas {
             GdipGraphicsClear(self.g, 0x01000000);
         }
         Ok(())
+    }
+    // Two halves meet at the Finder/Quick boundary. The top bar keeps its
+    // original reserved height and transparent regions are never new windows.
+    pub(super) fn bridge(&self, r: R, color: u32) {
+        let R(x, y, w, h) = r;
+        unsafe {
+            let p = self.path;
+            GdipResetPath(p);
+            GdipAddPathBezier(p, x, y, x + 5., y + h * 0.80, x + 3., y + h, x - 14., y + h);
+            GdipAddPathLine(p, x - 14., y + h, x + w + 14., y + h);
+            GdipAddPathBezier(
+                p,
+                x + w + 14.,
+                y + h,
+                x + w - 3.,
+                y + h,
+                x + w - 5.,
+                y + h * 0.80,
+                x + w,
+                y,
+            );
+            GdipClosePathFigure(p);
+            GdipSetSolidFillColor(self.brush, color);
+            GdipFillPath(self.g, self.brush.cast(), p);
+        }
+    }
+    /// Reveal a rounded silhouette, keeping artwork and glyphs at native scale.
+    /// Erase only outside the aperture in the existing premultiplied bitmap.
+    pub(super) fn aperture(&self, w: f32, h: f32, f: f32) {
+        let width = 116.0 + (w - 116.) * (1. - (1. - f).powi(7));
+        let height = 14. + (h - 14.) * super::motion::ease(f);
+        self.shape(R((w - width) * 0.5, -18., width, height + 18.), 22.);
+        unsafe {
+            GdipSetPathFillMode(self.path, FillModeAlternate);
+            GdipAddPathRectangle(self.path, -2., -22., w + 4., h + 25.);
+            GdipSetCompositingMode(self.g, CompositingModeSourceCopy);
+            GdipSetSolidFillColor(self.brush, 0);
+            GdipFillPath(self.g, self.brush.cast(), self.path);
+            GdipSetCompositingMode(self.g, CompositingModeSourceOver);
+            GdipSetPathFillMode(self.path, FillModeWinding);
+        }
     }
     pub fn present(&self, hwnd: HWND, x: i32, y: i32, alpha: u8) -> Result<()> {
         unsafe {
@@ -476,22 +555,30 @@ impl Canvas {
         }
     }
     pub fn image(&mut self, a: R, key: &str, url: &str) -> bool {
-        self.app_image(a, key, url, None)
+        self.app_image(a, key, url, None, false)
     }
-    pub(super) fn app_image(&mut self, a: R, key: &str, url: &str, light: Option<f32>) -> bool {
+    pub(super) fn app_image(
+        &mut self,
+        a: R,
+        key: &str,
+        url: &str,
+        light: Option<f32>,
+        balance: bool,
+    ) -> bool {
         if url.is_empty() {
             return false;
         }
         let aurora = light.is_some();
         let needs_load = match self.icons.get(key) {
             None => true,
-            Some(CachedIcon::Plain(_)) => aurora,
+            Some((CachedIcon::Plain(_), _)) => aurora,
             Some(_) => !aurora,
         };
         if needs_load {
             let Some(image) = Image::load(url) else {
                 return false;
             };
+            let fit = image.dock_fit();
             let icon = if aurora {
                 match super::studio::AuroraIcon::make(image.raw) {
                     Some(lit) => CachedIcon::Aurora(Box::new(lit)),
@@ -503,16 +590,21 @@ impl Canvas {
             if self.icons.len() >= 128 && !self.icons.contains_key(key) {
                 self.icons.clear();
             }
-            self.icons.insert(key.into(), icon);
+            self.icons.insert(key.into(), (icon, fit));
         }
-        match self.icons.get(key) {
-            Some(CachedIcon::Aurora(im)) => {
-                im.draw(self.g, a, self.scale, light.unwrap_or_default())
-            }
-            Some(CachedIcon::Plain(im) | CachedIcon::Unlit(im)) => unsafe {
+        let Some((image, fit)) = self.icons.get(key) else {
+            return false;
+        };
+        let a = if balance {
+            fit.map_or(a, |fit| fit.place(a))
+        } else {
+            a
+        };
+        match image {
+            CachedIcon::Aurora(im) => im.draw(self.g, a, self.scale, light.unwrap_or_default()),
+            CachedIcon::Plain(im) | CachedIcon::Unlit(im) => unsafe {
                 GdipDrawImageRect(self.g, im.raw, a.0, a.1, a.2, a.3) == 0
             },
-            None => false,
         }
     }
     pub fn prune(&mut self, icons: &HashMap<String, String>) {
@@ -978,7 +1070,7 @@ mod tests {
             let mut sample = |light| {
                 let width = 96 * dpi;
                 c.begin(width, width, dpi as f32).unwrap();
-                assert!(c.app_image(R(16., 16., 64., 64.), "app", &src, light));
+                assert!(c.app_image(R(16., 16., 64., 64.), "app", &src, light, false));
                 unsafe {
                     GdipFlush(c.g, FlushIntentionSync);
                     let offset = |x| 4 * ((48 * width + x) * dpi) as usize;

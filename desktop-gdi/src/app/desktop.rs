@@ -13,7 +13,7 @@ pub(super) struct Desktop {
     trailing: bool,
     frame_busy: bool,
     frame_again: bool,
-    foreground: Foreground,
+    pub(super) foreground: Foreground,
     pending_frame: Option<(Foreground, usize)>,
     missing_screens: u8,
     dock_edge: EdgeDwell,
@@ -50,8 +50,10 @@ impl Desktop {
             last_inside: Instant::now(),
             sliding: false,
             #[cfg(feature = "verification")]
-            test_pointer: (crate::switch("--edge-check") || crate::switch("--dock-hide-check"))
-                .then_some((-800., -800.)),
+            test_pointer: (crate::switch("--edge-check")
+                || crate::switch("--dock-hide-check")
+                || crate::switch("--macdock-check"))
+            .then_some((-800., -800.)),
         }
     }
 }
@@ -209,6 +211,7 @@ impl App {
                     self.schedule(Timer::Layout, 0);
                 }
             },
+            "flash" => self.flash_message(&v["hwnd"]),
             "screen-on" => {
                 self.refresh_devices();
                 self.schedule(Timer::Displays, 350);
@@ -416,7 +419,7 @@ impl App {
         let hit = if self.desktop.hovered || self.desktop.sliding {
             Rect::new(0., 0., g.w, g.h)
         } else {
-            g.hit(left, self.ui.hidden, false)
+            g.input_region(left, self.ui.hidden)
         };
         if let Some(w) = self.shell.windows.get_mut(&Role::Dock) {
             w.hit_region(hit, self.desktop.screen.scale);
@@ -496,6 +499,7 @@ impl App {
         }
         if self.desktop.tucked != tucked {
             self.desktop.tucked = tucked;
+            self.message_visibility();
             self.sync_media();
             if !tucked {
                 self.accessory_event();
@@ -542,7 +546,10 @@ impl App {
         if !inside && self.desktop.hovered {
             self.hover(false);
         }
-        let hide = (self.store.on("hide") || self.desktop.foreground.fullscreen)
+        let wants_hide = self.store.on("hide")
+            || self.desktop.foreground.fullscreen
+            || (self.store.on("hideMaximized") && self.desktop.foreground.maximized);
+        let hide = wants_hide
             && if self.ui.hidden {
                 !wake && !engaged
             } else {
@@ -565,7 +572,7 @@ impl App {
             || self.desktop.hovered
             || self.desktop.foreground.fullscreen
             || self.desktop.reveal.overlay
-            || self.store.on("hide");
+            || wants_hide;
         self.schedule(Timer::Pointer, if fast { 50 } else { 250 });
     }
     #[cfg(feature = "verification")]
@@ -608,6 +615,7 @@ impl App {
             Timer::SettleFrame => {
                 if let Some((state, hwnd)) = self.desktop.pending_frame.take() {
                     self.desktop.foreground = state;
+                    self.message_visibility();
                     self.desktop.foreground_hwnd = hwnd;
                     #[cfg(feature = "verification")]
                     if self.paths.test && self.desktop.test_pointer.is_none() {

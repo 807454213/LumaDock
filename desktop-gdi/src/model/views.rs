@@ -21,6 +21,8 @@ pub struct Ui {
     pub hotspot: Value,
     pub media: Value,
     pub accessory: Value,
+    pub message: Value,
+    pub listener: &'static str,
     pub download: Option<(usize, u64)>,
     pub updates: Value,
     pub displays: Vec<Value>,
@@ -46,6 +48,8 @@ impl Ui {
             hotspot: json!({}),
             media: json!({}),
             accessory: Value::Null,
+            message: Value::Null,
+            listener: "",
             download: None,
             updates: json!({"checking":false,"current":env!("CARGO_PKG_VERSION"),"runtime":"Rust","available":null,"progress":null}),
             displays: Vec::new(),
@@ -80,6 +84,10 @@ impl Ui {
             return json!({"quickOpen":false});
         };
         let mut v = json!({"prefs":c.prefs,"quickOpen":true,"quickMode":panel.mode,"quickFrame":panel.frame,"fromCenter":panel.from_center});
+        if panel.island {
+            v["island"] = json!(true);
+            v["forecast"] = json!(panel.forecast);
+        }
         if panel.mode.device() {
             v["devices"] = self.devices.clone();
         }
@@ -143,11 +151,14 @@ impl Ui {
             Role::Finder => {
                 let mut data = json!({"prefs":c.prefs,"devices":self.devices,"active":self.active,"media":self.media,
                     "shelfCount":c.shelf_paths.len(),"deadline":self.deadline,"quickOpen":self.panel.is_some(),
-                    "quickMode":self.panel.as_ref().map(Panel::bar_mode),"nativePlate":self.bar_plate});
+                    "joined":self.panel.as_ref().is_some_and(|p|p.island),"quickMode":self.panel.as_ref().map(Panel::bar_mode),"nativePlate":self.bar_plate});
                 if self.timer.active() {
                     data["timer"] = json!(self.timer);
                 }
                 if c.island() {
+                    if c.on("islandAlerts") && self.message.is_object() {
+                        data["message"] = self.message.clone();
+                    }
                     if let Some(alert) = self.reminder_alert.first() {
                         data["reminderAlert"] = json!({"title":alert["title"],"time":alert["time"],"count":self.reminder_alert.len()});
                     }
@@ -167,7 +178,7 @@ impl Ui {
             Role::Quick => self.quick(c),
             Role::Settings => {
                 json!({"prefs":c.prefs,"devices":self.devices,"displays":self.displays,"updateInfo":self.updates,
-                "loginRevision":self.login_revision,"updateFocus":self.update_focus,"activeFolderShortcut":self.shortcut})
+                "listener":self.listener,"loginRevision":self.login_revision,"updateFocus":self.update_focus,"activeFolderShortcut":self.shortcut})
             }
         }
     }

@@ -35,11 +35,11 @@ impl View {
         }
         *y += 10.;
     }
-    fn setting_toggle(&mut self, p: &V, key: &str, title: &str, r: R) {
+    pub(super) fn setting_toggle(&mut self, p: &V, key: &str, title: &str, r: R) {
         let on = p[key] == true;
         self.canvas
             .text(R(r.0 + 14., r.1, r.2 - 73., 44.), title, 13.5, INK, 0, 0);
-        let b = R(self.w - 70., r.cy() - 10., 34., 20.);
+        let b = R(r.0 + r.2 - 47., r.cy() - 10., 34., 20.);
         let t = if self.click == key && p["motion"] == true {
             let v = (self.click_time.elapsed().as_secs_f32() / 0.22).min(1.);
             if v < 1. {
@@ -286,7 +286,13 @@ impl View {
         );
         *y += 67.;
     }
-    pub(super) fn settings(&mut self, d: &V) {
+    pub(super) fn settings(
+        &mut self,
+        d: &V,
+        icons: &HashMap<String, String>,
+        items: &[V],
+        dt: f32,
+    ) {
         let p = &d["prefs"];
         let w = self.w;
         let h = self.h;
@@ -368,43 +374,21 @@ impl View {
         self.canvas.clip(R(168., 69., w - 176., h - 85.));
         match self.tab.as_str() {
             "dock" => {
-                self.setting_choice(
-                    p,
-                    "position",
-                    "停靠位置",
-                    &[("left", "左侧"), ("bottom", "底部"), ("right", "右侧")],
-                    &mut y,
-                );
-                for (k, t, range) in [
-                    ("size", "图标大小", [36., 72., 1.]),
-                    ("gap", "图标间距", [6., 18., 1.]),
-                    ("zoom", "悬停放大", [1., 2., 0.05]),
-                    ("dockOpacity", "底板不透明度", [0., 100., 1.]),
-                ] {
-                    self.setting_slider(p, k, t, range, &mut y);
-                }
-                self.toggle_group(
-                    p,
-                    &[
-                        ("hide", "自动隐藏 Dock"),
-                        ("showRunning", "显示运行中的程序"),
-                        ("preview", "悬停预览窗口"),
-                        ("minimize", "再次点击最小化"),
-                        ("calendar", "显示日历"),
-                        ("bounce", "弹跳反馈"),
-                        ("clickMotion", "点击动画"),
-                    ],
-                    &mut y,
-                );
-                self.button(
-                    R(181., y, w - 204., 35.),
-                    "add",
-                    "＋ 添加应用",
-                    "add",
-                    V::Null,
-                    Button::Accent,
-                );
-                y += 42.;
+                // A drag renders a draft. Only button-up sends the actual
+                // preference patch and writes the user's configuration.
+                let mut draft;
+                let p = if let Some((h, _, _)) = self
+                    .pressed
+                    .as_ref()
+                    .filter(|(h, _, _)| h.cmd == "slider" && h.arg["cmd"] == "pref")
+                {
+                    draft = p.clone();
+                    draft[&h.id] = self.slider_value(h);
+                    &draft
+                } else {
+                    p
+                };
+                self.dock_settings(p, icons, items, dt, &mut y);
             }
             "bar" => {
                 self.toggle_group(
@@ -483,12 +467,21 @@ impl View {
                         ),
                         ("islandMusic", "在灵动岛显示音乐和播放控制"),
                         ("matchIsland", "分体主题下灵动岛跟随外观"),
+                        ("islandWeather", "显示日历城市的实时天气"),
+                        ("islandAlerts", "微信、QQ 和邮件提醒"),
+                        ("islandPreview", "显示消息摘要（可能含敏感信息）"),
                     ],
                     &mut y,
                 );
                 self.canvas.text(
                     R(181., y, w - 208., 46.),
-                    "音乐播放时，悬停切歌。拖入文件即可暂存。",
+                    if p["islandAlerts"] != true {
+                        "已关闭消息提醒"
+                    } else if !s(&d["listener"]).is_empty() {
+                        s(&d["listener"])
+                    } else {
+                        "时间居中并开启动态状态后生效"
+                    },
                     12.,
                     MUTED,
                     0,

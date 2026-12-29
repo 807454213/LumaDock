@@ -414,6 +414,7 @@ impl App {
 
     pub(super) fn menu(&mut self, key: Option<&str>) -> Result<()> {
         use Action::*;
+        let auto_hide = self.store.on("hide") || self.store.on("hideMaximized");
         let mut commands = Vec::new();
         let mut add = |action| {
             commands.push(action);
@@ -488,12 +489,7 @@ impl App {
                 !busy,
             ));
             rows.push(Row::item(add(Add), "添加应用或快捷方式…"));
-            rows.push(Row::Entry(
-                add(Hide),
-                "自动隐藏".into(),
-                self.store.on("hide"),
-                true,
-            ));
+            rows.push(Row::Entry(add(Hide), "自动隐藏".into(), auto_hide, true));
             rows.push(Row::Entry(
                 add(Bar),
                 "显示顶部栏".into(),
@@ -533,7 +529,7 @@ impl App {
             Check => self.review_update(true)?,
             Add => self.add_pin()?,
             Hide => {
-                self.change(&json!({"hide":!self.store.on("hide")}))?;
+                self.change(&json!({"hide":!auto_hide,"hideMaximized":false}))?;
             }
             Bar => {
                 self.change(&json!({"top":!self.store.on("top")}))?;

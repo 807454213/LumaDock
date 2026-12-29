@@ -17,8 +17,15 @@ impl View {
         let (timer, left) = self.timer_display(d);
         let cx = self.w * 0.5;
         let card = R(23., y, self.w - 46., 133.);
-        self.canvas.inset(card, 18., false);
-        let accent = self.canvas.tone(0xff1264d9, 0xff8dcaff);
+        let joined = d["island"] == true;
+        if !joined || !timer.active() {
+            self.canvas.inset(card, 18., false);
+        }
+        let accent = if joined {
+            0xffffaf36
+        } else {
+            self.canvas.tone(0xff1264d9, 0xff8dcaff)
+        };
         let (key, title) = if !timer.active() {
             for (x, unit, value, minus, plus) in [
                 (cx - 74., "分钟", timer.seconds / 60, "min-", "min+"),
@@ -68,7 +75,13 @@ impl View {
                 _ => ("pause", "暂停", "剩余时间", "timer"),
             };
             let ring = R(cx - 117., y + 30., 72., 72.);
-            self.canvas.arc(ring, -90., 360., 5., 0x29618cd1);
+            self.canvas.arc(
+                ring,
+                -90.,
+                360.,
+                5.,
+                if joined { 0x36f5ac34 } else { 0x29618cd1 },
+            );
             let progress = left as f32 / (timer.seconds * 1000) as f32;
             self.canvas.arc(
                 ring,
@@ -92,6 +105,40 @@ impl View {
         };
         let finished = timer.phase == Phase::Finished;
         let extend = timer.can_extend(now_ms());
+        if joined && timer.active() {
+            let count = if extend { 3. } else { 2. };
+            let w = (self.w - 54. - 8. * (count - 1.)) / count;
+            for (index, (id, text)) in [
+                (key, title),
+                ("reset", if finished { "完成" } else { "取消" }),
+                ("extend", "+1 分钟"),
+            ]
+            .iter()
+            .take(count as usize)
+            .enumerate()
+            {
+                let r = R(27. + index as f32 * (w + 8.), y + 140., w, 39.);
+                let tap = self.tap_factor(id);
+                let hot = self.hot(r);
+                let bg = match (index == 0, hot) {
+                    (true, true) => 0xff63410f,
+                    (true, false) => 0xff382305,
+                    (false, true) => 0xff303135,
+                    _ => 0xff1b1c1f,
+                };
+                self.canvas.fill(r.zoom(tap), 19.5, bg);
+                self.canvas.text(
+                    r,
+                    text,
+                    14.,
+                    if index == 0 { 0xffffc670 } else { WHITE },
+                    1,
+                    1,
+                );
+                self.hit(r, id, "countdown", json!(id));
+            }
+            return y + 185.;
+        }
         let x = if extend {
             cx + 91.
         } else if timer.active() {
@@ -130,9 +177,20 @@ impl View {
         self.canvas.fill(
             r.zoom(tap),
             18.,
-            if self.hot(r) { 0xff095bd5 } else { 0xff146bf1 },
+            if joined {
+                if self.hot(r) {
+                    0xff684309
+                } else {
+                    0xff40290a
+                }
+            } else if self.hot(r) {
+                0xff095bd5
+            } else {
+                0xff146bf1
+            },
         );
-        self.canvas.text(r, title, 14., WHITE, 1, 1);
+        self.canvas
+            .text(r, title, 14., if joined { 0xffffc567 } else { WHITE }, 1, 1);
         self.hit(r, key, "countdown", json!(key));
         y + 185.
     }

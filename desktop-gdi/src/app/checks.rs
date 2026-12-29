@@ -343,6 +343,21 @@ impl App {
                 self.update_frame(&Value::Null);
                 self.tick_pointer();
             }
+            Step::DockPointer(action @ ("draft" | "apply")) => {
+                let (x, y) = find(Role::Settings, "dockInset")?;
+                let w = self.shell.windows.get_mut(&Role::Settings).unwrap();
+                if action == "draft" {
+                    w.ui.input(Input::Down(x - 28, y), w.hwnd);
+                    w.ui.input(Input::Move(x, y), w.hwnd);
+                } else {
+                    w.ui.input(Input::Up(x, y), w.hwnd);
+                }
+            }
+            Step::DockPointer("leave") => {
+                let w = self.shell.windows.get_mut(&DockRole).unwrap();
+                w.ui.input(Input::Leave, w.hwnd);
+                self.pointer_at(-800., -800.);
+            }
             Step::DockPointer("enable") => {
                 self.change(&json!({"hide":true}))?;
             }
@@ -520,6 +535,67 @@ impl App {
                         .unwrap()
                         .ui
                         .test_supply(action == "plug"),
+                    "ocean" => {
+                        self.change(&json!({"theme":"sea","matchIsland":true}))?;
+                    }
+                    "locked" => {
+                        self.session_locked(true);
+                        self.show_message("QQ", None, true);
+                        self.session_locked(false);
+                        if self.ui.message.is_object() {
+                            return Err("alert during lock".into());
+                        }
+                    }
+                    "alert" => {
+                        self.show_message(
+                            "微信",
+                            Some(("示例联系人".into(), "这段文字应当被隐藏".into())),
+                            false,
+                        );
+                        if self.ui.message["title"] != "" || self.ui.message["body"] != "" {
+                            return Err("private preview leaked".into());
+                        }
+                        let id = self.ui.message["id"].as_u64();
+                        self.show_message("微信", None, true);
+                        if id.is_none() || id != self.ui.message["id"].as_u64() {
+                            return Err("duplicate flash".into());
+                        }
+                    }
+                    "alert-preview" => {
+                        if !self
+                            .actions
+                            .events
+                            .iter()
+                            .any(|s| s.starts_with("notifications"))
+                        {
+                            return Err("missing notifications fallback".into());
+                        }
+                        self.change(&json!({"islandPreview":true}))?;
+                        self.show_message(
+                            "Outlook",
+                            Some((
+                                "项目日程".into(),
+                                "明天下午三点在会议室碰面，一起看看新设计的交互细节。".into(),
+                            )),
+                            false,
+                        );
+                    }
+                    "alert-qq" => {
+                        self.change(
+                            &json!({"theme":"pearl","islandTheme":"pearl","islandPreview":false}),
+                        )?;
+                        self.show_message("QQ", None, true);
+                    }
+                    "cleared"
+                        if self.ui.message.is_null() && find(Finder, "island-message").is_err() => {
+                    }
+                    "alerts-off" => {
+                        self.change(&json!({"islandAlerts":false}))?;
+                        self.show_message("微信", None, false);
+                        if self.ui.message.is_object() {
+                            return Err("alerts still on".into());
+                        }
+                    }
                     "mock-shutdown" => {
                         self.ui.deadline = epoch_ms() + 28 * 60000;
                         self.mark(Finder);
@@ -782,6 +858,19 @@ impl App {
                                 Sound::Mixer
                             }
                     }),
+                    "inset-draft" => self.store.prefs["dockInset"] == 8 && self.ui.dock.inset == 8.,
+                    "inset-applied" => {
+                        self.store.prefs["dockInset"] == 16 && self.ui.dock.inset == 16.
+                    }
+                    "original-spacing" => {
+                        self.store.prefs["balanceIcons"] == false
+                            && self.store.text("position") == "bottom"
+                    }
+                    "conditional" => {
+                        self.store.prefs["hide"] == false
+                            && self.store.prefs["hideMaximized"] == true
+                            && self.store.prefs["balanceIcons"] == true
+                    }
                     "dock-hidden" => self.ui.hidden,
                     "dock-shown" => {
                         !self.ui.hidden && !self.shell.windows[&DockRole].ui.hits.is_empty()

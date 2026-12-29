@@ -107,6 +107,7 @@ pub struct Dock {
     pub span: f64,
     pub thick: f64,
     pub depth: f64,
+    pub inset: f64,
 }
 impl Dock {
     pub fn new(c: &Config, area: Rect, apps: usize) -> Self {
@@ -121,7 +122,8 @@ impl Dock {
         let size = desired.min((step - 4.).max(12.));
         let span = n * step + 38.;
         let thick = size + 26.;
-        let depth = thick + 208.;
+        let inset = c.num("dockInset");
+        let depth = thick + 208. + (inset - 8.).max(0.);
         let len = length.min(span + 2. * margin);
         let (x, y, w, h) = if side {
             let x = if c.text("position") == "left" {
@@ -149,6 +151,7 @@ impl Dock {
             span,
             thick,
             depth,
+            inset,
         }
     }
     pub fn rect(self) -> Rect {
@@ -157,7 +160,11 @@ impl Dock {
     pub fn plate(self, left: bool) -> Rect {
         if self.side {
             Rect::new(
-                if left { 8. } else { self.w - 8. - self.thick },
+                if left {
+                    self.inset
+                } else {
+                    self.w - self.inset - self.thick
+                },
                 (self.h - self.span) / 2.,
                 self.thick,
                 self.span,
@@ -165,14 +172,14 @@ impl Dock {
         } else {
             Rect::new(
                 (self.w - self.span) / 2.,
-                self.h - 8. - self.thick,
+                self.h - self.inset - self.thick,
                 self.span,
                 self.thick,
             )
         }
     }
     pub fn slot(self, index: usize, left: bool) -> (f64, f64) {
-        let offset = 19. + (index as f64 + 0.5) * self.step;
+        let offset = 13. + (index as f64 + 0.5) * self.step;
         let p = self.plate(left);
         if self.side {
             (p.x + p.width / 2., p.y + offset)
@@ -216,13 +223,29 @@ impl Dock {
         }
     }
 
+    // The pointer can cross the margin on its way to a revealed Dock, but
+    // the margin itself belongs to the desktop. Never move the hidden edge.
+    pub fn input_region(self, left: bool, hidden: bool) -> Rect {
+        let mut r = self.hit(left, hidden, false);
+        if !hidden {
+            if self.side {
+                if left {
+                    r.x += self.inset;
+                }
+                r.width -= self.inset;
+            } else {
+                r.height -= self.inset;
+            }
+        }
+        r
+    }
     pub fn hit(self, left: bool, hidden: bool, hover: bool) -> Rect {
         let depth = if hover {
             self.depth
         } else if hidden {
             3.
         } else {
-            self.thick + 8.
+            self.thick + self.inset
         };
         let span = self.span + 4.;
         if self.side {
@@ -311,6 +334,8 @@ pub struct Panel {
     pub from_dock: bool,
     pub from_center: bool,
     pub expanded: bool,
+    pub island: bool,
+    pub forecast: bool,
     pub preview: bool,
     pub shelf_x: Option<f64>,
     pub group: Option<String>,
@@ -333,6 +358,8 @@ impl Panel {
             from_dock: false,
             from_center: false,
             expanded: false,
+            island: false,
+            forecast: false,
             preview: false,
             shelf_x: None,
             group: None,
@@ -442,7 +469,9 @@ impl Panel {
                         h += 45.;
                     }
                 }
-                if self.expanded && h >= 248. {
+                if self.island && !self.expanded && h >= 248. {
+                    (372., if h > 248. { 249. } else { 209. })
+                } else if self.expanded && h >= 248. {
                     (396., h + if h > 248. { 124. } else { 146. })
                 } else {
                     (372., h)
@@ -477,13 +506,13 @@ impl Panel {
         if self.from_dock {
             if dock.side {
                 x = if cfg.text("position") == "left" {
-                    area.x + dock.thick + 8.
+                    area.x + dock.thick + dock.inset
                 } else {
-                    area.right() - dock.thick - w - 8.
+                    area.right() - dock.thick - w - dock.inset
                 };
                 y = dock.y + (dock.h - h) / 2.;
             } else {
-                y = area.bottom() - dock.thick - h - 8.;
+                y = area.bottom() - dock.thick - h - dock.inset;
             }
         }
         Rect::new(
@@ -530,6 +559,40 @@ mod tests {
         );
         assert!(!bar
             .intersects(&serde_json::json!({"left":-1920,"right":-1800,"top":-181,"bottom":10})));
+    }
+    #[test]
+    fn inset_moves_plate_and_input_but_not_wake_strip() {
+        for pos in ["left", "right", "bottom"] {
+            let left = pos == "left";
+            for inset in [0, 8, 32] {
+                let mut c = Config::default();
+                c.prefs["position"] = Value::from(pos);
+                c.prefs["dockInset"] = Value::from(inset);
+                let g = Dock::new(&c, Rect::new(-1300., 0., 1280., 720.), 6);
+                let p = g.plate(left);
+                let edge = if left {
+                    p.x
+                } else if g.side {
+                    g.w - p.right()
+                } else {
+                    g.h - p.bottom()
+                };
+                assert_eq!(edge, inset as f64);
+                let input = g.input_region(left, false);
+                let (x, y) = g.slot(0, left);
+                assert!(input.contains(x, y));
+                let hot = g.input_region(left, true);
+                assert_eq!(if g.side { hot.width } else { hot.height }, 3.);
+                assert!(if left {
+                    hot.x == 0.
+                } else if g.side {
+                    hot.right() == g.w
+                } else {
+                    hot.bottom() == g.h
+                });
+                assert_eq!(if g.side { input.width } else { input.height }, g.thick);
+            }
+        }
     }
     #[test]
     fn fullscreen_work_area_gap_and_dpi_seams_are_half_open() {

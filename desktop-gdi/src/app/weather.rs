@@ -12,6 +12,7 @@ pub(super) struct Weather {
     cache: HashMap<String, (Instant, Value)>,
 }
 enum Lookup {
+    Now,
     Search,
     Day(NaiveDate, i64),
     Week(NaiveDate),
@@ -141,6 +142,7 @@ fn render(lookup: Lookup, response: &Value) -> Value {
             if weather.is_null(){return json!({"message":"所选日期暂无天气资料。"})}
             weather["kind"]=json!(if offset< -7{"历史天气"}else if offset<0{"近期天气"}else{"天气预报"});weather
         }
+        Lookup::Now=>response["current"].clone(),
         Lookup::Week(start)=>week(start,response)
     }
 }
@@ -167,7 +169,9 @@ fn build(cmd: &str, arg: &Value, city: &Value) -> std::result::Result<Request, V
     let zone = string(&city["zone"]).parse::<Tz>().unwrap_or(Tz::UTC);
     let today = Utc::now().with_timezone(&zone).date_naive();
     let mut archive = None;
-    let lookup = if cmd == "weather-week" {
+    let lookup = if cmd == "weather-now" {
+        Lookup::Now
+    } else if cmd == "weather-week" {
         Lookup::Week(today)
     } else {
         let s = string(arg);

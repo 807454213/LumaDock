@@ -29,9 +29,10 @@ static DEFAULTS: LazyLock<Value> = LazyLock::new(|| {
     let mut prefs = json!({
         "folderShortcut":SHORTCUTS[0],"barLayout":*BAR,
         "devicePack":"original","dockPack":"original","size":52,"zoom":1.7,"gap":10,
-        "position":"bottom","hide":false,"top":true,"alwaysShowTopBar":false,"bounce":true,"clickMotion":true,
+        "position":"bottom","hide":false,"hideMaximized":false,"dockInset":8,"balanceIcons":true,"top":true,"alwaysShowTopBar":false,"bounce":true,"clickMotion":true,
         "preview":true,"volumeFeedback":true,"autoUpdates":true,"showRunning":true,
         "calendar":true,"autoStart":false,"display":"primary","theme":"moon","verticalControls":false,"matchIsland":true,
+        "islandWeather":true,"islandAlerts":true,"islandPreview":false,
         "motion":true,"minimize":true,"barOpacity":28,"dockOpacity":48
     });
     let style: Value = serde_json::from_str(include_str!("../../../bar-style.json")).unwrap();
@@ -133,6 +134,7 @@ fn valid_pref(key: &str, v: &Value) -> bool {
         "barGap" => range(4, 32),
         "size" => range(36, 72),
         "gap" => range(6, 18),
+        "dockInset" => range(0, 32),
         "zoom" => v.as_f64().is_some_and(|x| (1.0..=2.0).contains(&x)),
         "barOpacity" | "dockOpacity" => range(0, 100),
         _ => DEFAULTS[key].is_boolean() && v.is_boolean(),

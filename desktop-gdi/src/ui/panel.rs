@@ -246,10 +246,109 @@ impl View {
         }
         self.hits.retain(|t| t.r.cy() < self.h - 9.);
     }
+    fn island_player(&mut self, d: &V) {
+        let m = &d["media"];
+        let w = self.w;
+        let green = 0xff43dc7d;
+        let close = R(w - 50., 15., 28., 28.);
+        self.round_icon(close, "close", "close", 11.);
+        self.hit(close, "close", "dismiss", V::Null);
+        let cover = R(26., 29., 78., 78.);
+        self.cover(m, cover, false);
+        let title = R(118., 29., w - 173., 29.);
+        self.canvas.text(title, s(&m["title"]), 17., WHITE, 1, 0);
+        self.canvas.text(
+            R(118., 58., w - 151., 22.),
+            s(&m["artist"]),
+            13.,
+            0xd4e2e6ec,
+            0,
+            0,
+        );
+        self.canvas.text(
+            R(118., 81., w - 174., 20.),
+            s(&m["album"]),
+            12.,
+            0xafa6abb6,
+            0,
+            0,
+        );
+        self.wave(w - 48., 91., m, green);
+        let timing = m["seek"] == true || n(&m["duration"]) > 0. || m["percent"] == true;
+        if timing {
+            let rail = R(21., 120., w - 42., 32.);
+            let seek = m["seek"] == true;
+            let lo = n(&m["seekMin"]);
+            let max = if seek {
+                n(&m["seekMax"])
+            } else if m["percent"] == true {
+                100.
+            } else {
+                n(&m["duration"])
+            };
+            let pressed = self.pressed.as_ref().is_some_and(|p| p.0.id == "seek");
+            let f = if pressed {
+                rail.slider_fraction(self.point.0)
+            } else {
+                ((n(&m["position"]) - lo) / (max - lo).max(0.1)).clamp(0., 1.)
+            };
+            let track = R(rail.0 + 14., rail.cy() - 2.25, rail.2 - 28., 4.5);
+            let x = track.0 + track.2 * f;
+            self.canvas.fill(track, 2.25, 0xff292c30);
+            self.canvas
+                .fill(R(track.0, track.1, x - track.0, track.3), 2.25, green);
+            if seek {
+                if self.hot(rail) || pressed {
+                    self.canvas
+                        .fill(R(x - 5., rail.cy() - 5., 10., 10.), 5., WHITE);
+                }
+                let mut param = m.clone();
+                param["action"] = json!("seek");
+                self.hit(rail,"seek","slider",json!({"lo":lo,"hi":max,"step":0.1,"cmd":"media","field":"seconds","param":param}));
+            }
+            let stamp = |t: f32| format!("{}:{:02}", t as u32 / 60, t as u32 % 60);
+            let value = lo + f * (max - lo);
+            let percent = m["percent"] == true;
+            let left = if percent {
+                format!("{value:.0}%")
+            } else {
+                stamp(value)
+            };
+            self.canvas
+                .text(R(track.0, 146., 100., 21.), &left, 12., 0xffb9bdc3, 3, 0);
+            if !percent {
+                self.canvas.text(
+                    R(w - track.0 - 100., 146., 100., 21.),
+                    &stamp(n(&m["duration"])),
+                    12.,
+                    0xffb9bdc3,
+                    3,
+                    2,
+                );
+            }
+        }
+        self.media_buttons(R(24., self.h - 72., w - 48., 44.), m, WHITE);
+    }
     pub(super) fn quick(&mut self, d: &V, icons: &HashMap<String, String>) {
         let k = s(&d["quickMode"]);
         let w = self.w;
         let bg = R(7., 5., w - 14., self.h - 12.);
+        let joined = d["island"] == true;
+        let ink = joined && matches!(k, "media" | "timer");
+        if joined {
+            let p = &d["prefs"];
+            let finish = Finish::get(p);
+            let c = if finish.split() && p["matchIsland"] != false {
+                if finish.lime() {
+                    0xff020304
+                } else {
+                    finish.capsule().1
+                }
+            } else {
+                bar::island_colors(s(&p["islandTheme"])).1
+            };
+            self.canvas.bridge(R(w * 0.5 - 43., -1., 86., 7.), c);
+        }
         // Very short desktops retain the scrollable calendar layout. Missing
         // observations must not masquerade as live temperatures.
         let reminding = k == "calendar" && self.extra["reminderDay"].is_string();
@@ -259,7 +358,22 @@ impl View {
             return;
         }
         self.canvas.use_finish(&d["prefs"]);
-        self.canvas.paper(bg, false);
+        if ink {
+            self.canvas.night = true;
+            self.canvas.finish = Finish::Matte;
+            self.canvas.shadow(bg, 22.);
+            self.canvas.gradient(bg, 22., 0xff050607, 0xff08090b);
+            if k == "media"
+                && d["expanded"] != true
+                && !s(&d["media"]["source"]).is_empty()
+                && self.h >= 201.
+            {
+                self.island_player(d);
+                return;
+            }
+        } else {
+            self.canvas.paper(bg, false);
+        }
         let selecting = k == "bluetooth" && self.extra["btPick"].is_object();
         let back = reminding || selecting || d["fromCenter"] == true || d["soundPage"] == "mixer";
         let ir = R(20., 12., 32., 32.);

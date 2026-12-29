@@ -2,6 +2,10 @@
 use super::*;
 #[derive(Default)]
 pub(super) struct State {
+    pub anchor: f32,
+    pub limits: (f32, f32),
+    pub drag_from: Option<f32>,
+    pub forecast_due: Option<Instant>,
     pub hold: Option<Instant>,
     pub event: &'static str,
     pub power: Option<bool>,
@@ -97,6 +101,77 @@ impl View {
         self.island.power = Some(!ac);
         self.island.test_power = Some((68, ac, ac));
         self.power_changed();
+    }
+    // A dynamic island is one surface, not a calendar button in the side lists.
+    // Keep the pointer offset through changes to the face or the transport width.
+    fn island_drop(&self, origin: f32, dx: f32) -> Option<f32> {
+        if dx.abs() <= 7.
+            || !(0.0..self.h).contains(&self.point.1)
+            || !(0.0..self.w).contains(&self.point.0)
+        {
+            return None;
+        }
+        let (left, right) = self.island.limits;
+        let x = (origin + dx).clamp(left, right);
+        let mid = self.w * 0.5;
+        Some(
+            if self.data["prefs"]["barDragSnap"] != false && (x - mid).abs() <= 14. {
+                mid
+            } else {
+                x
+            },
+        )
+    }
+    pub(super) fn position_island(
+        &mut self,
+        layout: &V,
+        width: f32,
+        transport: f32,
+        badge: bool,
+    ) -> f32 {
+        let mid = self.w * 0.5;
+        let mut left = 12.;
+        let mut right = self.w - 12.;
+        // Only the side controls have been drawn so far.
+        for hit in &self.hits {
+            if hit.r.cx() < mid {
+                left = (hit.r.0 + hit.r.2 + 12.).max(left);
+            } else {
+                right = (hit.r.0 - 12.).min(right);
+            }
+        }
+        self.island.limits = (
+            (left + (width + transport) * 0.5).min(mid),
+            (right - (width - transport) * 0.5 - if badge { 28. } else { 0. }).max(mid),
+        );
+        let saved = layout["islandX"]
+            .as_f64()
+            .filter(|x| (0.0..=1.0).contains(x))
+            .unwrap_or(0.5);
+        let (lo, hi) = self.island.limits;
+        let mut x = (saved as f32 * self.w).clamp(lo, hi);
+        if let (Some(start), Some((_, down, _))) = (self.island.drag_from, &self.pressed) {
+            x = self.island_drop(start, self.point.0 - down).unwrap_or(x);
+        }
+        self.island.anchor = x;
+        x
+    }
+    pub(super) fn finish_island_drag(&mut self, start: f32, dx: f32) {
+        let Some(x) = self.island_drop(start, dx) else {
+            return;
+        };
+        if (x - start).abs() < 0.5 {
+            return;
+        }
+        let mut layout = self.data["prefs"]["barLayout"].clone();
+        if x == self.w * 0.5 {
+            if let Some(obj) = layout.as_object_mut() {
+                obj.remove("islandX");
+            }
+        } else {
+            layout["islandX"] = json!(x / self.w);
+        }
+        self.call("pref", json!({"barLayout":layout}));
     }
     pub(crate) fn power_changed(&mut self) {
         self.dirty = true;
@@ -196,6 +271,9 @@ impl View {
             } else {
                 s(&alert["time"]).to_owned()
             };
+        } else if d["message"].is_object() && d["prefs"]["islandAlerts"] == true {
+            mode = "message";
+            label = s(&d["message"]["app"]).into();
         } else if !self.toast.is_empty() {
             mode = match self.island.event {
                 "" if self.toast.contains("收藏") => "folders",
@@ -212,7 +290,7 @@ impl View {
                 self.pressed = None;
                 self.call(
                     "quick",
-                    json!({"mode":"media","x":self.w*0.5,"expanded":true}),
+                    json!({"mode":"media","x":self.island.anchor,"expanded":true}),
                 );
             } else {
                 self.wake(deadline);
@@ -315,6 +393,103 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dragging_island_keeps_activity_and_calendar_layout() {
+        let _runtime = Runtime::start().unwrap();
+        for scale in [1., 1.25, 1.5, 2.] {
+            let mut cfg = crate::model::Config::default();
+            let p = &mut cfg.prefs;
+            p["motion"] = json!(false);
+            p["islandWeather"] = json!(false);
+            p["barDragSnap"] = json!(scale != 1.5);
+            if scale != 1. {
+                p["barLayout"]["positions"] = json!({"brightness":0.83});
+            }
+            let original = p["barLayout"].clone();
+            let mut v = View::new(
+                Source {
+                    role: Role::Finder,
+                    generation: 1,
+                },
+                None,
+            );
+            v.w = 1600.;
+            v.h = 39.;
+            v.scale = scale;
+            v.canvas
+                .begin((v.w * scale) as i32, (v.h * scale) as i32, scale)
+                .unwrap();
+            let draw = |v: &mut View, prefs: &V| {
+                let data = json!({"prefs":prefs,"active":"桌面"});
+                v.update(data.clone());
+                v.hits.clear();
+                v.finder(&data, 0.016);
+                v.hits
+                    .iter()
+                    .find(|h| h.id == "island-time")
+                    .unwrap()
+                    .clone()
+            };
+            let clock = draw(&mut v, &cfg.prefs);
+            let x = (clock.r.cx() * scale).round() as i32;
+            let y = (clock.r.cy() * scale).round() as i32;
+            let end = x + (160. * scale) as i32;
+            let send = |v: &mut View, i| v.input(i, std::ptr::null_mut());
+            for cancel in [
+                Input::CancelPress,
+                Input::Up(x, y + 120),
+                Input::Up(end, y + 120),
+                Input::Up(-1, y),
+                Input::Up(x, y),
+            ] {
+                send(&mut v, Input::Down(x, y));
+                send(&mut v, Input::Move(end, y));
+                send(&mut v, cancel);
+                assert!(
+                    platform::poll().is_none(),
+                    "cancelled drag changed preferences"
+                );
+            }
+            send(&mut v, Input::Down(x, y));
+            send(&mut v, Input::Move(end, y));
+            send(&mut v, Input::Up(end, y));
+            let Some(Event::Message(_, m)) = platform::poll() else {
+                panic!("missing position")
+            };
+            assert_eq!(m["cmd"], "pref");
+            assert!(
+                cfg.apply(&m["arg"]) && cfg.island(),
+                "drag disabled the island"
+            );
+            for key in ["hidden", "left", "right", "positions"] {
+                assert_eq!(cfg.prefs["barLayout"][key], original[key]);
+            }
+            let clock = draw(&mut v, &cfg.prefs);
+            assert!((n(&clock.arg["x"]) - 960.).abs() < 1.);
+            let x = (clock.r.cx() * scale).round() as i32;
+            send(&mut v, Input::Down(x, y));
+            send(&mut v, Input::Up(x, y));
+            let Some(Event::Message(_, m)) = platform::poll() else {
+                panic!("missing click")
+            };
+            assert_eq!(m["arg"]["mode"], "calendar");
+            assert!((n(&m["arg"]["x"]) - 960.).abs() < 1.);
+            // A fast release can arrive with no intermediate WM_MOUSEMOVE.
+            send(&mut v, Input::Down(x, y));
+            send(&mut v, Input::Up(x - (152. * scale) as i32, y));
+            let Some(Event::Message(_, m)) = platform::poll() else {
+                panic!("missing return drag")
+            };
+            assert!(cfg.apply(&m["arg"]) && cfg.island());
+            let clock = draw(&mut v, &cfg.prefs);
+            if cfg.on("barDragSnap") {
+                assert_eq!(cfg.prefs["barLayout"], original);
+                assert_eq!(n(&clock.arg["x"]), 800.);
+            } else {
+                assert!((n(&clock.arg["x"]) - 808.).abs() < 1.);
+            }
+        }
+    }
     #[test]
     fn cycle_skips_missing_wraps_and_returns_to_live_priority() {
         let mut d = json!({"accessory":{},"shelfCount":2,"updateProgress":{},"download":{}});
